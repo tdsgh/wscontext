@@ -131,6 +131,8 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
 
 - Turn distillation on or off, in the repository's configuration.
 - The backlog limit, as a number of sessions, in the same configuration.
+- The model distillation uses, in the same configuration. The default model
+  favours the quality of the records; a cheaper model is an option.
 - The daily amount above which spending counts as unusual.
 - Distill chosen sessions or sections at once, with `ctx distill`, instead of
   waiting for the background.
@@ -217,6 +219,9 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
 **The operator can change:**
 
 - Turn search by meaning off, in the repository's configuration.
+- Change the embedding model, in the same configuration. Existing sessions,
+  commits and records are embedded again with the new model; nothing else is
+  lost, and word search keeps working while it runs.
 
 **Deliberately cannot:**
 

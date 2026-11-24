@@ -99,7 +99,8 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   on a remote's history as of the last fetch or push (a shared tip). The
   pruned files' paths on the ref go into `state/pruned.json`. The step that
   copies fetched history into `raw/` and `records/` (materialize) never writes
-  these files back (src/wscontext/capture/worker.py:264-311). `ctx show`,
+  these files back (src/wscontext/history/sync.py:188-261, 222; pruning itself
+  is src/wscontext/capture/worker.py:264-311). `ctx show`,
   `ctx why` and the index read a pruned copy from the ref. The index rows of a
   pruned session stay.
 - `state/import.json` holds the sessions and documents the operator declined in

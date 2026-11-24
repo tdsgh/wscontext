@@ -264,8 +264,8 @@ test.
   recorded once.
 - **Gate:** the stage's acceptance scenarios pass. The 20-question set keeps
   the right result in the top 3 for at least 19 of 20. For the questions in
-  other words, the right result is in the top 3 for at least 12 of 15, and for
-  more of them than with word search alone. For every superseded-decision
+  other words, the right result is in the top 3 for at least 10 of 15, and for
+  at least 3 more of them than with word search alone. For every superseded-decision
   question, the current record ranks above the record it replaced, and the
   replaced one is labelled superseded.
 
