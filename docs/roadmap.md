@@ -246,12 +246,28 @@ shared repository that is already in progress.
 ## Stage 4 — Distillation and semantic search
 
 Asynchronous decision records with supersession and review status, local
-embeddings, hybrid ranking.
+embeddings, hybrid ranking. Also the five sync defects from the Alpha sync
+test.
 
+- **Requirements:** [wscontext-phase-4.md](wscontext-phase-4.md).
+- **Alpha benchmark judged (2026-11-24):** no separate change. With wscontext
+  on, search-type tool calls fell by about 7% and tokens by about 2%. All
+  three failed runs were history tasks in the off arm. Decision records and
+  search by meaning are this stage's answer. The benchmark runs again at Beta.
+- **Sync fixes:** built first, and can ship as their own release before
+  distillation.
 - **Monitoring added:** decisions by status (active, superseded,
-  machine-written, reviewed), embedding coverage.
-- **Gate:** the stage's acceptance scenarios pass, the 20-question set improves
-  further, and spot checks find no superseded decision presented as current.
+  machine-written, reviewed), embedding coverage, distillation usage.
+- **Eval sets added:** questions phrased in other words than their session,
+  and questions about decisions that a later decision replaced. Both are
+  scripted and scored on the recorded eval corpus, with its decision records
+  recorded once.
+- **Gate:** the stage's acceptance scenarios pass. The 20-question set keeps
+  the right result in the top 3 for at least 19 of 20. For the questions in
+  other words, the right result is in the top 3 for at least 12 of 15, and for
+  more of them than with word search alone. For every superseded-decision
+  question, the current record ranks above the record it replaced, and the
+  replaced one is labelled superseded.
 
 ## Beta — team use
 
