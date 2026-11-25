@@ -62,6 +62,11 @@ code graph or both (the default) and builds them again from captured history
 and the code; `ctx doctor` checks the parser and each language; `ctx eval [--corpus DIR] [--questions FILE] [--min N]` scores
 search on a fixed corpus.
 
+Sharing history: `ctx sync --status` shows what is ahead and behind; run it
+freely. Never run `ctx sync` or `ctx sync --dry-run` (the latter previews a
+sync). When a notice or `ctx doctor` reports a failed history push, ask the
+operator to run `ctx sync` in a terminal outside Claude Code.
+
 Shared options: `--json`, `--limit N`, `--full` (no token budget).
 
 ## Reading the output

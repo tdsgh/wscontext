@@ -8,15 +8,19 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git, git_bytes
-from wscontext.history.branch import (HISTORY_REF, LEGACY_REF, is_ancestor, local_path,
-                                      ls_blobs, merge_into_local, migrate_legacy, read_tip)
-from wscontext.redact.redactor import redact_bytes
-from wscontext.store.paths import StorePaths
-from wscontext.store.records import atomic_write
+from wscontext.history.branch import (HISTORY_REF, LEGACY_REF, commit_paths, is_ancestor,
+                                      is_finished_record, local_path, ls_blobs,
+                                      merge_into_local, migrate_legacy, read_tip)
+from wscontext.redact.redactor import redact_bytes, redact_text
+from wscontext.store import notices
+from wscontext.store.locks import FileLock, LockTimeout
+from wscontext.store.paths import StorePaths, is_safe_name
+from wscontext.store.records import atomic_write, write_json
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +43,68 @@ def tracking_ref(remote: str) -> str:
 def legacy_tracking_ref(remote: str) -> str:
     """Where a fetch puts the remote's stage-1 `LEGACY_REF` branch."""
     return f"refs/wscontext/remotes/{remote}/legacy-history"
+
+
+def read_sync_state(store: StorePaths) -> dict:
+    """`state/sync.json`: `fetch` and `push`, each `{ts, ok, error, remote}` once it ran."""
+    try:
+        data = json.loads((store.state / "sync.json").read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def record_sync(store: StorePaths, config: Config, what: str, ok: bool,
+                error: str | None = None) -> None:
+    """Record the result of a `fetch` or `push` in `state/sync.json`. Never raises."""
+    lines = (error or "").strip().splitlines()
+    first = redact_text(lines[0], config)[0] if lines else None
+    entry = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ok": ok,
+             "error": None if ok else first, "remote": config.sync.remote}
+    try:
+        with FileLock(store.state / "sync.json.lock", stale_after=10, timeout=2.0):
+            state = read_sync_state(store)
+            state[what] = entry
+            write_json(store.state / "sync.json", state, config)
+    except (OSError, LockTimeout):
+        log.warning("could not record the %s result", what, exc_info=True)
+
+
+def _first_error(e: Exception) -> str:
+    """The reason line of a failure: Git's `fatal:`, `error:` or ` ! ` line, else the first line."""
+    text = e.stderr if isinstance(e, GitError) and e.stderr.strip() else str(e)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return next((ln for ln in lines if ln.startswith(("fatal:", "error:", "! "))),
+                lines[0] if lines else type(e).__name__)
+
+
+def _push_open_sessions(store: StorePaths) -> None:
+    """Commit the current raw copy and record of every session in `state/active.json`.
+
+    Each goes under its worker lock; a session whose lock is held is skipped.
+    """
+    try:
+        active = json.loads((store.state / "active.json").read_bytes())
+    except (OSError, ValueError):
+        return
+    ids = {sid for sessions in active.values() if isinstance(sessions, dict) for sid in sessions
+           if is_safe_name(sid)} if isinstance(active, dict) else set()
+    for sid in sorted(ids):
+        try:
+            with FileLock(store.state / "locks" / f"worker-{sid}.lock", stale_after=300,
+                          timeout=0):
+                sessions = store.raw / "sessions"
+                found = [*sessions.glob(f"????-??-??-{sid}.jsonl"),
+                         *sessions.glob(f"????-??-??-pc????????T??????Z-{sid}.jsonl"),
+                         *(store.raw / "subagents" / sid).glob("*.jsonl"),
+                         store.records / "sessions" / f"{sid}.json"]
+                paths = [p for p in found if is_safe_name(p.name) and p.is_file()]
+                if paths:
+                    commit_paths(store, paths, f"wscontext: open session {sid}")
+        except LockTimeout:
+            log.debug("session %s is being written; left out of this push", sid)
+        except Exception:
+            log.warning("could not commit open session %s", sid, exc_info=True)
 
 
 def _drop_old_tracking(store: StorePaths, remote: str) -> None:
@@ -83,6 +149,18 @@ def fetch(store: StorePaths, config: Config, force: bool = False) -> bool:
         except (OSError, ValueError):
             pass
     atomic_write(stamp, f"{now}\n".encode())
+    try:
+        return _fetch(store, config, remote)
+    except Exception as e:
+        record_sync(store, config, "fetch", False, _first_error(e))
+        raise
+
+
+def fetch_tracking(store: StorePaths, remote: str) -> None:
+    """Fetch the remote history into the tracking refs only: no merge, no materialize.
+
+    Raises GitError when the fetch fails.
+    """
     _drop_old_tracking(store, remote)
     # A glob refspec that matches nothing succeeds: a remote without history is not an error.
     # --prune drops the tracking ref of a remote ref that is gone, so no push leases on it.
@@ -91,11 +169,16 @@ def fetch(store: StorePaths, config: Config, force: bool = False) -> bool:
     git("fetch", "--quiet", "--prune", "--refmap=", "--no-tags", "--no-write-fetch-head",
         "--no-recurse-submodules", remote, f"+{HISTORY_REF}*:{tracking_ref(remote)}*",
         f"+{LEGACY_REF}*:{legacy_tracking_ref(remote)}*", cwd=store.root)
+
+
+def _fetch(store: StorePaths, config: Config, remote: str) -> bool:
+    fetch_tracking(store, remote)
     before = read_tip(store)
     for ref in (tracking_ref(remote), legacy_tracking_ref(remote)):
         theirs = read_tip(store, ref)
         if theirs is not None:
             merge_into_local(store, theirs)
+    record_sync(store, config, "fetch", True)
     if read_tip(store) == before:
         return False
     materialize(store, config)
@@ -116,6 +199,7 @@ def push(store: StorePaths, config: Config, errors: list[str] | None = None) -> 
     try:
         migrate_legacy(store)
         _drop_old_tracking(store, remote)
+        _push_open_sessions(store)
         for attempt in range(2):
             tip = read_tip(store)
             if tip is None:
@@ -139,9 +223,15 @@ def push(store: StorePaths, config: Config, errors: list[str] | None = None) -> 
             if legacy:
                 git("update-ref", "-d", legacy_tracking_ref(remote), legacy, cwd=store.root)
                 log.info("removed the stage-1 history branch %s from %s", LEGACY_REF, remote)
+            record_sync(store, config, "push", True)
+            try:
+                notices.clear(store, config, "push-failed")
+            except (OSError, LockTimeout):
+                log.warning("could not clear the push-failed notice", exc_info=True)
             return True
     except Exception as e:
         log.warning("history push to %s failed", remote, exc_info=True)
+        record_sync(store, config, "push", False, _first_error(e))
         if errors is not None:
             errors.append(f"{type(e).__name__}: {e}")
     return False
@@ -185,6 +275,25 @@ def pending(store: StorePaths, config: Config) -> list[str]:
     return sorted(out)
 
 
+def incoming(store: StorePaths, config: Config) -> tuple[list[str], list[str]]:
+    """Session IDs and checkpoint SHAs on the tracking ref that are not on the local ref."""
+    theirs = read_tip(store, tracking_ref(config.sync.remote)) if config.sync.remote else None
+    if theirs is None:
+        return [], []
+    local = read_tip(store)
+    have = ls_blobs(store, local) if local else {}
+    sessions, checkpoints = [], []
+    for path in sorted(ls_blobs(store, theirs)):
+        if path in have or not path.endswith(".json"):
+            continue
+        parts = path.split("/")
+        if parts[:2] == ["records", "sessions"] and len(parts) == 3:
+            sessions.append(parts[2].removesuffix(".json"))
+        elif parts[:2] == ["records", "checkpoints"] and len(parts) == 3:
+            checkpoints.append(parts[2].removesuffix(".json"))
+    return sessions, checkpoints
+
+
 def materialize(store: StorePaths, config: Config) -> int:
     """Copy branch files into `raw/` and `records/`, redacted with the local rules.
 
@@ -192,7 +301,9 @@ def materialize(store: StorePaths, config: Config) -> int:
     blob last considered, and only a new blob or a missing local file is looked at
     again. A considered blob is written when the local file is missing or shorter
     than the redacted blob; a local copy at least as long is this host's own,
-    newer capture or already current. Paths in `state/pruned.json` (a JSON list of
+    newer capture or already current. A session record is the exception: a finished
+    blob replaces an unfinished local record whatever their sizes, and an unfinished
+    blob never replaces a finished one. Paths in `state/pruned.json` (a JSON list of
     branch paths, or an object keyed by them) were pruned on purpose and are never
     written. Returns the number of files written.
     """
@@ -252,7 +363,16 @@ def materialize(store: StorePaths, config: Config) -> int:
                 have = target.stat().st_size
             except FileNotFoundError:
                 have = -1
-            if len(data) > have:
+            replace = len(data) > have
+            if target.parent == store.records / "sessions" and have >= 0:
+                try:
+                    mine_done = is_finished_record(target.read_bytes())
+                except OSError:
+                    mine_done = False
+                theirs_done = is_finished_record(data)
+                if mine_done != theirs_done:
+                    replace = theirs_done
+            if replace:
                 atomic_write(target, data)
                 written += 1
     if current != seen:

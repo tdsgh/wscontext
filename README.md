@@ -44,7 +44,7 @@ and keeps captured data.
 
     ctx sync --setup --remote origin    # a Git remote name, not a URL
     ctx sync --status                   # ahead and behind
-    ctx sync --dry-run                  # sessions a push would send
+    ctx sync --dry-run                  # what a sync would fetch and push
     ctx sync                            # push now
 
 Nothing is shared until `--setup`. After that history goes out with your own
@@ -58,6 +58,37 @@ wscontext fetches and pushes history in background Git processes. These
 processes cannot ask you for a credential. Use a credential that works without
 a prompt: an SSH key loaded in the SSH agent, or a Git credential helper.
 Otherwise fetches and pushes fail, and `ctx doctor` warns.
+
+This section matters only if you share history through a remote. Capture,
+search, `ctx why` and the code graph work locally with no remote access.
+
+### Write delegated to the plugin
+
+Your own `git push` starts the history push in the background. This works when
+your Git credential works without a prompt: an SSH agent, a keychain or a
+token.
+
+### Read-only plugin
+
+Use this when your key has a passphrase and you do not want to hand it over.
+
+1. Create a read-only deploy key with `ssh-keygen`. Add it to the repository's
+   deploy keys with write access off.
+2. Put this in the repository's `.claude/settings.local.json`. Keep that file
+   out of Git.
+
+       {"env": {"GIT_SSH_COMMAND": "ssh -i ~/.ssh/<readonly-key> -o IdentitiesOnly=yes -o IdentityAgent=none"}}
+
+Claude Code, its hooks and the agent now fetch with the read-only key. They
+cannot push. Your own terminal does not read this file, so your own key is
+used there.
+
+After your `git push`, run `ctx sync` in a terminal outside Claude Code. It
+asks for your passphrase once. A push can be pending for three reasons you will
+see: a reminder line when you run `git push`, a notice in the open Claude Code
+session at your next prompt, and a warning from `ctx doctor`. A successful
+push, by anyone, clears the notice. Repositories set up before 0.5.2 get the
+reminder line only after you run `ctx init` again.
 
 ## Search past work
 

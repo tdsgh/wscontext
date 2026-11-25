@@ -307,7 +307,7 @@ def test_sync_setup_status_dry_run_and_push(shared_remote, monkeypatch, spawned,
     paths = add_session(store, "sess-one")
     commit_paths(store, paths, "session sess-one")
     code, out, _ = ctx(capsys, "sync", "--dry-run")
-    assert code == 0 and "sessions a push would send: 1: sess-one" in out
+    assert code == 0 and "would push: 1 sessions, 0 commit links" in out and "session sess-one" in out
     # nothing pushed, in either layout
     assert run_git(bare, "for-each-ref", "refs/wscontext/history",
                    "refs/heads/wscontext/history").strip() == ""
@@ -581,3 +581,82 @@ def test_ctx_skill_covers_import():
     for part in ("ctx import --offer TOKEN", "--all", "--take", "--decline", "--declined",
                  "Do not import before the user answers"):
         assert part in text
+
+
+def _sharing_repo(repo: Path) -> StorePaths:
+    run_git(repo, "remote", "add", "origin", str(repo.parent / "nowhere.git"))
+    (repo / ".wscontext").mkdir(exist_ok=True)
+    (repo / ".wscontext" / "config.toml").write_text(set_remote(ctx_init.default_config_toml(), "origin"))
+    return StorePaths.resolve(repo)
+
+
+def test_doctor_counts_git_worker_runs_apart_and_fails_sync_with_the_reason(repo, opts, capsys):
+    from wscontext.history.sync import record_sync
+    from wscontext.logs import HOOKS_LOG, append_log, now_iso
+    ctx(capsys, *opts, "init")
+    store = _sharing_repo(repo)
+    config = load_config(repo)
+    append_log(store, config, HOOKS_LOG, {"ts": now_iso(), "event": "SessionStart", "ok": True})
+    append_log(store, config, HOOKS_LOG, {"ts": now_iso(), "event": "worker:git-push", "ok": False})
+    record_sync(store, config, "push", False, "fatal: could not read from remote\nsecond line")
+
+    def checks() -> dict:
+        _, out, _ = ctx(capsys, *opts, "--json", "doctor")
+        return {c["check"]: c for c in json.loads(out)["checks"]}
+
+    found = checks()
+    assert found["claude code hooks"]["status"] == "ok"
+    assert found["claude code hooks"]["detail"].startswith("1 runs, 0 failed")
+    assert found["git workers"]["status"] == "warn"
+    assert found["git workers"]["detail"].startswith("1 runs, 1 failed")
+    assert found["sync"]["status"] == "fail"
+    assert "last push failed" in found["sync"]["detail"]
+    assert "fatal: could not read from remote" in found["sync"]["detail"]
+    assert "second line" not in found["sync"]["detail"]
+    assert "run `ctx sync` in a terminal" in found["sync"]["fix"]
+
+    record_sync(store, config, "push", True)
+    assert checks()["sync"]["status"] == "ok"
+
+
+def test_sync_dry_run_fetches_only_the_tracking_ref_and_status_shows_the_last_runs(
+        shared_remote, monkeypatch, spawned, capsys):
+    from cli_support import add_session, checkpoint
+
+    from wscontext.history import sync
+    bare, a, b = shared_remote
+    for clone in (a, b):
+        (clone / ".wscontext").mkdir()
+        (clone / ".wscontext" / "config.toml").write_text(set_remote(ctx_init.default_config_toml(), "origin"))
+    config = load_config(a)
+    store_a, store_b = StorePaths.resolve(a), StorePaths.resolve(b)
+    sha = run_git(a, "rev-parse", "HEAD").strip()
+    commit_paths(store_b, [*add_session(store_b, "sess-in"), checkpoint(store_b, sha, ["sess-in"])], "in")
+    assert sync.push(store_b, load_config(b))
+    paths = [*add_session(store_a, "sess-out"), checkpoint(store_a, sha[::-1], ["sess-out"])]
+    commit_paths(store_a, paths, "out")
+
+    # no index yet, so no titles: a session line has the ID only
+    monkeypatch.chdir(a)
+    tip, raw = read_tip(store_a), sorted(p.name for p in (store_a.raw / "sessions").iterdir())
+    code, out, _ = ctx(capsys, "sync", "--dry-run")
+    assert code == 0
+    lines = out.splitlines()
+    assert lines[0] == "would fetch: 1 sessions, 1 commit links"
+    assert lines[1] == "  session sess-in" and lines[2] == f"  commit {sha[:12]}"
+    assert lines[3] == "would push: 1 sessions, 1 commit links"
+    assert lines[4] == "  session sess-out" and lines[5] == f"  commit {sha[::-1][:12]}"
+    assert read_tip(store_a) == tip
+    assert sorted(p.name for p in (store_a.raw / "sessions").iterdir()) == raw
+    assert not (store_a.records / "sessions" / "sess-in.json").exists()
+    assert read_tip(store_a, sync.tracking_ref("origin")) is not None  # fetched into the tracking ref
+    assert run_git(bare, "rev-parse", "--verify", "wscontext/history").strip() == run_git(
+        b, "rev-parse", HISTORY_REF).strip()  # nothing pushed from a
+
+    _, out, _ = ctx(capsys, "sync", "--status")
+    assert "last fetch: none recorded" in out and "last push: none recorded" in out
+    sync.record_sync(store_a, config, "fetch", True)
+    sync.record_sync(store_a, config, "push", False, "fatal: rejected\nmore")
+    _, out, _ = ctx(capsys, "sync", "--status")
+    assert "last fetch: " in out and " ok" in out
+    assert "last push: " in out and "failed (fatal: rejected)" in out

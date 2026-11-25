@@ -8,6 +8,7 @@ from pathlib import Path
 
 from wscontext.adapters.base import Item
 from wscontext.adapters.claude_code import ClaudeCodeAdapter
+from wscontext.capture.state import active_path, read_json
 from wscontext.gitutil import GitError
 from wscontext.history.branch import ls_blobs, read_blob, read_tip
 from wscontext.store.paths import StorePaths, is_safe_name
@@ -57,12 +58,21 @@ def repo_path(store: StorePaths, path: str) -> str:
         return path
 
 
-def session_status(record: SessionRecord) -> str:
-    """`imported`, `running`, `finished` or `finalized-idle`."""
+def active_ids(store: StorePaths) -> set[str]:
+    """IDs of the sessions `state/active.json` lists as open on this machine."""
+    return {sid for sessions in read_json(active_path(store)).values() if isinstance(sessions, dict)
+            for sid in sessions}
+
+
+def session_status(record: SessionRecord, active: set[str]) -> str:
+    """`imported`, `running`, `unfinished`, `finished` or `finalized-idle`.
+
+    `unfinished`: no end recorded and not open on this machine, e.g. a session fetched mid-run.
+    """
     if record.imported_at:
         return "imported"
     if record.ended_at is None:
-        return "running"
+        return "running" if record.session_id in active else "unfinished"
     return "finalized-idle" if record.ended_by == "idle" else "finished"
 
 

@@ -8,7 +8,7 @@ transcript the same way.
 
 from wscontext.adapters.base import Item
 from wscontext.adapters.claude_code import ClaudeCodeAdapter
-from wscontext.cli.data import find_session, transcript_turns
+from wscontext.cli.data import active_ids, find_session, session_status, transcript_turns
 from wscontext.cli.output import Block, Reply, block_budget, error, estimate_tokens, quote, render
 from wscontext.config import Config
 from wscontext.store.paths import StorePaths, is_safe_name
@@ -97,11 +97,14 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                      args.json, candidates=record)
     turns = transcript_turns(store, record)
     sid = record.session_id
+    status = session_status(record, active_ids(store))
     session = Block("session", sid, f"{record.branch or 'unknown branch'} by {record.author}",
                     (record.started_at or "")[:10] or None,
-                    [f"{len(turns)} turns; ended {record.ended_at or 'not recorded'}",
+                    [f"{len(turns)} turns; "
+                     + ("unfinished: no end recorded" if status == "unfinished"
+                        else f"ended {record.ended_at or 'not recorded'}"),
                      *([f"imported on {record.imported_at[:10]}"] if record.imported_at else [])],
-                    extra={"imported_at": record.imported_at, "author": record.author, "branch": record.branch,
+                    extra={"status": status, "imported_at": record.imported_at, "author": record.author, "branch": record.branch,
                            "started_at": record.started_at, "ended_at": record.ended_at,
                            "head_start": record.head_start, "head_end": record.head_end,
                            "files_touched": record.files_touched,

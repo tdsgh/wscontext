@@ -16,6 +16,7 @@ from wscontext.history import sync
 from wscontext.history.branch import commit_paths, read_tip
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
 from wscontext.redact.account import with_account_ids
+from wscontext.store import notices
 from wscontext.store.locks import FileLock
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import (CheckpointRecord, RecordError, read_checkpoint,
@@ -116,6 +117,13 @@ def run(action: str, root: str, arg: str = "") -> None:
                 entry["ok"], entry["skipped"] = True, "no history yet"
             elif not entry["ok"]:
                 entry["error"] = errors[0] if errors else "push did not complete"
+            if not entry["ok"]:
+                last = sync.read_sync_state(store).get("push")
+                last = last if isinstance(last, dict) else {}
+                notices.post(store, config, "push-failed", (
+                    f"wscontext: the history push to {config.sync.remote} failed at "
+                    f"{last.get('ts') or now_iso()} ({last.get('error') or entry['error']}). "
+                    "Run `ctx sync` in a terminal to push."))
         elif action in {"checkpoint", "rewrite"}:
             # post-commit and post-rewrite workers overlap on an amend; serialize the merges.
             with FileLock(store.state / "locks" / "githooks.lock", stale_after=300, timeout=120):

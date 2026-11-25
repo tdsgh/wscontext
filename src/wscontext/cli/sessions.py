@@ -1,6 +1,6 @@
 """`ctx sessions`: captured sessions, filtered by branch, author, date or file."""
 
-from wscontext.cli.data import (list_sessions, parse_since, parse_time, repo_path,
+from wscontext.cli.data import (active_ids, list_sessions, parse_since, parse_time, repo_path,
                                  session_status)
 from wscontext.cli.output import Block, Reply, error, render
 from wscontext.config import Config
@@ -10,7 +10,7 @@ from wscontext.store.records import SessionRecord
 
 DEFAULT_LIMIT = 20
 FILES_SHOWN = 5
-STATUS_TEXT = {"imported": "imported", "running": "running", "finished": "finished",
+STATUS_TEXT = {"imported": "imported", "running": "running", "unfinished": "unfinished", "finished": "finished",
                "finalized-idle": "finalized after going idle"}
 
 
@@ -23,9 +23,9 @@ def add_arguments(parser) -> None:
                         help="only sessions the next share would send")
 
 
-def _block(rec: SessionRecord, pending: bool | None) -> Block:
+def _block(rec: SessionRecord, pending: bool | None, active: set[str]) -> Block:
     tools = ", ".join(f"{k} {n}" for k, n in sorted(rec.tool_calls.items()))
-    status = session_status(rec)
+    status = session_status(rec, active)
     files = rec.files_touched
     shown = ", ".join(files[:FILES_SHOWN]) + (f" (+{len(files) - FILES_SHOWN})"
                                               if len(files) > FILES_SHOWN else "")
@@ -66,7 +66,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         found = [r for r in found if r.session_id in pending]
     limit = args.limit or (len(found) if args.full else DEFAULT_LIMIT)
     shown = found[:limit]
-    blocks = [_block(r, r.session_id in pending if shared else None) for r in shown]
+    active = active_ids(store)
+    blocks = [_block(r, r.session_id in pending if shared else None, active) for r in shown]
     return Reply(render("ctx sessions", blocks, full=args.full, as_json=args.json,
                         omitted=len(found) - len(shown), hint="Rerun with --limit N or --full.",
                         meta={"sharing_configured": shared, "total": len(found)}),

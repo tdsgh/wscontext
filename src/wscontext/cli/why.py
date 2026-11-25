@@ -4,6 +4,7 @@ import re
 from contextlib import closing
 from pathlib import Path
 
+from wscontext.capture.state import read_json, turn_state_path
 from wscontext.cli.data import (GraphError, find_session, graph_caveats, open_graph, parse_time,
                                 transcript_turns)
 from wscontext.cli.output import Block, Reply, error, quote, render
@@ -75,8 +76,17 @@ def _ranges(lines: list[int]) -> str:
     return ",".join(out)
 
 
-def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool) -> list[dict]:
-    """The sessions behind a commit: trailers plus any checkpoint, with the prompts before it."""
+def _edited(store: StorePaths, record, rel: str) -> bool:
+    """Whether the session edited `rel`: its record, or the turn state of a session still open here."""
+    if rel in record.files_touched:
+        return True
+    return record.ended_at is None and rel in read_json(turn_state_path(store, record.session_id)).get("files", [])
+
+
+def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool, rel: str) -> list[dict]:
+    """The sessions behind a commit: trailers plus any checkpoint, with the prompts before it.
+
+    A session that edited `rel` comes first; ties keep trailer order."""
     ids = list(info.sessions)
     try:
         ids += [s for s in read_checkpoint(store, info.sha).session_ids if s not in ids]
@@ -84,11 +94,14 @@ def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool) -> list[dic
         pass
     committed = parse_time(info.date)
     found = []
+    edited: set[str] = set()
     for sid in ids:
         record = find_session(store, sid)
         if record is None or isinstance(record, list) or record.session_id != sid:
             found.append({"id": sid, "available": False})
             continue
+        if _edited(store, record, rel):
+            edited.add(sid)
         turns = transcript_turns(store, record)
         # Turns are not tied to files in the capture, so: the prompts up to the commit.
         before = [t for t in turns
@@ -101,12 +114,12 @@ def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool) -> list[dic
                       "prompts": [{"turn": t.index, "text": t.prompt} for t in shown],
                       "prompts_omitted": len(before) - len(shown),
                       "prompts_available": any(t.prompt is not None for t in turns)})
-    return found
+    return sorted(found, key=lambda s: s["id"] not in edited)
 
 
 def _commit_block(store: StorePaths, info: trace.CommitInfo, lines: list[int],
-                  full: bool) -> Block:
-    sessions = _sessions(store, info, full)
+                  full: bool, rel: str) -> Block:
+    sessions = _sessions(store, info, full, rel)
     body = [f"lines {_ranges(lines)} ({len(lines)}) by {info.author}: {info.subject}"]
     links = []
     for s in sessions:
@@ -244,7 +257,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                             extra={"lines": sorted(lines)}))
     limit = args.limit or DEFAULT_COMMITS
     shown = ordered if args.full and not args.limit else ordered[:limit]
-    blocks += [_commit_block(store, i, blamed[i.sha], args.full) for i in shown]
+    blocks += [_commit_block(store, i, blamed[i.sha], args.full, rel) for i in shown]
     where = rel + (f"#{symbol}" if symbol else f":{start}-{end}" if start is not None else "")
     if graph_symbol is not None:
         seen = {x["id"] for b in blocks if b.type == "commit"

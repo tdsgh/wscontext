@@ -1,7 +1,9 @@
 """One handler per Git hook. Each stays cheap: checkpoints and history pushes go to the worker."""
 
+import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -120,6 +122,14 @@ def post_rewrite(store: StorePaths, config: Config, args: list[str], stdin: str)
 
 def pre_push(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
     if config.sync.remote:
+        try:
+            last = json.loads((store.state / "sync.json").read_bytes()).get("push")
+            if isinstance(last, dict) and last.get("ok") is False:
+                print(f"wscontext: the last history push to {last.get('remote') or config.sync.remote}"
+                      f" failed ({last.get('error') or 'no reason recorded'}). "
+                      "Run `ctx sync` in this terminal to push it.", file=sys.stderr)
+        except (OSError, ValueError, AttributeError):
+            pass
         spawn(store, "push")
 
 

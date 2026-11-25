@@ -11,6 +11,7 @@ from wscontext.capture.state import (active_path, git_author, git_value,
 from wscontext.cli.output import estimate_tokens
 from wscontext.config import Config
 from wscontext.logs import CTX_CALLS_LOG, append_log, now_iso
+from wscontext.store import notices
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, SessionRecord, read_session, write_session
 
@@ -36,8 +37,9 @@ def _update_state(store: StorePaths, config: Config, payload: dict,
     update_json(turn_state_path(store, payload["session_id"]), apply, config)
 
 
-def session_start(store: StorePaths, config: Config, payload: dict) -> str | None:
-    """Returns the session brief for the hook output, or None."""
+def session_start(store: StorePaths, config: Config,
+                  payload: dict) -> tuple[str | None, list[str]]:
+    """Returns the session brief, or None, and the pending notices, which are taken."""
     sid = payload["session_id"]
     try:
         read_session(store, sid)  # resume, clear and compact keep the original record
@@ -59,11 +61,12 @@ def session_start(store: StorePaths, config: Config, payload: dict) -> str | Non
     if text:
         _update_state(store, config, payload, lambda d: d.update(
             brief_tokens=d.get("brief_tokens", 0) + estimate_tokens(text)))
-    return text
+    return text, notices.take(store, config)
 
 
-def user_prompt_submit(store: StorePaths, config: Config, payload: dict) -> str | None:
-    """Returns the prompt brief for the hook output on a session's first prompt, or None."""
+def user_prompt_submit(store: StorePaths, config: Config,
+                       payload: dict) -> tuple[str | None, list[str]]:
+    """Returns the prompt brief on a session's first prompt, or None, and the pending notices."""
     sid = payload["session_id"]
     key = worktree_key(store, config)
     sessions = read_json(active_path(store)).get(key)
@@ -95,8 +98,8 @@ def user_prompt_submit(store: StorePaths, config: Config, payload: dict) -> str 
             prompt_brief_tokens=d.get("prompt_brief_tokens", 0) + estimate_tokens(text),
             prompt_brief_sessions=list(dict.fromkeys([*d.get("prompt_brief_sessions", []),
                                                       *sessions]))))
-        return text
-    return None
+        return text, notices.take(store, config)
+    return None, notices.take(store, config)
 
 
 def post_tool_use(store: StorePaths, config: Config, payload: dict) -> None:

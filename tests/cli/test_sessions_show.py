@@ -322,11 +322,31 @@ def test_sessions_show_running_finished_and_idle_finalized(world, capsys):
     for sid, change in (("sess-run", {"ended_at": None}), ("sess-idle", {"ended_by": "idle"}),
                         ("sess-end", {"ended_by": "session-end"})):
         write_session(world.store, dataclasses.replace(base, session_id=sid, **change), Config())
+    (world.store.state).mkdir(parents=True, exist_ok=True)
+    (world.store.state / "active.json").write_text(
+        json.dumps({"/some/worktree": {"sess-run": "2026-01-01T10:00:00Z"}}))
     status = {r["id"]: r["status"] for r in run_json(world, capsys, "sessions")["results"]}
     assert status == {"sess-one": "finished", "sess-run": "running", "sess-idle": "finalized-idle",
                       "sess-end": "finished"}
     _, out, _ = world.ctx(capsys, "sessions")
     assert "; running" in out and "; finalized after going idle" in out
+
+
+def test_a_fetched_session_with_no_end_that_is_not_active_here_is_unfinished(world, capsys):
+    import dataclasses
+
+    from wscontext.store.records import read_session, write_session
+    base = read_session(world.store, "sess-one")
+    write_session(world.store, dataclasses.replace(base, session_id="sess-fetched", ended_at=None),
+                  Config())
+    status = {r["id"]: r["status"] for r in run_json(world, capsys, "sessions")["results"]}
+    assert status["sess-fetched"] == "unfinished"
+    _, out, _ = world.ctx(capsys, "sessions")
+    assert "; unfinished" in out and "running" not in out
+    data = run_json(world, capsys, "show", "sess-fetched", "--turns")
+    assert data["results"][0]["status"] == "unfinished"
+    _, out, _ = world.ctx(capsys, "show", "sess-fetched", "--turns")
+    assert "unfinished: no end recorded" in out and "running" not in out
 
 
 def test_show_reads_a_pruned_session_from_the_history_branch(world, capsys):

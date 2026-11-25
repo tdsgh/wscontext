@@ -100,7 +100,7 @@ def test_shim_text_per_platform():
     assert win.replace("C:/Users/me/plugin/bin/ctx.cmd", "X") == \
         shim_text("post-commit", "X", "linux")
     assert manual_line("pre-push", r"C:\p\ctx.cmd", "win32") == \
-        "[ -x 'C:/p/ctx.cmd' ] && 'C:/p/ctx.cmd' git-hook pre-push \"$@\" >/dev/null 2>&1 || true"
+        "[ -x 'C:/p/ctx.cmd' ] && 'C:/p/ctx.cmd' git-hook pre-push \"$@\" >/dev/null || true"
 
 
 def test_stdin_hooks_forward_the_input_and_only_pre_push_is_guarded():

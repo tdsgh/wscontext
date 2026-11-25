@@ -15,7 +15,7 @@ from wscontext.graph.languages import REGISTRY, load_parts
 from wscontext.githooks.install import CHAINED_SUFFIX, HOOKS, hooks_dir, _is_shim
 from wscontext.gitutil import GitError, git
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, read_tip
-from wscontext.history.sync import legacy_tracking_ref
+from wscontext.history.sync import legacy_tracking_ref, read_sync_state
 from wscontext.logs import HOOKS_LOG
 from wscontext.stats.data import _index, collect, read_log
 from wscontext.stats.render import _warning_line
@@ -98,13 +98,25 @@ def _git_hooks(args, store: StorePaths) -> list[dict]:
 
 
 def _claude_hooks(store: StorePaths) -> dict:
-    runs = [r for r in read_log(store, HOOKS_LOG, None) if not str(r.get("event", "")).startswith("git:")]
+    runs = [r for r in read_log(store, HOOKS_LOG, None)
+            if not str(r.get("event", "")).startswith(("git:", "worker:git-"))]
     if not runs:
         return _item("claude code hooks", WARN, "no run recorded in this repository",
                      "start a Claude Code session here; if still empty, check the plugin is enabled (`/plugin`) and `/hooks` lists wscontext")
     failures = sum(r.get("ok") is False for r in runs)
     return _item("claude code hooks", OK if not failures else WARN,
                  f"{len(runs)} runs, {failures} failed, last {runs[-1].get('ts')}",
+                 "see `ctx stats hooks` for the failures")
+
+
+def _git_workers(store: StorePaths) -> dict:
+    runs = [r for r in read_log(store, HOOKS_LOG, None)
+            if str(r.get("event", "")).startswith("worker:git-")]
+    if not runs:
+        return _item("git workers", OK, "no run recorded")
+    failures = [r for r in runs if r.get("ok") is False]
+    return _item("git workers", OK if not failures else WARN,
+                 f"{len(runs)} runs, {len(failures)} failed, last {runs[-1].get('ts')}",
                  "see `ctx stats hooks` for the failures")
 
 
@@ -124,6 +136,13 @@ def _sync(store: StorePaths, config: Config) -> dict:
     if remote not in git("remote", cwd=store.root).split():
         return _item("sync", FAIL, f"[sync] remote {remote!r} is not a Git remote name",
                      "run `ctx sync --setup --remote <name>`")
+    state = read_sync_state(store)
+    failed = [(what, state[what]) for what in ("fetch", "push")
+              if isinstance(state.get(what), dict) and state[what].get("ok") is False]
+    if failed:
+        text = "; ".join(f"last {what} failed at {e.get('ts')}: {e.get('error') or 'no reason recorded'}"
+                         for what, e in failed)
+        return _item("sync", FAIL, text, "run `ctx sync` in a terminal")
     return _item("sync", OK, f"sharing through {remote}")
 
 
@@ -289,7 +308,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                        ".wscontext/config.toml present" if enabled else ".wscontext/config.toml is missing",
                        REINIT))
     items += _git_hooks(args, store)
-    items += [_claude_hooks(store), _store(store), _sync(store, config)]
+    items += [_claude_hooks(store), _git_workers(store), _store(store), _sync(store, config)]
     if enabled:
         items += [_parser(), *_languages(config), _graph(store, config), _fts5(config), _search_index(store, config), _history_layout(store, config),
                   _block(store, config), *_size_warnings(store, config), *_stale_tracking(store)]

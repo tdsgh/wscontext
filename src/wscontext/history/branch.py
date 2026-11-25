@@ -5,6 +5,7 @@ Never touches the working tree, the index or `HEAD`. Every ref update is a
 compare-and-swap against the tip the new commit was built on.
 """
 
+import json
 import logging
 import random
 import time
@@ -196,12 +197,22 @@ def is_ancestor(store: StorePaths, a: str, b: str) -> bool:
         raise
 
 
+def is_finished_record(data: bytes) -> bool:
+    """True when session record JSON has `ended_at` set."""
+    try:
+        record = json.loads(data)
+    except ValueError:
+        return False
+    return isinstance(record, dict) and bool(record.get("ended_at"))
+
+
 def union_merge(store: StorePaths, local: str | None, remote: str) -> str:
     """The commit holding the union of both histories.
 
     Fast-forwards when one side contains the other. Otherwise makes a two-parent
     commit; where both sides hold different blobs at one path, the larger blob
-    wins (ties go to the larger SHA, so every host picks the same one).
+    wins (ties go to the larger SHA, so every host picks the same one). Under
+    `records/sessions/` a finished record (`ended_at` set) wins over an unfinished one.
     """
     if local is None or local == remote or is_ancestor(store, local, remote):
         return remote
@@ -215,6 +226,12 @@ def union_merge(store: StorePaths, local: str | None, remote: str) -> str:
             changes[path] = (mode, sha)
         elif mine[1] != sha:
             take_remote = (size, sha) > (mine[2], mine[1])
+            if path.startswith("records/sessions/"):
+                theirs_done, mine_done = (
+                    is_finished_record(git_bytes("cat-file", "blob", b, cwd=store.root))
+                    for b in (sha, mine[1]))
+                if theirs_done != mine_done:
+                    take_remote = theirs_done
             log.warning("history merge conflict at %s: kept the %s blob", path,
                         "remote" if take_remote else "local")
             if take_remote:

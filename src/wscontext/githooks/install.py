@@ -46,13 +46,16 @@ def shim_text(hook: str, launcher: str | Path, platform: str) -> str:
     text = (SHIMS / template).read_text(encoding="utf-8")
     # A failed pre-push means the user's push is not happening: history must not go out either.
     when = "[ $r -eq 0 ] && " if hook == "pre-push" else ""
-    return (text.replace("@WHEN@", when).replace("@HOOK@", hook)
+    # Only pre-push talks to the person: its stderr reaches the terminal.
+    err = ">/dev/null" if hook == "pre-push" else ">/dev/null 2>&1"
+    return (text.replace("@WHEN@", when).replace("@OUT@", err).replace("@HOOK@", hook)
             .replace("@LAUNCHER@", _launcher(launcher, platform)))
 
 
 def manual_line(hook: str, launcher: str | Path, platform: str) -> str:
     path = _launcher(launcher, platform)
-    return f'[ -x {path} ] && {path} git-hook {hook} "$@" >/dev/null 2>&1 || true'
+    out = ">/dev/null" if hook == "pre-push" else ">/dev/null 2>&1"
+    return f'[ -x {path} ] && {path} git-hook {hook} "$@" {out} || true'
 
 
 def hooks_dir(repo: Path) -> tuple[Path, bool]:

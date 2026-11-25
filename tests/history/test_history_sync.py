@@ -441,3 +441,174 @@ def test_old_tracking_refs_are_removed_by_the_first_fetch_or_push(shared_remote,
     assert read_tip(sb, OLD_LEGACY_TRACKING) is None
     tips = [read_tip(sb, ref) for ref in (TRACKING, LEGACY_TRACKING)]
     assert sync.shared_tips(sb) == [t for t in tips if t]
+
+
+# --- sync state, open sessions on push, merge rule (stage 4, WP1) ---
+
+import json
+
+from wscontext.history.branch import union_merge
+from wscontext.history.sync import incoming, read_sync_state
+from wscontext.store.locks import FileLock
+
+
+def _rec(ended: bool, pad: int = 0) -> bytes:
+    return json.dumps({"session_id": "s", "ended_at": "2026-11-03T10:00:00+00:00" if ended
+                       else None, "pad": "x" * pad}).encode() + b"\n"
+
+
+def _activate(store, sid):
+    put_store_file(store.local, "state/active.json",
+                   json.dumps({str(store.root): {sid: "2026-11-03T09:00:00+00:00"}}).encode())
+
+
+def test_failed_push_and_fetch_are_recorded_and_cleared(shared_remote):
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-a")
+    run_git(a, "remote", "set-url", "origin", str(bare.parent / "nowhere.git"))
+    errors: list[str] = []
+    assert push(sa, ON, errors) is False
+    state = read_sync_state(sa)["push"]
+    assert state["ok"] is False and state["remote"] == "origin" and state["ts"]
+    assert state["error"] and "\n" not in state["error"]
+    with pytest.raises(Exception):
+        fetch(sa, ON, force=True)
+    assert read_sync_state(sa)["fetch"]["ok"] is False
+    run_git(a, "remote", "set-url", "origin", str(bare))
+    assert push(sa, ON) is True
+    assert fetch(sa, ON, force=True) is False
+    state = read_sync_state(sa)
+    assert state["push"]["ok"] is True and state["push"]["error"] is None
+    assert state["fetch"]["ok"] is True
+
+
+def test_push_commits_an_open_session_and_its_growth(shared_remote):
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-x")  # something on the branch so the push has a tip
+    _activate(sa, "s-open")
+    raw = "raw/sessions/2026-11-03-s-open.jsonl"
+    put_store_file(sa.local, raw, b"one\n")
+    put_store_file(sa.local, "records/sessions/s-open.json", _rec(False))
+    assert push(sa, ON) is True
+    assert branch_blob(bare, HISTORY_REF, raw) == b"one\n"
+    assert branch_blob(bare, HISTORY_REF, "records/sessions/s-open.json") == _rec(False)
+    put_store_file(sa.local, raw, b"one\ntwo\n")
+    assert push(sa, ON) is True
+    assert branch_blob(bare, HISTORY_REF, raw) == b"one\ntwo\n"
+
+
+def test_push_skips_an_open_session_whose_lock_is_held(shared_remote):
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-x")
+    _activate(sa, "s-busy")
+    raw = "raw/sessions/2026-11-03-s-busy.jsonl"
+    put_store_file(sa.local, raw, b"one\n")
+    with FileLock(sa.state / "locks" / "worker-s-busy.lock", stale_after=300):
+        assert push(sa, ON) is True
+    with pytest.raises(subprocess.CalledProcessError):
+        branch_blob(bare, HISTORY_REF, raw)
+
+
+@pytest.mark.parametrize("local_done,remote_done,local_pad,remote_pad,winner", [
+    (False, True, 500, 0, "remote"),
+    (True, False, 0, 500, "local"),
+    (True, True, 0, 500, "remote"),
+    (True, True, 500, 0, "local"),
+])
+def test_union_merge_prefers_a_finished_record(git_repo, local_done, remote_done, local_pad,
+                                               remote_pad, winner):
+    store = StorePaths.resolve(git_repo)
+    rel = "records/sessions/s.json"
+    base = commit_paths(store, [put_store_file(store.local, "records/sessions/base.json",
+                                               b"{}\n")], "base")
+    mine = _rec(local_done, local_pad)
+    theirs = _rec(remote_done, remote_pad)
+    commit_paths(store, [put_store_file(store.local, rel, mine)], "mine")
+    local_tip = read_tip(store)
+    run_git(git_repo, "update-ref", HISTORY_REF, base)
+    commit_paths(store, [put_store_file(store.local, rel, theirs)], "theirs")
+    remote_tip = read_tip(store)
+    run_git(git_repo, "update-ref", HISTORY_REF, local_tip)
+    merged = union_merge(store, local_tip, remote_tip)
+    assert branch_blob(git_repo, merged, rel) == (theirs if winner == "remote" else mine)
+    flipped = union_merge(store, remote_tip, local_tip)
+    assert branch_blob(git_repo, flipped, rel) == (theirs if winner == "remote" else mine)
+
+
+def _materialize_with(shared_remote, local: bytes, fetched: bytes):
+    bare, a, b = shared_remote
+    sa, sb = StorePaths.resolve(a), StorePaths.resolve(b)
+    commit_paths(sa, [put_store_file(sa.local, "records/sessions/s.json", fetched)], "theirs")
+    assert push(sa, ON) is True
+    put_store_file(sb.local, "records/sessions/s.json", local)
+    fetch(sb, ON, force=True)
+    return (sb.records / "sessions" / "s.json").read_bytes()
+
+
+def test_materialize_finished_replaces_a_longer_unfinished_local_record(shared_remote):
+    done = _rec(True)
+    assert _materialize_with(shared_remote, _rec(False, 500), done) == done
+
+
+def test_materialize_never_replaces_a_finished_record_with_an_unfinished_one(shared_remote):
+    done = _rec(True)
+    assert _materialize_with(shared_remote, done, _rec(False, 500)) == done
+
+
+def test_incoming_lists_new_sessions_and_checkpoints(shared_remote):
+    bare, a, b = shared_remote
+    sa, sb = StorePaths.resolve(a), StorePaths.resolve(b)
+    _record(sa, "s-old")
+    push(sa, ON)
+    fetch(sb, ON, force=True)
+    _record(sa, "s-new")
+    commit_paths(sa, [put_store_file(sa.local, "records/checkpoints/abc123.json", b"{}\n")], "cp")
+    push(sa, ON)
+    run_git(b, "fetch", "--quiet", "origin",
+            f"+{HISTORY_REF}:refs/wscontext/remotes/origin/history")
+    assert incoming(sb, ON) == (["s-new"], ["abc123"])
+    assert incoming(sb, Config()) == ([], [])
+
+
+def test_a_successful_push_clears_the_push_failed_notice_and_a_failed_one_keeps_it(shared_remote):
+    from wscontext.store import notices
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-a")
+    notices.post(sa, ON, "push-failed", "push failed")
+    notices.post(sa, ON, "other", "keep me")
+    run_git(a, "remote", "set-url", "origin", str(bare.parent / "nowhere.git"))
+    assert push(sa, ON) is False
+    assert (sa.state / "notices.json").exists()
+    assert json.loads((sa.state / "notices.json").read_bytes()) == {
+        "push-failed": "push failed", "other": "keep me"}
+    run_git(a, "remote", "set-url", "origin", str(bare))
+    assert push(sa, ON) is True
+    assert json.loads((sa.state / "notices.json").read_bytes()) == {"other": "keep me"}
+
+
+def test_a_rejected_push_records_the_refusal_line_not_the_url(shared_remote):
+    import sys
+    if sys.platform == "win32":
+        pytest.skip("the rejecting hook is a shell script")
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-a")
+    hook = bare / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho no >&2\nexit 1\n")
+    hook.chmod(0o755)
+    assert push(sa, ON) is False
+    error = read_sync_state(sa)["push"]["error"]
+    assert error.startswith(("!", "error:", "fatal:")) and not error.startswith("To ")
+
+
+def test_an_unreachable_remote_records_its_fatal_line(shared_remote):
+    bare, a, _ = shared_remote
+    sa = StorePaths.resolve(a)
+    _record(sa, "s-a")
+    run_git(a, "remote", "set-url", "origin", str(bare.parent / "nowhere.git"))
+    assert push(sa, ON) is False
+    assert read_sync_state(sa)["push"]["error"].startswith("fatal:")

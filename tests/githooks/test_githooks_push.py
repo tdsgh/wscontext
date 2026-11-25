@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import time
@@ -150,3 +151,51 @@ def test_failed_history_push_logs_its_cause(repo, tmp_path):
     assert git_run(repo, "push", "-q", "origin", "main").returncode == 0
     entry = wait_log(store, "worker:git-push")[0]
     assert entry["ok"] is False and "nowhere" in entry["error"] and "skipped" not in entry
+
+
+def test_failed_history_push_posts_a_notice_and_a_later_success_removes_it(repo, tmp_path):
+    from wscontext.config import load_config
+    from wscontext.githooks import worker
+    from wscontext.store import notices
+
+    bare = _with_remote(repo, tmp_path)
+    store = StorePaths.resolve(repo)
+    _linked_commit(repo, store)
+    # A remote that refuses the history ref.
+    hook = bare / "hooks" / "pre-receive"
+    write_hook(hook, "exit 1\n")
+    worker.run("push", str(repo))
+    [text] = notices.take(store, load_config(repo))
+    assert text.startswith("wscontext: the history push to origin failed at ")
+    assert "Run `ctx sync` in a terminal to push." in text
+    assert re.search(r" failed at \d{4}-\d\d-\d\dT[\d:+]+ \(.+\)\. Run ", text)
+    assert "pre-receive hook declined" in text  # Git's refusal line, not its `To <url>` line
+    # Still failing: posted again; then it recovers.
+    worker.run("push", str(repo))
+    hook.unlink()
+    worker.run("push", str(repo))
+    assert notices.take(store, load_config(repo)) == []
+    assert _remote_ref(bare, HISTORY_REF) == read_tip(store)
+
+
+def test_pre_push_after_a_recorded_failure_prints_the_reminder_and_after_success_nothing(
+        repo, tmp_path):
+    from wscontext.config import load_config
+    from wscontext.history import sync
+
+    _with_remote(repo, tmp_path)
+    store = StorePaths.resolve(repo)
+    config = load_config(repo)
+    _linked_commit(repo, store)
+    sync.record_sync(store, config, "push", False, "remote refused the ref\nmore")
+    failed = git_run(repo, "push", "-q", "origin", "main")
+    assert failed.returncode == 0, failed.stderr
+    assert ("wscontext: the last history push to origin failed (remote refused the ref). "
+            "Run `ctx sync` in this terminal to push it.") in failed.stderr
+    wait_log(store, "worker:git-push")
+    sync.record_sync(store, config, "push", True)
+    (repo / "c.txt").write_text("c\n")
+    run_git(repo, "add", "c.txt")
+    run_git(repo, "commit", "-q", "-m", "more")
+    ok = git_run(repo, "push", "-q", "origin", "main")
+    assert ok.returncode == 0 and "wscontext" not in ok.stderr

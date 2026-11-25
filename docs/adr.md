@@ -502,7 +502,7 @@ this change are never re-copied.
   `KEEP_ONCE` (src/wscontext/adapters/claude_code.py:37).
 - Re-copying an already shared session in the smaller form would not take
   effect: the merge keeps the larger blob, so the smaller copy loses
-  (src/wscontext/history/branch.py:203-204).
+  (src/wscontext/history/branch.py:228).
 - Tool results are kept whole by default. The committed setting
   `capture.tool_result_max_chars` cuts each result at that many characters and
   marks it as cut.

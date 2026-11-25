@@ -13,6 +13,8 @@ from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
 from wscontext.store.paths import StorePaths, is_safe_name
 
+NOTICE_FOR_AGENT = ("Ask the operator to run `ctx sync` in a terminal outside Claude Code; "
+                    "do not run it yourself.")
 OUTPUT_EVENTS = {"sessionstart": "SessionStart", "userpromptsubmit": "UserPromptSubmit"}
 
 
@@ -75,9 +77,18 @@ def run(event: str, raw: str) -> dict:
         ctx["store"] = store
         ctx["config"] = with_account_ids(load_config(store.root), store)
         out = handler(store, ctx["config"], payload)
-        if isinstance(out, str) and out:
-            ctx["output"] = json.dumps({"hookSpecificOutput": {
-                "hookEventName": OUTPUT_EVENTS[name], "additionalContext": out}})
+        text, notices = out if isinstance(out, tuple) else (out, [])
+        result: dict = {}
+        if notices:
+            result["systemMessage"] = "\n".join(notices)
+        # The agent's line for each notice sits after the brief, outside its data frame.
+        parts = ([text] if isinstance(text, str) and text else []) + [
+            f"{n} {NOTICE_FOR_AGENT}" for n in notices]
+        if parts:
+            result["hookSpecificOutput"] = {
+                "hookEventName": OUTPUT_EVENTS[name], "additionalContext": "\n\n".join(parts)}
+        if result:
+            ctx["output"] = json.dumps(result)
 
     return run_budgeted(event, work)
 

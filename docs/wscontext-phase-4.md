@@ -235,7 +235,14 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
 
 - When a background history push fails, the next Claude Code session in the
   repository tells the operator in one line, with the command that finishes
-  the push (`ctx sync`, from a terminal).
+  the push (`ctx sync`, from a terminal). A session that is already open tells
+  the operator at the next prompt.
+- The agent sees the same notice. It asks the operator to run `ctx sync` in a
+  terminal outside Claude Code and does not run it itself.
+- After a failed history push, the operator's next `git push` prints a
+  one-line reminder to run `ctx sync` in that terminal.
+- Any successful push clears the notice, whether the background push or
+  `ctx sync` made it.
 - `ctx doctor` reports a failed background push as a history push failure,
   with its time and Git's reason. It shows sync as failing until a push
   succeeds. It no longer counts it as a failed Claude Code hook.

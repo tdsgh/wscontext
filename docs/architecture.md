@@ -86,7 +86,7 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   index/graph.db                                   code graph                     derived
   index/graph.lock                                 graph writer lock              host-local
   index/graph.worker                               claim: a graph worker is starting   host-local
-  state/    active.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, last_sweep, locks/, rewrites/   host-local
+  state/    active.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, sync.json, notices.json, last_sweep, locks/, rewrites/   host-local
   logs/     hooks.jsonl, ctx-calls.jsonl (one rotated generation each, .1)                                                  host-local
 ```
 
