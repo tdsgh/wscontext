@@ -62,7 +62,7 @@ def test_default_config_template_is_the_defaults():
     text = ctx_init.default_config_toml()
     parsed = tomllib.loads(text)
     assert set(parsed) == {"redaction", "retention", "sync", "hooks", "capture", "logs",
-                           "retrieval", "store", "graph", "documents"}
+                           "retrieval", "store", "graph", "documents", "distill", "search"}
     assert "remote" not in parsed["sync"]
     assert parsed["documents"] == {"paths": []}
     # the committed file and the template agree with the dataclasses, and so with each other

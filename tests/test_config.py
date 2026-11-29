@@ -1,4 +1,5 @@
 import logging
+import tomllib
 
 import pytest
 
@@ -173,3 +174,20 @@ def test_set_document_paths_writes_nothing_when_the_result_is_bad(tmp_path):
     with pytest.raises(ValueError):
         set_document_paths(tmp_path, ["a.md"])
     assert path.read_text() == '[documents]\npaths = "x"\n'
+
+
+def test_distill_and_search_defaults_and_overrides(tmp_path):
+    from wscontext.cli.init import default_config_toml
+
+    cfg = load_config(tmp_path)
+    assert cfg.distill.enabled is False and cfg.distill.model == "sonnet"
+    assert (cfg.distill.backlog_sessions, cfg.distill.item_notice_factor, cfg.distill.max_item_usd,
+            cfg.distill.max_input_chars, cfg.distill.timeout_s) == (30, 5, 0.5, 200000, 300)
+    assert cfg.search.semantic is True and cfg.search.model == "BAAI/bge-small-en-v1.5"
+    assert (cfg.search.vector_weight, cfg.search.chunk_chars, cfg.search.embed_budget_ms) == (0.5, 1500, 2000)
+    parsed = tomllib.loads(default_config_toml())
+    assert parsed["distill"]["enabled"] is False and parsed["search"]["chunk_chars"] == 1500
+    (tmp_path / ".wscontext").mkdir()
+    (tmp_path / ".wscontext" / "config.toml").write_text('[distill]\nenabled = true\nmodel = "haiku"\n')
+    cfg = load_config(tmp_path)
+    assert cfg.distill.enabled is True and cfg.distill.model == "haiku" and cfg.search.semantic is True
