@@ -13,7 +13,9 @@ from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
 from wscontext.store.paths import StorePaths, is_safe_name
 
-NOTICE_FOR_AGENT = ("Ask the operator to run `ctx sync` in a terminal outside Claude Code; "
+# Some clients (the VS Code panel) do not show systemMessage, so the agent repeats the notice.
+NOTICE_FOR_AGENT = ("Start your next reply by repeating this notice to the operator word for word, "
+                    "then ask them to run `ctx sync` in a terminal outside Claude Code; "
                     "do not run it yourself.")
 OUTPUT_EVENTS = {"sessionstart": "SessionStart", "userpromptsubmit": "UserPromptSubmit"}
 

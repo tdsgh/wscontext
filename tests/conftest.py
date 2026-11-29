@@ -66,6 +66,17 @@ def never_real_claude_files(tmp_path_factory):
         yield guard
 
 
+@pytest.fixture(scope="session", autouse=True)
+def no_git_auto_maintenance():
+    """Git (2.56 at least) runs maintenance in the background after a commit; its
+    `objects/maintenance.lock` races tests that snapshot `.git`."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_CONFIG_COUNT", "1")
+        patch.setenv("GIT_CONFIG_KEY_0", "maintenance.auto")
+        patch.setenv("GIT_CONFIG_VALUE_0", "false")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def no_real_account_file(tmp_path_factory, monkeypatch):
     """Never read the developer's own ~/.claude.json; a test that needs one sets its own."""

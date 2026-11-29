@@ -48,7 +48,8 @@ def test_notice_comes_out_at_the_next_prompt_once(hook):
         "systemMessage": "push failed",
         "hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                "additionalContext": f"push failed {FOR_AGENT}"}}
-    assert "Ask the operator to run `ctx sync` in a terminal outside Claude Code" in FOR_AGENT
+    assert "repeating this notice to the operator word for word" in FOR_AGENT
+    assert "run `ctx sync` in a terminal outside Claude Code" in FOR_AGENT
     assert "output" not in hook("UserPromptSubmit", "user_prompt_submit")
 
 

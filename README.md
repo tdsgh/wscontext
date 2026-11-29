@@ -86,7 +86,8 @@ used there.
 After your `git push`, run `ctx sync` in a terminal outside Claude Code. It
 asks for your passphrase once. A push can be pending for three reasons you will
 see: a reminder line when you run `git push`, a notice in the open Claude Code
-session at your next prompt, and a warning from `ctx doctor`. A successful
+session at your next prompt, and a warning from `ctx doctor`. The VS Code panel
+does not show that notice, so Claude repeats it at the start of its reply. A successful
 push, by anyone, clears the notice. Repositories set up before 0.5.2 get the
 reminder line only after you run `ctx init` again.
 

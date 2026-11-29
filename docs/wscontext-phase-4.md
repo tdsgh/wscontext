@@ -237,8 +237,10 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
   repository tells the operator in one line, with the command that finishes
   the push (`ctx sync`, from a terminal). A session that is already open tells
   the operator at the next prompt.
-- The agent sees the same notice. It asks the operator to run `ctx sync` in a
-  terminal outside Claude Code and does not run it itself.
+- The agent sees the same notice. It repeats the notice at the start of its
+  next reply, because some editors do not show the one-line notice. It asks
+  the operator to run `ctx sync` in a terminal outside Claude Code and does
+  not run it itself.
 - After a failed history push, the operator's next `git push` prints a
   one-line reminder to run `ctx sync` in that terminal.
 - Any successful push clears the notice, whether the background push or
