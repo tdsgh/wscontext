@@ -1,0 +1,11 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 4100,
+  "num_turns": 3,
+  "result": "I could not find any decisions.",
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "total_cost_usd": 0.004,
+  "usage": {"input_tokens": 1200, "output_tokens": 40}
+}

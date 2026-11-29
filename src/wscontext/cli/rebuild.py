@@ -18,7 +18,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     lines: list[str] = []
     if not args.graph:
         from wscontext.index import build
-        result = build.rebuild(store)
+        result = build.rebuild(store, config=config)
         if result["locked"]:
             return error("another process is updating the index; try again shortly", args.json)
         docs = build.index_docs(store, config)

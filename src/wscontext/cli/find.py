@@ -74,7 +74,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             since = parse_since(args.since).strftime("%Y-%m-%dT%H:%M:%SZ")
         except ValueError as e:
             return error(str(e), args.json)
-    gap = build.refresh(store)
+    gap = build.refresh(store, config=config)
     docs = build.index_docs(store, config)
     gap["locked"] = gap["locked"] or docs["locked"]
     try:

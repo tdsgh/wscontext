@@ -41,8 +41,8 @@ _SAID = "{prompt reply} : "  # what was said in a session: not tool output, not 
 
 @dataclass
 class Hit:
-    kind: str  # "session", "commit" or "document"
-    ref: str  # session id, commit sha, or `path:line` of a document section
+    kind: str  # "session", "commit", "document" or "decision"
+    ref: str  # session id, commit sha, `path:line` of a document section, or decision id
     session_id: str | None
     turn: int | None  # best exchange of a session; None for a commit or a subagent exchange
     snippet: str
@@ -53,6 +53,9 @@ class Hit:
     title: str  # a document's heading
     active: bool  # session not finalized yet
     imported: bool = False  # session made by `ctx import`
+    status: str | None = None  # decision: "active" or "superseded"
+    origin: str | None = None  # decision: "machine-written" or "reviewed"
+    superseded_by: str | None = None  # decision: the record that replaced it
 
 
 def _match(tokens: list[str], op: str) -> str:
@@ -83,8 +86,8 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         more = _run(conn, _match(tokens, "OR"), branch, author, since, file, kind, limit)
         # AND matches rank first; OR adds the rest
         hits += [h for h in more if (h.kind, h.ref) not in seen][: limit - len(hits)]
-    if kind in ("session", "document"):
-        return hits
+    if kind in ("session", "document", "decision"):
+        return _order_decisions(hits)
     # a commit matching a weighted term ranks no lower than right after its best-ranked session
     sessions = [h.ref for h in hits if h.kind == "session"]
     linked = {sid: [c for c in shas.split("\n") if c] for sid, shas in conn.execute(
@@ -99,7 +102,30 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         for c in sorted((found[c] for c in linked.get(h.ref, ()) if c in found),
                         key=lambda c: c.score):
             out.setdefault(("commit", c.ref), c)
-    return list(out.values())[:limit]
+    return _order_decisions(list(out.values()))[:limit]
+
+
+def _order_decisions(hits: list[Hit]) -> list[Hit]:
+    """A decision moves before the session it came from; a superseded one moves after the
+    record that replaced it, when both are listed."""
+    out = list(hits)
+    for h in [h for h in hits if h.kind == "decision"]:
+        i, at = out.index(h), next((n for n, o in enumerate(out) if o.kind == "session"
+                                    and o.ref == h.session_id), None)
+        if at is not None and at < i:
+            out.insert(at, out.pop(i))
+    for _ in range(len(out)):  # a chain of replacements settles in at most one pass per link
+        moved = False
+        for h in [h for h in out if h.kind == "decision" and h.superseded_by]:
+            i = out.index(h)
+            at = next((n for n, o in enumerate(out) if o.kind == "decision"
+                       and o.ref == h.superseded_by), None)
+            if at is not None and at > i:
+                out.insert(at, out.pop(i))
+                moved = True
+        if not moved:
+            break
+    return out
 
 
 def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> list[Hit]:
@@ -113,29 +139,34 @@ def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> li
         params.append(kind)
     if branch or author or since:  # a section has no branch, author or date
         where.append("d.kind != 'document'")
-    if branch:
-        where.append("COALESCE(s.branch, c.branch) = ?")
+    if branch:  # a decision has the branch of its source session
+        where.append("COALESCE(s.branch, c.branch, ds.branch) = ?")
         params.append(branch)
     if author:
-        where.append("COALESCE(s.author, c.author) = ?")
+        where.append("COALESCE(s.author, c.author, ds.author) = ?")
         params.append(author)
     if since:
-        where.append("COALESCE(s.ended_at, s.started_at, c.created_at) >= ?")
+        where.append("COALESCE(s.ended_at, s.started_at, c.created_at, "
+                     "NULLIF(dec.created_at, ''), ds.started_at) >= ?")
         params.append(since)
     if file:
-        where.append("(instr(COALESCE(s.files, c.files), ?) > 0 "
+        where.append("(instr(COALESCE(s.files, c.files, dec.files), ?) > 0 "
                      "OR (d.kind = 'document' AND instr(d.ref, ?) > 0))")
         params.extend([file, file])
     sql = f"""
         SELECT d.kind, d.ref, d.session_id, d.turn, snippet(docs_fts, -1, '', '', '...', 24),
                bm25(docs_fts, {_WEIGHTS}) AS score,
-               COALESCE(s.started_at, c.created_at), COALESCE(s.branch, c.branch),
-               COALESCE(s.author, c.author),
-               CASE WHEN d.kind = 'document' THEN d.prompt ELSE COALESCE(s.title, '') END,
-               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0)
+               COALESCE(s.started_at, c.created_at, NULLIF(dec.created_at, ''), ds.started_at),
+               COALESCE(s.branch, c.branch, ds.branch), COALESCE(s.author, c.author, ds.author),
+               CASE WHEN d.kind IN ('document', 'decision') THEN d.prompt
+                    ELSE COALESCE(s.title, '') END,
+               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0),
+               dec.status, dec.origin, dec.superseded_by
         FROM docs_fts d
         LEFT JOIN sessions s ON d.kind = 'session' AND s.session_id = d.ref
         LEFT JOIN commits c ON d.kind = 'commit' AND c.sha = d.ref
+        LEFT JOIN decisions dec ON d.kind = 'decision' AND dec.id = d.ref
+        LEFT JOIN sessions ds ON d.kind = 'decision' AND ds.session_id = d.session_id
         WHERE {' AND '.join(where)}
         ORDER BY score LIMIT ?"""
     params.append(limit * _FETCH_FACTOR)
@@ -148,7 +179,8 @@ def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> li
         seen.add(key)
         turn = row[3] if row[0] == "session" else None
         out.append(Hit(row[0], row[1], row[2] or None, turn, row[4], row[5], row[6], row[7],
-                       row[8], row[9], bool(row[10]), bool(row[11])))
+                       row[8], row[9], bool(row[10]), bool(row[11]), row[12], row[13],
+                       row[14]))
         if len(out) == limit:
             break
     return out
@@ -204,12 +236,7 @@ def prompt_hits(store: StorePaths, text: str, exclude: str | None = None, *, lim
     exchanges is in a given one with chance df/n, raised for an exchange longer than average; the
     chance that some `m` of the prompt's `k` words meet in any one exchange is then about
     n * C(k, m) * product(df/n). The hit clears the floor when that is below 1/e."""
-    words: list[str] = []
-    for w in re.findall(r"\w+", text.lower()):
-        if len(w) >= 3 and w not in _STOPWORDS and w not in _FILLER and w not in words:
-            words.append(w)
-            if len(words) == _PROMPT_TERMS:
-                break
+    words = _distinctive(text)
     if len(words) < 2 or limit < 1:
         return []
     try:
@@ -225,56 +252,37 @@ def prompt_hits(store: StorePaths, text: str, exclude: str | None = None, *, lim
         conn.close()
 
 
+def _distinctive(text: str) -> list[str]:
+    words: list[str] = []
+    for w in re.findall(r"\w+", text.lower()):
+        if len(w) >= 3 and w not in _STOPWORDS and w not in _FILLER and w not in words:
+            words.append(w)
+            if len(words) == _PROMPT_TERMS:
+                break
+    return words
+
+
+def prompt_decisions(conn: sqlite3.Connection, prompt: str, limit: int = 2) -> list[Hit]:
+    """Up to `limit` active decision rows for a prompt, in `search` order. The same floor as
+    `prompt_hits`, computed over the decision rows: a prompt must share at least two distinctive
+    words with one record, unlikely by chance. A superseded record is never returned. The caller
+    gives a read-only connection that does not wait."""
+    words = _distinctive(prompt)
+    if len(words) < 2 or limit < 1:
+        return []
+    found = _floor(conn, words, "decision", None)
+    if found is None:
+        return []
+    rows, passed = found
+    return [h for h in search(conn, " ".join(rows), kind="decision", limit=_SEARCH_DEPTH)
+            if h.ref in passed and h.status == "active"][:limit]
+
+
 def _prompt_hits(conn, words, exclude, limit, budget) -> list[Hit]:
-    stats = dict(conn.execute(f"SELECT key, value FROM meta WHERE key IN "
-                              f"({','.join('?' * len(EXCHANGE_KEYS))})", EXCHANGE_KEYS))
-    if len(stats) == len(EXCHANGE_KEYS):
-        n, chars = (int(stats[k]) for k in EXCHANGE_KEYS)
-    else:  # an index built before refresh kept them
-        n, chars = conn.execute(EXCHANGE_STATS).fetchone()
-    if n < 2 or not chars:
+    found = _floor(conn, words, "session", exclude)
+    if found is None:
         return []
-    average = chars / n
-    rows: dict[str, set[int]] = {}  # distinctive word -> the exchanges that said it
-    for w in words:
-        match = _SAID + _match([w], "OR")
-        df = conn.execute("SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ? AND kind='session'",
-                          (match,)).fetchone()[0]
-        if not 0 < df <= _COMMON_SHARE * n:
-            continue
-        said = {r for r, in conn.execute(
-            "SELECT rowid FROM docs_fts WHERE docs_fts MATCH ? AND kind='session'", (match,))}
-        # the index stems words: "warn" and "warning" are one term, counted once
-        if not any(said == seen and (w.startswith(o) or o.startswith(w))
-                   for o, seen in rows.items()):
-            rows[w] = said
-    k = len(rows)
-    if k < 2:
-        return []
-    idf = {w: math.log(n / len(said)) for w, said in rows.items()}
-    shared: dict[int, list[str]] = {}
-    for w, said in rows.items():
-        for r in said:
-            shared.setdefault(r, []).append(w)
-
-    def evidence(ws: list[str], cut: float = 0.0) -> float:
-        return (sum(max(0.0, idf[w] - cut) for w in ws) - math.log(n)
-                - math.log(math.comb(k, len(ws))))
-
-    # without the length correction, which only lowers it, evidence is an upper bound
-    bound = {r: evidence(ws) for r, ws in shared.items() if len(ws) >= 2}
-    candidates = sorted((r for r in bound if bound[r] >= _FLOOR), key=bound.get,
-                        reverse=True)[:_CANDIDATE_ROWS]
-    if not candidates:
-        return []
-    passed: set[str] = set()
-    for r, ref, length in conn.execute(
-            f"SELECT rowid, ref, length(prompt) + length(reply) FROM docs_fts "
-            f"WHERE rowid IN ({','.join('?' * len(candidates))})", candidates):
-        if ref != exclude and evidence(shared[r], max(0.0, math.log(length / average))) >= _FLOOR:
-            passed.add(ref)
-    if not passed:
-        return []
+    rows, passed = found
     out: list[Hit] = []
     used = 0
     for hit in search(conn, " ".join(rows), kind="session", limit=_SEARCH_DEPTH):
@@ -292,3 +300,60 @@ def _prompt_hits(conn, words, exclude, limit, budget) -> list[Hit]:
         if len(out) == limit:
             break
     return out
+
+
+def _floor(conn, words, kind, exclude) -> tuple[dict[str, set[int]], set[str]] | None:
+    """The distinctive words among `words` (each with the rows of `kind` that say it) and the
+    refs of the rows that clear the floor; None when there are none."""
+    if kind == "session":
+        stats = dict(conn.execute(f"SELECT key, value FROM meta WHERE key IN "
+                                  f"({','.join('?' * len(EXCHANGE_KEYS))})", EXCHANGE_KEYS))
+        if len(stats) == len(EXCHANGE_KEYS):
+            n, chars = (int(stats[k]) for k in EXCHANGE_KEYS)
+        else:  # an index built before refresh kept them
+            n, chars = conn.execute(EXCHANGE_STATS).fetchone()
+    else:
+        n, chars = conn.execute("SELECT count(*), COALESCE(sum(length(prompt) + length(reply)), 0) "
+                                "FROM docs_fts WHERE kind=?", (kind,)).fetchone()
+    if n < 2 or not chars:
+        return None
+    average = chars / n
+    rows: dict[str, set[int]] = {}  # distinctive word -> the rows that said it
+    for w in words:
+        match = _SAID + _match([w], "OR")
+        df = conn.execute("SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ? AND kind=?",
+                          (match, kind)).fetchone()[0]
+        if not 0 < df <= _COMMON_SHARE * n:
+            continue
+        said = {r for r, in conn.execute(
+            "SELECT rowid FROM docs_fts WHERE docs_fts MATCH ? AND kind=?", (match, kind))}
+        # the index stems words: "warn" and "warning" are one term, counted once
+        if not any(said == seen and (w.startswith(o) or o.startswith(w))
+                   for o, seen in rows.items()):
+            rows[w] = said
+    k = len(rows)
+    if k < 2:
+        return None
+    idf = {w: math.log(n / len(said)) for w, said in rows.items()}
+    shared: dict[int, list[str]] = {}
+    for w, said in rows.items():
+        for r in said:
+            shared.setdefault(r, []).append(w)
+
+    def evidence(ws: list[str], cut: float = 0.0) -> float:
+        return (sum(max(0.0, idf[w] - cut) for w in ws) - math.log(n)
+                - math.log(math.comb(k, len(ws))))
+
+    # without the length correction, which only lowers it, evidence is an upper bound
+    bound = {r: evidence(ws) for r, ws in shared.items() if len(ws) >= 2}
+    candidates = sorted((r for r in bound if bound[r] >= _FLOOR), key=bound.get,
+                        reverse=True)[:_CANDIDATE_ROWS]
+    if not candidates:
+        return None
+    passed: set[str] = set()
+    for r, ref, length in conn.execute(
+            f"SELECT rowid, ref, length(prompt) + length(reply) FROM docs_fts "
+            f"WHERE rowid IN ({','.join('?' * len(candidates))})", candidates):
+        if ref != exclude and evidence(shared[r], max(0.0, math.log(length / average))) >= _FLOOR:
+            passed.add(ref)
+    return (rows, passed) if passed else None

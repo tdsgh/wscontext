@@ -20,6 +20,7 @@ from wscontext.config import Config
 from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path
 from wscontext.index.docs import sections
 from wscontext.redact.redactor import redact_text
+from wscontext.store import decisions as decision_store
 from wscontext.store.locks import FileLock, LockTimeout
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import (RecordError, read_checkpoint, read_session)
@@ -328,7 +329,53 @@ def _link(conn: sqlite3.Connection) -> None:
         raise
 
 
-def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
+def _decision_files(store: StorePaths) -> list[Path]:
+    reviewed = store.committed / "decisions"
+    return sorted([*(store.records / "decisions").glob("**/*.json"),
+                   *(store.records / "decision-events").glob("**/*.json"),
+                   *(reviewed.glob("*.md") if reviewed.is_dir() else [])])
+
+
+def _index_decisions(store: StorePaths, conn: sqlite3.Connection, config: Config | None) -> None:
+    """Make the `decision` rows match `decisions.current(store)`. A fingerprint of the source files
+    (path, size, mtime) in `meta` skips the work when none changed; with retrieval off, no rows."""
+    off = config is not None and not config.retrieval.enabled
+    stamp = hashlib.sha256()
+    stamp.update(b"off" if off else b"on")
+    for path in _decision_files(store):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        stamp.update(f"{path}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    fingerprint = stamp.hexdigest()
+    row = conn.execute("SELECT value FROM meta WHERE key='decisions_fingerprint'").fetchone()
+    if row and row[0] == fingerprint:
+        return
+    current = [] if off else decision_store.current(store)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DELETE FROM docs_fts WHERE kind='decision'")
+        conn.execute("DELETE FROM decisions")
+        for c in current:
+            d = c.decision
+            conn.execute(
+                "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
+                "VALUES('decision', ?, ?, NULL, ?, ?, '', '')",
+                (d.id, d.source, d.text, "\n".join([d.why, *d.rejected]).strip()))
+            conn.execute(
+                "INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?)",
+                (d.id, d.source, c.origin, c.status, c.superseded_by, "\n".join(d.files),
+                 "\n".join(d.names), d.source_date))
+        conn.execute("INSERT OR REPLACE INTO meta VALUES('decisions_fingerprint', ?)", (fingerprint,))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _work(store: StorePaths, session_id: str | None, result: dict,
+          config: Config | None = None) -> None:
     conn = connect(store)
     try:
         sources = _Sources(conn)
@@ -361,6 +408,8 @@ def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
         result.update(commits_indexed=indexed, commits_removed=removed, pending_commits=pending)
         result["lag"] += pending
         _link(conn)
+        if not session_id:
+            _index_decisions(store, conn, config)
         if result["sessions_indexed"] or result["sessions_removed"] or not conn.execute(
                 "SELECT 1 FROM meta WHERE key=?", (EXCHANGE_KEYS[0],)).fetchone():
             stats = conn.execute(EXCHANGE_STATS).fetchone()
@@ -370,22 +419,24 @@ def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
         conn.close()
 
 
-def _run(store: StorePaths, session_id: str | None, lock_timeout: float) -> dict:
+def _run(store: StorePaths, session_id: str | None, lock_timeout: float,
+         config: Config | None = None) -> dict:
     result = {"sessions_indexed": 0, "sessions_removed": 0, "commits_indexed": 0,
               "commits_removed": 0, "pending_commits": 0, "lag": 0, "locked": False}
     try:
         with _lock(store, lock_timeout):
-            _work(store, session_id, result)
+            _work(store, session_id, result, config)
     except LockTimeout:
         result.update(locked=True, lag=-1)
     return result
 
 
-def refresh(store: StorePaths, lock_timeout: float = 60) -> dict:
+def refresh(store: StorePaths, lock_timeout: float = 60, config: Config | None = None) -> dict:
     """The gap check: index what changed since the last run, drop rows of sessions whose record
-    is gone. Returns counts plus `lag`, the sources still behind (-1 when another writer holds the
+    is gone, and bring the decision rows in line with the current records (none when `config`
+    turns retrieval off). Returns counts plus `lag`, the sources still behind (-1 when another writer holds the
     lock past `lock_timeout`; the index is then as current as that writer makes it)."""
-    return _run(store, None, lock_timeout)
+    return _run(store, None, lock_timeout, config)
 
 
 def index_session(store: StorePaths, session_id: str, lock_timeout: float = 60) -> dict:
@@ -395,7 +446,7 @@ def index_session(store: StorePaths, session_id: str, lock_timeout: float = 60) 
     return _run(store, session_id, lock_timeout)
 
 
-def rebuild(store: StorePaths, lock_timeout: float = 60) -> dict:
+def rebuild(store: StorePaths, lock_timeout: float = 60, config: Config | None = None) -> dict:
     """Delete the index file, then refresh."""
     try:
         with _lock(store, lock_timeout):
@@ -403,7 +454,7 @@ def rebuild(store: StorePaths, lock_timeout: float = 60) -> dict:
                 Path(str(db_path(store)) + suffix).unlink(missing_ok=True)
     except LockTimeout:
         return {"locked": True, "lag": -1}
-    return refresh(store, lock_timeout)
+    return refresh(store, lock_timeout, config)
 
 
 def _document_rows(conn: sqlite3.Connection) -> dict[str, list[int]]:

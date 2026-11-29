@@ -5,7 +5,7 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 4  # 4: documents, imported sessions (3: session titles skip wrapper tags)
+SCHEMA_VERSION = 5  # 5: decisions (4: documents, imported sessions; 3: session titles skip wrapper tags)
 
 # exchanges indexed and the characters their prompts and replies hold; kept in `meta` under
 # EXCHANGE_KEYS by every refresh that changes a session, read by the prompt brief
@@ -26,6 +26,9 @@ CREATE TABLE commits(sha TEXT PRIMARY KEY, author TEXT, created_at TEXT, branch 
 CREATE VIRTUAL TABLE docs_fts USING fts5(
     kind UNINDEXED, ref UNINDEXED, session_id UNINDEXED, turn UNINDEXED,
     prompt, reply, tools, message, tokenize='porter unicode61');
+CREATE TABLE decisions(id TEXT PRIMARY KEY, source TEXT NOT NULL, origin TEXT NOT NULL,
+                       status TEXT NOT NULL, superseded_by TEXT, files TEXT NOT NULL DEFAULT '',
+                       names TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '');
 """
 
 

@@ -181,7 +181,7 @@ def test_index_kept_current_when_retrieval_is_off(hook, monkeypatch):
 def test_a_fetch_that_changed_history_refreshes_the_index(store, monkeypatch):
     calls = []
     monkeypatch.setattr(worker.sync, "fetch", lambda s, c: True)
-    monkeypatch.setattr(worker.index_build, "refresh", lambda s: calls.append(s))
+    monkeypatch.setattr(worker.index_build, "refresh", lambda s, **kw: calls.append(s))
     worker.run("fetch", "s1", "", str(store.root))
     monkeypatch.setattr(worker.sync, "fetch", lambda s, c: False)
     worker.run("fetch", "s1", "", str(store.root))

@@ -82,12 +82,15 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   raw/subagents/<session-id>/<agent-id>.jsonl      redacted subagent transcripts  synced
   records/sessions/<session-id>.json               normalized sessions            synced
   records/checkpoints/<sha>.json                   commit ↔ session links         synced
+  records/decisions/<source>/<run>.json            one distillation run, never edited   synced
+  records/decision-events/<event>.json             supersede, restore, reject     synced
   index/history.db                                 FTS5 (vectors: stage 4)        derived
   index/graph.db                                   code graph                     derived
   index/graph.lock                                 graph writer lock              host-local
   index/graph.worker                               claim: a graph worker is starting   host-local
-  state/    active.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, sync.json, notices.json, last_sweep, locks/, rewrites/   host-local
-  logs/     hooks.jsonl, ctx-calls.jsonl (one rotated generation each, .1)                                                  host-local
+  index/distill.worker                             claim: a distill worker is running  host-local
+  state/    active.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, sync.json, notices.json, last_sweep, locks/, rewrites/, distill-requests.json, distill-failures.json, distill-spend.json   host-local
+  logs/     hooks.jsonl, ctx-calls.jsonl, distill.jsonl (one rotated generation each, .1)                                                  host-local
 ```
 
 - For new captures, the stored transcript is reduced: a list for each kind of
@@ -100,7 +103,7 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   pruned files' paths on the ref go into `state/pruned.json`. The step that
   copies fetched history into `raw/` and `records/` (materialize) never writes
   these files back (src/wscontext/history/sync.py:188-261, 222; pruning itself
-  is src/wscontext/capture/worker.py:264-311). `ctx show`,
+  is src/wscontext/capture/worker.py:277-323). `ctx show`,
   `ctx why` and the index read a pruned copy from the ref. The index rows of a
   pruned session stay.
 - `state/import.json` holds the sessions and documents the operator declined in
@@ -133,7 +136,7 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
 | `PostToolUse` (all tools, async) | A tool call finishes | Tool name, file path for edits, `ctx` invocation and output size |
 | `PreCompact` | Before context compaction | Transcript snapshot only while `capture.precompact_snapshot` is on (off by default, src/wscontext/config.py:34) |
 | `Stop` | A turn ends | Turn end time; detached worker copies, redacts and reduces the transcript, then re-indexes the session |
-| `SessionEnd` | A session ends | Deactivates the session; detached worker writes the final redacted copy, subagent copies, session record with counts and turns, commits them to the history ref, and re-indexes the session |
+| `SessionEnd` | A session ends | Deactivates the session; detached worker writes the final redacted copy, subagent copies, session record with counts and turns, commits them to the history ref, and re-indexes the session; then starts the distill worker when `[distill] enabled` (src/wscontext/capture/worker.py:257-266) |
 | Git `prepare-commit-msg`, `commit-msg` | A commit is being made | `AI-Session` trailer per active session in this worktree; skipped during rebase and `am`; `prepare-commit-msg` skips an empty message (→ ADR-025) |
 | Git `post-commit` | After a commit | Detached worker writes the checkpoint and commits it to the history ref, when `HEAD` has trailers; spawns the sweep worker under the same condition as `SessionStart` |
 | Git `post-rewrite` | After amend or rebase | Queues old to new pairs; detached worker writes checkpoints for the rewritten SHAs |
@@ -176,9 +179,11 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   them. `--branch`, `--author` and `--since` leave them out; `--file` matches a
   document by its own path (src/wscontext/index/search.py:105-127). They are
   searched only through `ctx find` (→ ADR-059).
-- **Index schema.** Version 4: `sessions.imported` marks an imported session,
-  and document rows exist. A different version recreates the file
-  (src/wscontext/index/db.py:8, 16-28).
+- **Index schema.** Version 5: `sessions.imported` marks an imported session,
+  document rows exist, and the `decisions` table with `kind='decision'` rows
+  holds the current decision records (`refresh` rebuilds them when their
+  files change; none when retrieval is off). A different version recreates
+  the file (src/wscontext/index/db.py:8, 16-28).
 - **Brief.** Inside the `SessionStart` hook, `capture/brief.py` opens the index
   read-only and builds a brief of about 500 tokens
   (src/wscontext/capture/brief.py:15,51). It returns nothing when the index is
@@ -191,7 +196,9 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   (src/wscontext/index/search.py:186-287; → ADR-048). Its matches and counts
   take only session rows, so a document never appears in it and never moves its
   floor (src/wscontext/index/search.py:241, 246, 280;
-  src/wscontext/capture/brief.py:98-100; → ADR-059).
+  src/wscontext/capture/brief.py:98-100; → ADR-059). After the sessions it
+  names up to 2 active decision records that clear the same floor computed
+  over decision rows, within the same budget (`prompt_decisions`).
 - **Retrieval switches.** `[retrieval] enabled = false` turns off the brief, the
   prompt brief and search (→ ADR-036); `ctx code` and `ctx impact` follow it
   (→ ADR-044). `brief = false` turns off only the brief. `prompt_brief = false`
@@ -203,7 +210,7 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
 - **Idle sessions.** The `sweep` worker finalizes active sessions that have
   been idle longer than `capture.stale_session_minutes`. Then it prunes
   `raw/`. A sweep that starts while another one runs does nothing
-  (src/wscontext/capture/worker.py:313-327; → ADR-034).
+  (src/wscontext/capture/worker.py:326-340; → ADR-034).
 - **Eval.** `ctx eval` scores search on a fixed corpus in `eval/stage2/`: the
   sessions, the questions, and a Git bundle of the repository the scripted
   sessions worked in. `acceptance/record_corpus.py` recorded the corpus once.
@@ -354,7 +361,7 @@ Every record carries a schema version and the Git author who produced it.
 | Eval | `ctx eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py` | 2 |
 | Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039) | `src/wscontext/graph/` | 3 |
 | Benchmark | The on/off task set and its runner (→ ADR-043, ADR-047) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
-| Distiller | Async LLM extraction of decision records (→ ADR-015) | `src/wscontext/distill/` (planned) | 4 |
+| Distiller | Async LLM extraction of decision records (→ ADR-015): `python -m wscontext.distill.worker <root>`, started after a session's final step (on `SessionEnd` and by the sweep), one at a time under the `index/distill.worker` claim; headless `claude -p` with hooks, tools and session persistence off | `src/wscontext/distill/` | 4 |
 | Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
 
 ## Stages
@@ -428,7 +435,7 @@ are in [roadmap.md](roadmap.md).
   timer (→ ADR-034).
 - If a prompt or tool call arrives while its session's final step runs, its
   counts can be lost. The final step deletes the turn state when it ends
-  (src/wscontext/capture/worker.py:196).
+  (src/wscontext/capture/worker.py:197).
 - Account-ID masking finds the account file at `~/.claude.json` only, and
   matches hyphenated UUIDs only (src/wscontext/redact/account.py:20-21,
   src/wscontext/redact/rules.py:18-20; → ADR-046).

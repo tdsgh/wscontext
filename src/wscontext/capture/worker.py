@@ -35,6 +35,7 @@ from wscontext.store.records import (RecordError, SessionRecord, TurnRecord, ato
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 SWEEP_STALE_SECONDS = 600
+DISTILL_WORKER = "wscontext.distill.worker"
 
 
 def detach_kwargs(platform: str) -> dict:
@@ -253,6 +254,18 @@ def _index(entry: dict, update: Callable[[], object]) -> None:
         entry.setdefault("error", f"index: {type(e).__name__}: {e}")
 
 
+def _distill(entry: dict, store: StorePaths, config: Config) -> None:
+    """Start the distill worker after a final step, when distillation is on. By module name:
+    this worker never imports `wscontext.distill`. A failure is logged like an index one."""
+    if not config.distill.enabled:
+        return
+    try:
+        spawn_worker([str(store.root)], store.root, module=DISTILL_WORKER)
+    except Exception as e:
+        entry["ok"] = False
+        entry.setdefault("error", f"distill: {type(e).__name__}: {e}")
+
+
 def _raw_files(store: StorePaths, session_id: str) -> list[Path]:
     sessions = store.raw / "sessions"
     found = [*sessions.glob(f"????-??-??-{session_id}.jsonl"),
@@ -340,11 +353,13 @@ def run(action: str, session_id: str, transcript: str, cwd: str) -> None:
         if action == "fetch":
             entry["changed"] = sync.fetch(store, config)
             if entry["changed"]:
-                _index(entry, lambda: index_build.refresh(store))
+                _index(entry, lambda: index_build.refresh(store, config=config))
         elif action == "sweep":
             entry.update(sweep(store, config))
             for sid in entry.get("finalized", []):
                 _index(entry, lambda: index_build.index_session(store, sid))
+            if entry.get("finalized"):
+                _distill(entry, store, config)
             if entry.get("errors"):
                 entry["ok"] = False
             elif not entry.get("finalized") and not entry.get("pruned"):
@@ -363,6 +378,8 @@ def run(action: str, session_id: str, transcript: str, cwd: str) -> None:
                     _final(store, config, session_id, source if source.is_file() else None,
                            raw, "session-end")
             _index(entry, lambda: index_build.index_session(store, session_id))
+            if action == "final":
+                _distill(entry, store, config)
         else:
             raise ValueError(f"unknown worker action {action!r}")
     except Exception as e:
