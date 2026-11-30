@@ -17,7 +17,7 @@ from wscontext.adapters.claude_code import ClaudeCodeAdapter, prompt_without_wra
 from wscontext.gitutil import GitError, git
 from wscontext.history import branch as history
 from wscontext.config import Config
-from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path
+from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path, detach_vectors
 from wscontext.index.docs import sections
 from wscontext.redact.redactor import redact_text
 from wscontext.store import decisions as decision_store
@@ -129,6 +129,7 @@ def _put_sources(conn, rows: dict[str, tuple[int, int, str]]) -> None:
 
 
 def _drop_session(conn: sqlite3.Connection, session_id: str, known: set[str]) -> None:
+    detach_vectors(conn, "session", session_id)
     conn.execute("DELETE FROM docs_fts WHERE kind='session' AND ref=?", (session_id,))
     conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
     gone = [k for k in known if k == f"records/sessions/{session_id}.json"
@@ -194,6 +195,7 @@ def _index_one(store: StorePaths, conn: sqlite3.Connection, sources: _Sources, s
     conn.execute("BEGIN IMMEDIATE")
     try:
         if docs or loaded:
+            detach_vectors(conn, "session", session_id)
             conn.execute("DELETE FROM docs_fts WHERE kind='session' AND ref=?", (session_id,))
             conn.executemany(
                 "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
@@ -273,6 +275,7 @@ def _index_commits(store: StorePaths, conn: sqlite3.Connection, sources: _Source
     conn.execute("BEGIN IMMEDIATE")
     try:
         for sha in gone:
+            detach_vectors(conn, "commit", sha)
             conn.execute("DELETE FROM docs_fts WHERE kind='commit' AND ref=?", (sha,))
             conn.execute("DELETE FROM commits WHERE sha=?", (sha,))
             conn.execute("DELETE FROM sources WHERE path=?", (f"records/checkpoints/{sha}.json",))
@@ -281,6 +284,7 @@ def _index_commits(store: StorePaths, conn: sqlite3.Connection, sources: _Source
         for sha, rec in records.items():
             if sha not in messages:
                 continue  # not in this clone yet: retried next time
+            detach_vectors(conn, "commit", sha)
             conn.execute("DELETE FROM docs_fts WHERE kind='commit' AND ref=?", (sha,))
             conn.execute(
                 "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message)"
@@ -355,6 +359,7 @@ def _index_decisions(store: StorePaths, conn: sqlite3.Connection, config: Config
     current = [] if off else decision_store.current(store)
     conn.execute("BEGIN IMMEDIATE")
     try:
+        detach_vectors(conn, "decision")
         conn.execute("DELETE FROM docs_fts WHERE kind='decision'")
         conn.execute("DELETE FROM decisions")
         for c in current:
@@ -467,6 +472,7 @@ def _document_rows(conn: sqlite3.Connection) -> dict[str, list[int]]:
 def _drop_document(conn: sqlite3.Connection, rowids: list[int], key: str) -> None:
     conn.execute("BEGIN IMMEDIATE")
     try:
+        detach_vectors(conn, "document", docids=rowids)
         conn.executemany("DELETE FROM docs_fts WHERE rowid=?", [(r,) for r in rowids])
         conn.execute("DELETE FROM sources WHERE path=?", (key,))
         conn.execute("COMMIT")
@@ -511,8 +517,9 @@ def _index_docs(store: StorePaths, config: Config, result: dict) -> None:
                 docs.append((f"{path}:{sec.line}", heading, body))
             conn.execute("BEGIN IMMEDIATE")
             try:
-                conn.executemany("DELETE FROM docs_fts WHERE rowid=?",
-                                 [(r,) for r in have.pop(path, [])])
+                gone = have.pop(path, [])
+                detach_vectors(conn, "document", docids=gone)
+                conn.executemany("DELETE FROM docs_fts WHERE rowid=?", [(r,) for r in gone])
                 conn.executemany(
                     "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, "
                     "message) VALUES('document', ?, '', NULL, ?, ?, '', '')", docs)

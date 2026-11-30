@@ -9,6 +9,9 @@ sharing, history search, the session brief, the code graph,
 [docs/architecture.md](docs/architecture.md).
 
 Prerequisites: Git, Claude Code with plugin support, [uv](https://docs.astral.sh/uv/).
+On a Mac with Apple silicon, macOS 14 or later: the plugin does not install on
+macOS 13. On an Intel Mac, everything works except search by meaning; `ctx find`
+matches words only.
 
 ## Install
 

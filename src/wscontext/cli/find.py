@@ -1,22 +1,29 @@
 """`ctx find <text>`: past sessions and commits that discuss a topic, best match first."""
 
 import json
+import logging
 import sqlite3
 import time
 
 from wscontext.cli.data import parse_since, repo_path
 from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
-from wscontext.index import build
+from wscontext.index import build, embed
 from wscontext.index.db import IndexUnavailable, connect
 from wscontext.index.search import search
 from wscontext.store.paths import StorePaths
+
+log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = 10
 FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
 OFF_MESSAGE = ("ctx find: search is switched off for this repository "
                "([retrieval] enabled = false in .wscontext/config.toml).")
+MEANING_OFF = ("Search by meaning is off: the embedding model is not on this machine yet "
+               "(it downloads in the background). These results match words only.")
+MEANING_UNAVAILABLE = ("Search by meaning is not available on this machine (no embedding runtime "
+                       "for Intel macOS). These results match words only.")
 
 
 def add_arguments(parser) -> None:
@@ -40,14 +47,38 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
     return age > config.sync.fetch_throttle_seconds
 
 
-def _block(hit) -> Block:
+def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, str | None]:
+    """The embedder for this search, after embedding what the budget allows, and the note when
+    search by meaning is off although the settings ask for it. A missing model starts its
+    download, unless this machine has no runtime to use it."""
+    if not config.search.semantic:
+        return None, None
+    if not embed.runtime_installed():
+        return None, MEANING_UNAVAILABLE
+    embedder = embed.load_model(config)
+    if embedder is None:
+        embed.start_download(store)
+        return None, MEANING_OFF
+    try:
+        embed.embed_missing(store, config, config.search.embed_budget_ms, embedder)
+    except Exception as e:  # a broken model or runtime: words still answer
+        log.warning("find: embedding failed: %s", e)
+        return None, MEANING_OFF
+    return embedder, None
+
+
+def _block(hit, rank: int) -> Block:
     if hit.kind == "document":
         path, _, line = hit.ref.rpartition(":")
-        return Block("document", hit.ref, hit.title, None, quote(hit.snippet).split("\n"), [hit.ref],
-                     {"path": path, "line": int(line), "snippet": hit.snippet, "score": hit.score})
+        body = quote(hit.snippet).split("\n") + (["by meaning"] if hit.by_meaning else [])
+        return Block("document", hit.ref, hit.title, None, body, [hit.ref],
+                     {"path": path, "line": int(line), "snippet": hit.snippet, "score": hit.score,
+                      "rank": rank, "by_meaning": hit.by_meaning})
     commit = hit.kind == "commit"
     who = f"{hit.branch or 'unknown branch'} by {hit.author or 'unknown'}"
     body = [who, *quote(hit.snippet).split("\n")]
+    if hit.by_meaning:
+        body.append("by meaning")
     if hit.imported:
         body.append("imported session")
     if hit.active:
@@ -59,7 +90,8 @@ def _block(hit) -> Block:
                  body, list(dict.fromkeys(links)),
                  {"session_id": hit.session_id, "turn": hit.turn, "branch": hit.branch,
                   "author": hit.author, "snippet": hit.snippet, "score": hit.score,
-                  "active": hit.active, "imported": hit.imported, "sha": hit.ref if commit else None})
+                  "active": hit.active, "imported": hit.imported, "sha": hit.ref if commit else None,
+                  "rank": rank, "by_meaning": hit.by_meaning})
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
@@ -77,15 +109,26 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     gap = build.refresh(store, config=config)
     docs = build.index_docs(store, config)
     gap["locked"] = gap["locked"] or docs["locked"]
+    embedder, meaning_note = _meaning(store, config)
     try:
         conn = connect(store, readonly=True)
     except (IndexUnavailable, sqlite3.Error):
         return error("no search index yet; run `ctx rebuild`", args.json)
     limit = args.limit or (FULL_LIMIT if args.full else DEFAULT_LIMIT)
+    query = dict(branch=args.branch, author=args.author, since=since,
+                 file=repo_path(store, args.file) if args.file else None, kind=args.kind,
+                 limit=max(limit + 1, COUNT_UP_TO))
+    hits = None
     try:
-        hits = search(conn, " ".join(args.text), branch=args.branch, author=args.author,
-                      since=since, file=repo_path(store, args.file) if args.file else None,
-                      kind=args.kind, limit=max(limit + 1, COUNT_UP_TO))
+        if embedder is not None:
+            try:
+                hits = search(conn, " ".join(args.text), embedder=embedder,
+                              vector_weight=config.search.vector_weight, **query)
+            except Exception as e:  # words still answer; a database error shows there too
+                log.warning("find: search by meaning failed: %s", e)
+                meaning_note = MEANING_OFF
+        if hits is None:
+            hits = search(conn, " ".join(args.text), **query)
     except sqlite3.Error as e:
         return error(f"search failed: {e}", args.json)
     finally:
@@ -104,7 +147,10 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     elif gap["lag"] > 0:
         flags.append("index-behind")
         notes.append(f"{gap['lag']} commits are not indexed yet (not in this clone); they cannot match.")
-    reply = render("ctx find", [_block(h) for h in shown], full=args.full, as_json=args.json,
-                   omitted=len(hits) - len(shown), hint="Rerun with --limit N or --full.",
+    if meaning_note:
+        flags.append("meaning-off")
+        notes.append(meaning_note)
+    reply = render("ctx find", [_block(h, n) for n, h in enumerate(shown, 1)], full=args.full,
+                   as_json=args.json, omitted=len(hits) - len(shown), hint="Rerun with --limit N or --full.",
                    note=" ".join(notes), meta={"query": " ".join(args.text), "flags": flags})
     return Reply(reply, results=len(shown), flags=flags)

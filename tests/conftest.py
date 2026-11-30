@@ -93,3 +93,85 @@ def no_real_claude_home(tmp_path_factory, monkeypatch):
     empty = tmp_path_factory.mktemp("claude-home")
     monkeypatch.setattr(claude_home, "config_dir", lambda: empty)
     return empty
+
+
+class FakeEmbedder:
+    """A stand-in for the embedding model: a word's vector comes from its hash, a text's is the
+    normalized sum of its words'. `same` maps a word to the one it means, so a query can match a
+    row that shares no word with it. Records every text it embeds; `delay` slows each one."""
+
+    DIM = 64
+
+    def __init__(self, model: str = "BAAI/bge-small-en-v1.5", same: dict[str, str] | None = None,
+                 delay: float = 0.0):
+        self.model = model
+        self.same = same or {}
+        self.delay = delay
+        self.embedded: list[str] = []
+        self.queries: list[str] = []
+
+    def identity(self) -> dict:
+        return {"runtime": "fake", "model": self.model, "revision": "r1", "dim": self.DIM}
+
+    def _vector(self, text: str):
+        import hashlib
+        import re
+        import numpy as np
+        vec = np.zeros(self.DIM, dtype=np.float32)
+        for word in re.findall(r"\w+", text.lower()):
+            word = self.same.get(word, word)
+            vec[int(hashlib.sha256(word.encode()).hexdigest()[:8], 16) % self.DIM] += 1.0
+        norm = float(np.linalg.norm(vec))
+        return vec / norm if norm else vec
+
+    def embed_rows(self, texts: list[str]):
+        import time
+        import numpy as np
+        out = []
+        for text in texts:
+            time.sleep(self.delay)
+            self.embedded.append(text)
+            out.append(self._vector(text))
+        return np.vstack(out)
+
+    def embed_query(self, text: str):
+        self.queries.append(text)
+        return self._vector(text)
+
+
+@pytest.fixture
+def fake_model(monkeypatch) -> FakeEmbedder:
+    """The model is on this machine: `embed.load_model` gives a `FakeEmbedder` for the model the
+    configuration names, unless the configuration turns search by meaning off."""
+    from wscontext.index import embed
+    fake = FakeEmbedder()
+
+    def load(config):
+        if not (config.retrieval.enabled and config.search.semantic):
+            return None
+        fake.model = config.search.model
+        return fake
+
+    monkeypatch.setattr(embed, "load_model", load)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def no_real_embedding_model(tmp_path_factory, monkeypatch) -> list[list[str]]:
+    """Never load or download the real embedding model: the model cache is an empty folder, and
+    a model download worker is recorded here instead of started."""
+    from wscontext.capture import worker
+    from wscontext.index import embed
+    empty = tmp_path_factory.mktemp("model-cache")
+    monkeypatch.setattr(embed, "model_cache", lambda: empty)
+    downloads: list[list[str]] = []
+    real = worker.spawn_worker
+
+    def guarded(args, cwd, module="wscontext.capture.worker"):
+        if module == embed.WORKER:
+            downloads.append(list(args))
+            return
+        real(args, cwd, module)
+
+    monkeypatch.setattr(worker, "spawn_worker", guarded)
+    return downloads

@@ -9,6 +9,10 @@ dependencies = [
     "tree-sitter-javascript",
     "tree-sitter-typescript",
     "tree-sitter-rust>=0.24.2,<0.25",
+    # onnxruntime has no Intel macOS wheel: search by meaning is off there, word search works
+    "fastembed==0.9.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "onnxruntime==1.32.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "numpy==2.5.5",
 ]
 
 [project.scripts]

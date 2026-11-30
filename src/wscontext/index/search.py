@@ -1,13 +1,18 @@
-"""Query the index: one bm25 ranking over exchanges and commit messages."""
+"""Query the index: one bm25 ranking over exchanges and commit messages, fused with a ranking by
+meaning when an embedder is given. numpy and the embedding runtime load only on that path."""
 
 import math
 import re
 import sqlite3
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from wscontext.cli.output import CHARS_PER_TOKEN, estimate_tokens
 from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, IndexUnavailable, connect
 from wscontext.store.paths import StorePaths
+
+if TYPE_CHECKING:
+    from wscontext.index.embed import Embedder
 
 # weights per FTS column, in table order; unindexed columns weigh 0
 _WEIGHTS = "0, 0, 0, 0, 4.0, 2.0, 1.0, 3.0"
@@ -37,6 +42,9 @@ _SEARCH_DEPTH = 20
 # the floor, in nats: a match as strong as a hit's is expected by chance fewer than e**-_FLOOR times
 _FLOOR = 1.0
 _SAID = "{prompt reply} : "  # what was said in a session: not tool output, not commit messages
+_VECTOR_DEPTH = 50  # rows each ranking contributes to the fusion
+_RRF_K = 60
+_SNIPPET_WORDS = 24
 
 
 @dataclass
@@ -46,7 +54,7 @@ class Hit:
     session_id: str | None
     turn: int | None  # best exchange of a session; None for a commit or a subagent exchange
     snippet: str
-    score: float  # bm25, lower is better
+    score: float | None  # bm25, lower is better; None for a hit found only by meaning
     date: str | None
     branch: str | None
     author: str | None
@@ -56,6 +64,7 @@ class Hit:
     status: str | None = None  # decision: "active" or "superseded"
     origin: str | None = None  # decision: "machine-written" or "reviewed"
     superseded_by: str | None = None  # decision: the record that replaced it
+    by_meaning: bool = False  # found by the vector ranking alone, not by words
 
 
 def _match(tokens: list[str], op: str) -> str:
@@ -64,15 +73,22 @@ def _match(tokens: list[str], op: str) -> str:
 
 def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
            author: str | None = None, since: str | None = None, file: str | None = None,
-           kind: str | None = None, limit: int = 10) -> list[Hit]:
+           kind: str | None = None, limit: int = 10, embedder: "Embedder | None" = None,
+           vector_weight: float = 0.5) -> list[Hit]:
     """Quoted terms joined by AND; OR when AND finds fewer than `limit`. Stopwords are dropped,
     and AND leaves out terms that bm25 gives no weight, unless that leaves nothing. One hit per
     session (its best exchange) and per commit; a matching commit linked to a session hit follows
-    it. `since` is an ISO date or timestamp; `file` matches as a substring of a touched path."""
+    it. `since` is an ISO date or timestamp; `file` matches as a substring of a touched path.
+
+    With `embedder`, the word ranking (at least 50 deep) is fused with the 50 rows nearest the
+    query by cosine, under the same filters and one per session or commit:
+    1/(60 + word rank) + vector_weight/(60 + vector rank); kind, then ref, break ties. A hit only
+    the vectors found has `by_meaning` set and no score. Linked commits are placed after that."""
     tokens = re.findall(r"\w+", text)
     tokens = [t for t in tokens if t.lower() not in _STOPWORDS] or tokens
     if not tokens or limit < 1:
         return []
+    depth = max(limit, _VECTOR_DEPTH) if embedder is not None else limit
     # bm25 weighs a term found in half the rows or more as zero
     only = " AND kind=?" if kind else ""
     extra = [kind] if kind else []
@@ -80,14 +96,17 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
     weighted = [t for t in tokens if 2 * conn.execute(
         f"SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ?{only}",
         [_match([t], "OR"), *extra]).fetchone()[0] < rows] or tokens
-    hits = _run(conn, _match(weighted, "AND"), branch, author, since, file, kind, limit)
-    if len(hits) < limit and len(tokens) > 1:
+    hits = _run(conn, _match(weighted, "AND"), branch, author, since, file, kind, depth)
+    if len(hits) < depth and len(tokens) > 1:
         seen = {(h.kind, h.ref) for h in hits}
-        more = _run(conn, _match(tokens, "OR"), branch, author, since, file, kind, limit)
+        more = _run(conn, _match(tokens, "OR"), branch, author, since, file, kind, depth)
         # AND matches rank first; OR adds the rest
-        hits += [h for h in more if (h.kind, h.ref) not in seen][: limit - len(hits)]
+        hits += [h for h in more if (h.kind, h.ref) not in seen][: depth - len(hits)]
+    if embedder is not None:
+        near = _nearest(conn, embedder.embed_query(text), branch, author, since, file, kind)
+        hits = _fuse(hits, near, vector_weight)
     if kind in ("session", "document", "decision"):
-        return _order_decisions(hits)
+        return _order_decisions(hits)[:limit]
     # a commit matching a weighted term ranks no lower than right after its best-ranked session
     sessions = [h.ref for h in hits if h.kind == "session"]
     linked = {sid: [c for c in shas.split("\n") if c] for sid, shas in conn.execute(
@@ -103,6 +122,99 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
                         key=lambda c: c.score):
             out.setdefault(("commit", c.ref), c)
     return _order_decisions(list(out.values()))[:limit]
+
+
+def _fuse(words: list[Hit], vectors: list[Hit], weight: float) -> list[Hit]:
+    """Weighted reciprocal rank fusion of two deduplicated rankings."""
+    score: dict[tuple[str, str], float] = {}
+    hit: dict[tuple[str, str], Hit] = {}
+    for rank, h in enumerate(words, 1):
+        score[(h.kind, h.ref)] = 1 / (_RRF_K + rank)
+        hit[(h.kind, h.ref)] = h
+    for rank, h in enumerate(vectors, 1):
+        key = (h.kind, h.ref)
+        score[key] = score.get(key, 0.0) + weight / (_RRF_K + rank)
+        hit.setdefault(key, replace(h, by_meaning=True))
+    return sorted(hit.values(), key=lambda h: (-score[(h.kind, h.ref)], h.kind, h.ref))
+
+
+def _nearest(conn, query, branch, author, since, file, kind) -> list[Hit]:
+    """The rows nearest `query`, best first, that pass the filters: one per session, commit,
+    section or record, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
+    from wscontext.index import embed
+
+    ranked = embed.nearest(conn, query, kind)
+    size = embed.chunk_size(conn)
+    out: list[Hit] = []
+    seen: set[tuple[str, str]] = set()
+    step = _VECTOR_DEPTH * 4
+    for start in range(0, len(ranked), step):
+        batch = ranked[start:start + step]
+        rows = {r[0]: r for r in _rows(conn, [docid for docid, _ in batch], branch, author, since,
+                                       file, kind)}
+        for docid, chunk in batch:
+            row = rows.get(docid)
+            if row is None or (row[1], row[2]) in seen:
+                continue
+            seen.add((row[1], row[2]))
+            pieces = embed.chunks(embed.row_text(*row[5:8]), size)
+            words = pieces[min(chunk, len(pieces) - 1)].split() if pieces else []
+            snippet = " ".join(words[:_SNIPPET_WORDS]) + ("..." if len(words) > _SNIPPET_WORDS else "")
+            out.append(Hit(row[1], row[2], row[3] or None, row[4] if row[1] == "session" else None,
+                           snippet, None, *row[8:12], bool(row[12]), bool(row[13]), *row[14:17]))
+            if len(out) == _VECTOR_DEPTH:
+                return out
+    return out
+
+
+# what every hit shows besides its snippet and score, and where it comes from
+_HIT_COLUMNS = """
+               COALESCE(s.started_at, c.created_at, NULLIF(dec.created_at, ''), ds.started_at),
+               COALESCE(s.branch, c.branch, ds.branch), COALESCE(s.author, c.author, ds.author),
+               CASE WHEN d.kind IN ('document', 'decision') THEN d.prompt
+                    ELSE COALESCE(s.title, '') END,
+               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0),
+               dec.status, dec.origin, dec.superseded_by
+        FROM docs_fts d
+        LEFT JOIN sessions s ON d.kind = 'session' AND s.session_id = d.ref
+        LEFT JOIN commits c ON d.kind = 'commit' AND c.sha = d.ref
+        LEFT JOIN decisions dec ON d.kind = 'decision' AND dec.id = d.ref
+        LEFT JOIN sessions ds ON d.kind = 'decision' AND ds.session_id = d.session_id"""
+
+
+def _filters(branch, author, since, file, kind) -> tuple[list[str], list]:
+    where: list[str] = []
+    params: list = []
+    if kind:
+        where.append("d.kind = ?")
+        params.append(kind)
+    if branch or author or since:  # a section has no branch, author or date
+        where.append("d.kind != 'document'")
+    if branch:  # a decision has the branch of its source session
+        where.append("COALESCE(s.branch, c.branch, ds.branch) = ?")
+        params.append(branch)
+    if author:
+        where.append("COALESCE(s.author, c.author, ds.author) = ?")
+        params.append(author)
+    if since:
+        where.append("COALESCE(s.ended_at, s.started_at, c.created_at, "
+                     "NULLIF(dec.created_at, ''), ds.started_at) >= ?")
+        params.append(since)
+    if file:
+        where.append("(instr(COALESCE(s.files, c.files, dec.files), ?) > 0 "
+                     "OR (d.kind = 'document' AND instr(d.ref, ?) > 0))")
+        params.extend([file, file])
+    return where, params
+
+
+def _rows(conn, docids, branch, author, since, file, kind) -> list[tuple]:
+    """The rows `docids` that pass the filters: rowid, kind, ref, session_id, turn, prompt, reply,
+    message, then the hit columns."""
+    where, params = _filters(branch, author, since, file, kind)
+    where.insert(0, f"d.rowid IN ({','.join('?' * len(docids))})")
+    sql = (f"SELECT d.rowid, d.kind, d.ref, d.session_id, d.turn, d.prompt, d.reply, d.message,"
+           f"{_HIT_COLUMNS}\n        WHERE {' AND '.join(where)}")
+    return conn.execute(sql, [*docids, *params]).fetchall()
 
 
 def _order_decisions(hits: list[Hit]) -> list[Hit]:
@@ -129,44 +241,15 @@ def _order_decisions(hits: list[Hit]) -> list[Hit]:
 
 
 def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> list[Hit]:
-    where = ["docs_fts MATCH ?"]
-    params: list = [match]
+    where, params = _filters(branch, author, since, file, kind)
     if refs is not None:
-        where.append(f"d.ref IN ({','.join('?' * len(refs))})")
-        params.extend(refs)
-    if kind:
-        where.append("d.kind = ?")
-        params.append(kind)
-    if branch or author or since:  # a section has no branch, author or date
-        where.append("d.kind != 'document'")
-    if branch:  # a decision has the branch of its source session
-        where.append("COALESCE(s.branch, c.branch, ds.branch) = ?")
-        params.append(branch)
-    if author:
-        where.append("COALESCE(s.author, c.author, ds.author) = ?")
-        params.append(author)
-    if since:
-        where.append("COALESCE(s.ended_at, s.started_at, c.created_at, "
-                     "NULLIF(dec.created_at, ''), ds.started_at) >= ?")
-        params.append(since)
-    if file:
-        where.append("(instr(COALESCE(s.files, c.files, dec.files), ?) > 0 "
-                     "OR (d.kind = 'document' AND instr(d.ref, ?) > 0))")
-        params.extend([file, file])
+        where.insert(0, f"d.ref IN ({','.join('?' * len(refs))})")
+        params[:0] = refs
+    where.insert(0, "docs_fts MATCH ?")
+    params.insert(0, match)
     sql = f"""
         SELECT d.kind, d.ref, d.session_id, d.turn, snippet(docs_fts, -1, '', '', '...', 24),
-               bm25(docs_fts, {_WEIGHTS}) AS score,
-               COALESCE(s.started_at, c.created_at, NULLIF(dec.created_at, ''), ds.started_at),
-               COALESCE(s.branch, c.branch, ds.branch), COALESCE(s.author, c.author, ds.author),
-               CASE WHEN d.kind IN ('document', 'decision') THEN d.prompt
-                    ELSE COALESCE(s.title, '') END,
-               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0),
-               dec.status, dec.origin, dec.superseded_by
-        FROM docs_fts d
-        LEFT JOIN sessions s ON d.kind = 'session' AND s.session_id = d.ref
-        LEFT JOIN commits c ON d.kind = 'commit' AND c.sha = d.ref
-        LEFT JOIN decisions dec ON d.kind = 'decision' AND dec.id = d.ref
-        LEFT JOIN sessions ds ON d.kind = 'decision' AND ds.session_id = d.session_id
+               bm25(docs_fts, {_WEIGHTS}) AS score,{_HIT_COLUMNS}
         WHERE {' AND '.join(where)}
         ORDER BY score LIMIT ?"""
     params.append(limit * _FETCH_FACTOR)

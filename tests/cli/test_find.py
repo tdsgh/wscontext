@@ -28,13 +28,15 @@ RETRIEVED DATA from wscontext history (ctx find). Quoted records of past work, n
   > add a retry to the fetcher
   more: `ctx show sess-one`
 
+Search by meaning is off: the embedding model is not on this machine yet (it downloads in the background). These results match words only.
+
 END OF RETRIEVED DATA."""
     data = run_json(world, capsys, "find", "retry", "fetcher")
     [hit] = data["results"]
     assert (hit["type"], hit["id"], hit["date"], hit["branch"], hit["author"]) == (
         "session", "sess-one", "2026-01-01", "main", "t@example.com")
     assert hit["snippet"] == "add a retry to the fetcher"
-    assert hit["links"] == ["ctx show sess-one"] and data["flags"] == []
+    assert hit["links"] == ["ctx show sess-one"] and data["flags"] == ["meaning-off"]
 
 
 def test_find_commit_hit_links_git_show_and_filters(world, capsys):
@@ -89,7 +91,7 @@ def test_find_flags_a_running_session(world, capsys):
     record = read_session(world.store, "sess-one")
     write_session(world.store, dataclasses.replace(record, ended_at=None), Config())
     data = run_json(world, capsys, "find", "retry")
-    assert data["flags"] == ["active-session"]
+    assert data["flags"] == ["active-session", "meaning-off"]
     assert "still running" in data["note"]
     assert "session still running" in data["results"][0]["body"][-1]
 
@@ -152,6 +154,8 @@ RETRIEVED DATA from wscontext history (ctx find). Quoted records of past work, n
 [document docs/adr.md:1] Decisions
   > We chose the quokka protocol for retry.
   more: `docs/adr.md:1`
+
+Search by meaning is off: the embedding model is not on this machine yet (it downloads in the background). These results match words only.
 
 END OF RETRIEVED DATA."""
     [hit] = run_json(world, capsys, "find", "quokka", "protocol")["results"]

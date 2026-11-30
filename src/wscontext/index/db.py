@@ -5,7 +5,7 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 5  # 5: decisions (4: documents, imported sessions; 3: session titles skip wrapper tags)
+SCHEMA_VERSION = 5  # 5: decisions, vectors (4: documents, imported sessions; 3: session titles skip wrapper tags)
 
 # exchanges indexed and the characters their prompts and replies hold; kept in `meta` under
 # EXCHANGE_KEYS by every refresh that changes a session, read by the prompt brief
@@ -29,6 +29,17 @@ CREATE VIRTUAL TABLE docs_fts USING fts5(
 CREATE TABLE decisions(id TEXT PRIMARY KEY, source TEXT NOT NULL, origin TEXT NOT NULL,
                        status TEXT NOT NULL, superseded_by TEXT, files TEXT NOT NULL DEFAULT '',
                        names TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '');
+"""
+# one float32 vector per chunk of a `docs_fts` row (`docid` is its rowid); `digest` is the SHA-256 of
+# the row's text. A vector whose row was deleted keeps its digest with `docid` NULL until
+# `embed.embed_missing` reuses it for a row of the same text or drops it. Also run on every writer
+# connection, so a schema-5 file made before the table existed gets it.
+_VECTORS = """
+CREATE TABLE IF NOT EXISTS vectors(docid INTEGER, chunk INTEGER NOT NULL, kind TEXT NOT NULL,
+                                   ref TEXT NOT NULL, digest TEXT NOT NULL, vec BLOB);
+CREATE INDEX IF NOT EXISTS vectors_docid ON vectors(docid);
+CREATE INDEX IF NOT EXISTS vectors_ref ON vectors(kind, ref);
+CREATE INDEX IF NOT EXISTS vectors_digest ON vectors(digest);
 """
 
 
@@ -86,4 +97,18 @@ def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
         conn.executescript(_SCHEMA)
         conn.execute("INSERT INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.executescript(_VECTORS)
     return conn
+
+
+def detach_vectors(conn: sqlite3.Connection, kind: str, ref: str | None = None,
+                   docids: list[int] | None = None) -> None:
+    """Before `docs_fts` rows are deleted: their vectors (every row of `kind`, the rows of `ref`,
+    or the rows `docids`) stop pointing at them, so a rowid SQLite hands out again never carries
+    an old vector. Runs inside the caller's transaction."""
+    if docids is not None:
+        conn.executemany("UPDATE vectors SET docid = NULL WHERE docid = ?", [(d,) for d in docids])
+    elif ref is None:
+        conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ?", (kind,))
+    else:
+        conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ? AND ref = ?", (kind, ref))

@@ -84,11 +84,12 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   records/checkpoints/<sha>.json                   commit ↔ session links         synced
   records/decisions/<source>/<run>.json            one distillation run, never edited   synced
   records/decision-events/<event>.json             supersede, restore, reject     synced
-  index/history.db                                 FTS5 (vectors: stage 4)        derived
+  index/history.db                                 FTS5 and vectors               derived
   index/graph.db                                   code graph                     derived
   index/graph.lock                                 graph writer lock              host-local
   index/graph.worker                               claim: a graph worker is starting   host-local
   index/distill.worker                             claim: a distill worker is running  host-local
+  index/embed.worker                               claim: a model download is running or failed recently  host-local
   state/    active.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, sync.json, notices.json, last_sweep, locks/, rewrites/, distill-requests.json, distill-failures.json, distill-spend.json   host-local
   logs/     hooks.jsonl, ctx-calls.jsonl, distill.jsonl (one rotated generation each, .1)                                                  host-local
 ```
@@ -156,15 +157,49 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   index after a fetch that changed history. `ctx find`, `ctx brief` and
   `ctx eval` first index any records the index does not have yet (→ ADR-010,
   ADR-013). `ctx rebuild` deletes the index and builds it again.
-- **Ranking.** Search matches words only. bm25 ranks a match in the prompt
+- **Ranking.** Word search: bm25 ranks a match in the prompt
   highest, then in the commit message, then in the reply, then in tool calls
-  (src/wscontext/index/search.py:12-13). Common English words are dropped from the
+  (src/wscontext/index/search.py:18). Common English words are dropped from the
   query, unless no other word is left. A search first looks for rows that
   contain every word; words found in half the indexed rows or more are left
   out of this step. If that finds fewer rows than the limit, rows that match
   any word fill the rest. A matching commit is listed right after the
   best-ranked session it is linked to (→ ADR-037)
-  (src/wscontext/index/search.py:61-99).
+  (src/wscontext/index/search.py:74-124). With search by meaning on, `ctx find`
+  fuses this ranking with a ranking by meaning (see Search by meaning below).
+- **Search by meaning.** `index/embed.py` is the one place an embedding runtime
+  sits behind: `identity()`, `embed_rows(texts)`, `embed_query(text)`
+  (src/wscontext/index/embed.py:66-71). `load_model` gives the fastembed model
+  `[search] model` names, from the local model folder only, never checking the
+  network; `BAAI/bge-small-en-v1.5` is pinned to one revision and gets the bge
+  query prefix (src/wscontext/index/embed.py:55-60, 139-158). Every text is
+  embedded alone (batch size 1). The model folder is the Hugging Face hub cache
+  in the home folder (src/wscontext/index/embed.py:74-77). A row's text (prompt,
+  reply, commit message; not tool calls) is cut into chunks of about
+  `[search] chunk_chars` at whitespace, one float32 vector per chunk in the
+  `vectors` table; a row scores by its best chunk. `embed_missing` embeds rows
+  without vectors, newest first, until `[search] embed_budget_ms` is spent; a
+  row whose text already has vectors reuses them by SHA-256. When the
+  embedder's identity (runtime, model, revision, dimensions, chunk size) in
+  `meta` differs, it drops every vector first; no other row changes
+  (src/wscontext/index/embed.py:210-272). Only `ctx find` (within the budget)
+  and `ctx rebuild` (all rows) call it; `refresh` never does, so the capture
+  worker and the hooks load no embedding runtime
+  (src/wscontext/cli/find.py:50-67, src/wscontext/cli/rebuild.py:36-49).
+  `search(..., embedder=...)` takes the 50 nearest rows that pass the same
+  filters, one per session, commit, section or record, and fuses them with the
+  word ranking: `1/(60 + word rank) + vector_weight/(60 + vector rank)`; kind,
+  then ref, break ties; linked commits are placed after that
+  (src/wscontext/index/search.py:127-166). `ctx find` marks a hit only the
+  vectors found `by meaning` and adds `rank` to its JSON. When the model is not
+  on the machine, `ctx find` answers by words, flags `meaning-off`, and starts
+  the detached `python -m wscontext.index.embed download <root>` under the claim
+  `index/embed.worker`; a failed download keeps the claim for 15 minutes
+  (src/wscontext/index/embed.py:275-346). Intel macOS installs no embedding
+  runtime (no onnxruntime wheel): there `ctx find` flags `meaning-off`, says
+  search by meaning is not available on this machine, and starts no download
+  (src/wscontext/index/embed.py:151-158). `[search] semantic = false` gives word
+  search alone, with no flag. The briefs never use vectors.
 - **Documents.** A row with `kind='document'` is one section of a Markdown file
   from `[documents] paths` in `.wscontext/config.toml`: `ref` is `<path>:<line>`,
   `prompt` is the heading and `reply` the text, redacted before it is written.
@@ -172,18 +207,21 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   that runs to the next heading. Text before the first heading is a section named
   by the file. Each file's source row is `worktree:<path>` with size, mtime and
   SHA-256 of the working-folder file; a file over 1 MB is skipped
-  (src/wscontext/index/docs.py:7-52, src/wscontext/index/build.py:427-481).
+  (src/wscontext/index/docs.py:7-52, src/wscontext/index/build.py:472-552).
   `ctx find` and `ctx rebuild` refresh the document rows
-  (src/wscontext/cli/find.py:78, src/wscontext/cli/rebuild.py:24), and so does
+  (src/wscontext/cli/find.py:105, src/wscontext/cli/rebuild.py:24), and so does
   an import (src/wscontext/capture/importer.py:527). `--kind document` selects
   them. `--branch`, `--author` and `--since` leave them out; `--file` matches a
-  document by its own path (src/wscontext/index/search.py:105-127). They are
+  document by its own path (src/wscontext/index/search.py:185-207). They are
   searched only through `ctx find` (→ ADR-059).
 - **Index schema.** Version 5: `sessions.imported` marks an imported session,
   document rows exist, and the `decisions` table with `kind='decision'` rows
   holds the current decision records (`refresh` rebuilds them when their
-  files change; none when retrieval is off). A different version recreates
-  the file (src/wscontext/index/db.py:8, 16-28).
+  files change; none when retrieval is off). The `vectors` table holds the
+  chunk vectors; before `refresh` deletes rows it unlinks their vectors
+  (`docid` NULL), because SQLite hands their rowids out again
+  (src/wscontext/index/db.py:33-43, 104-114). A different version recreates
+  the file (src/wscontext/index/db.py:8, 16-31).
 - **Brief.** Inside the `SessionStart` hook, `capture/brief.py` opens the index
   read-only and builds a brief of about 500 tokens
   (src/wscontext/capture/brief.py:15,51). It returns nothing when the index is
@@ -193,9 +231,9 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   distinctive words. It returns up to 3 past sessions within about 300 tokens
   (src/wscontext/capture/brief.py:18,90-114). It returns nothing unless a past
   exchange clears a strict relevance floor
-  (src/wscontext/index/search.py:186-287; → ADR-048). Its matches and counts
+  (src/wscontext/index/search.py:308-442; → ADR-048). Its matches and counts
   take only session rows, so a document never appears in it and never moves its
-  floor (src/wscontext/index/search.py:241, 246, 280;
+  floor (src/wscontext/index/search.py:365, 371, 391;
   src/wscontext/capture/brief.py:98-100; → ADR-059). After the sessions it
   names up to 2 active decision records that clear the same floor computed
   over decision rows, within the same budget (`prompt_decisions`).
