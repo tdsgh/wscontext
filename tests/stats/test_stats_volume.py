@@ -97,7 +97,7 @@ def test_index_figures_and_lag_without_a_refresh(world, capsys):
     build.refresh(world.store)
     ix = stats(world, capsys, "data")[0]["index"]
     assert ix["present"] and ix["bytes"] > 0 and ix["sessions"] == 1 and ix["commits"] == 1
-    assert ix["documents"] >= 2 and ix["lag"] == 0
+    assert ix["documents"] == 0 and ix["lag"] == 0  # session and commit rows are no documents
     add_session(world.store, "sess-late")
     checkpoint(world.store, world.c2, ["sess-late"])
     assert stats(world, capsys, "data")[0]["index"]["lag"] == 2

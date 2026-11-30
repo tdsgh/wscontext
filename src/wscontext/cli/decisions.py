@@ -9,6 +9,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from wscontext.capture.state import git_author
+from wscontext.cli import freshness
 from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
 from wscontext.distill import sources
@@ -49,8 +50,10 @@ def source_links(store: StorePaths, config: Config, c: CurrentDecision) -> list[
         return []
 
 
-def block(c: CurrentDecision, links: list[str], *, whole: bool, by: list[str] = ()) -> Block:
-    """One record as a result block. `whole` adds why, the rejected alternatives and the names."""
+def block(c: CurrentDecision, links: list[str], *, whole: bool, by: list[str] = (),
+          flags: list[str] | None = None) -> Block:
+    """One record as a result block. `whole` adds why, the rejected alternatives and the names.
+    `flags` are its freshness flags (→ cli/freshness.py); None when they were not worked out."""
     d = c.decision
     if c.status == "superseded":
         status = ("superseded by " + f"{c.superseded_by} ({c.superseded_origin})"
@@ -62,6 +65,8 @@ def block(c: CurrentDecision, links: list[str], *, whole: bool, by: list[str] = 
         body.append("replaces: " + ", ".join(by))
     if d.files:
         body.append("files: " + ", ".join(d.files))
+    if flags:
+        body.append("flags: " + ", ".join(flags))
     if whole:
         if d.names:
             body.append("names: " + ", ".join(d.names))
@@ -76,7 +81,8 @@ def block(c: CurrentDecision, links: list[str], *, whole: bool, by: list[str] = 
     title = " ".join(d.text.split())
     return Block("decision", d.id, title if len(title) <= 80 else title[:77] + "...",
                  (d.source_date or "")[:10] or None, body, links,
-                 extra={"text": d.text, "why": d.why, "rejected": d.rejected, "files": d.files,
+                 extra={**({} if flags is None else {"flags": flags}),
+                        "text": d.text, "why": d.why, "rejected": d.rejected, "files": d.files,
                         "names": d.names, "status": c.status, "origin": c.origin,
                         "superseded_by": c.superseded_by, "superseded_origin": c.superseded_origin,
                         "replaces": list(by), "source_kind": d.source_kind, "source": d.source,
@@ -96,7 +102,8 @@ def show(args, store: StorePaths, config: Config, ref: str) -> Reply | None:
     if c.superseded_by in found:
         links.append(f"ctx show {c.superseded_by}")
     links += [f"ctx show {r}" for r in replaced]
-    return Reply(render(f"ctx show {ref}", [block(c, links, whole=True, by=replaced)],
+    stale = freshness.flags(store, [c])[ref]
+    return Reply(render(f"ctx show {ref}", [block(c, links, whole=True, by=replaced, flags=stale)],
                         full=True, as_json=args.json), results=1)
 
 

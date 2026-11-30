@@ -1,4 +1,4 @@
-"""`ctx stats [data|turns|queries|hooks|session <id>] [--since <date|duration>]`: terminal report."""
+"""`ctx stats [data|turns|queries|hooks|decisions|session <id>] [--since <date|duration>]`: terminal report."""
 
 from wscontext.cli.data import find_session, parse_since
 from wscontext.cli.output import Reply, error, render
@@ -6,7 +6,7 @@ from wscontext.config import Config
 from wscontext.stats import data, hooks, queries, render as views, turns
 from wscontext.store.paths import StorePaths
 
-VIEWS = ["data", "turns", "queries", "hooks", "session", "code"]
+VIEWS = ["data", "turns", "queries", "hooks", "session", "code", "decisions"]
 DEFAULT_CALLS = 20
 
 
@@ -29,6 +29,9 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     if args.view == "code":
         from wscontext.stats import code  # loads the graph package, so only this view
         blocks = code.render(code.collect(store, config))
+    elif args.view == "decisions":
+        from wscontext.stats import decisions  # loads the distiller's source list, so only this view
+        blocks = views.decisions_blocks(decisions.collect(store, config, since))
     elif args.view == "data":
         blocks = views.data_blocks(data.collect(store, config, since))
     elif args.view == "turns":

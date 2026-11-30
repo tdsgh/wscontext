@@ -6,6 +6,7 @@ Also the shared log reader and percentile used by the call and hook views.
 import json
 import math
 import re
+import sqlite3
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -254,6 +255,30 @@ def _warnings(config: Config, sessions: list[dict], local: dict, shared: dict) -
     return found
 
 
+def _embeddings(store: StorePaths) -> dict[str, dict]:
+    """Per kind of index row: how many rows there are and how many have embeddings; empty when
+    there is no index."""
+    try:
+        conn = connect(store, readonly=True)
+    except (IndexUnavailable, OSError):
+        return {}
+    try:
+        return _coverage(conn)
+    except sqlite3.Error:
+        return {}
+    finally:
+        conn.close()
+
+
+def _coverage(conn) -> dict[str, dict]:
+    """The counts behind `_embeddings`."""
+    rows = dict(conn.execute("SELECT kind, count(*) FROM docs_fts GROUP BY kind"))
+    have = dict(conn.execute("SELECT kind, count(DISTINCT docid) FROM vectors WHERE docid IS NOT NULL "
+                             "GROUP BY kind"))
+    return {k: {"rows": rows.get(k, 0), "embedded": have.get(k, 0)}
+            for k in ("session", "commit", "document", "decision")}
+
+
 def _index(store: StorePaths) -> dict:
     """Index size, rows and lag, read-only: no refresh runs. Lag counts sessions and commits whose
     record, transcript copies or checkpoint differ in size from what the index last read."""
@@ -267,7 +292,7 @@ def _index(store: StorePaths) -> dict:
         known = {path: n for path, n in conn.execute("SELECT path, size FROM sources")}
         sessions = {r[0] for r in conn.execute("SELECT session_id FROM sessions")}
         commits = {r[0] for r in conn.execute("SELECT sha FROM commits")}
-        documents = conn.execute("SELECT count(*) FROM docs_fts").fetchone()[0]
+        documents = conn.execute("SELECT count(*) FROM docs_fts WHERE kind='document'").fetchone()[0]
     except Exception:
         return {"present": False, "bytes": 0, "sessions": 0, "commits": 0, "documents": 0, "lag": None}
     finally:
@@ -362,6 +387,7 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
         "limits": {"session_warn_bytes": config.store.session_warn_bytes,
                    "store_warn_bytes": config.store.store_warn_bytes},
         "index": _index(store),
+        "embeddings": _embeddings(store),
         "retrieval": {"enabled": config.retrieval.enabled, "brief": config.retrieval.brief,
                       "sessions_with_switch": len(with_retrieval),
                       "sessions_retrieval_on": sum(bool(r.retrieval) for r in with_retrieval),

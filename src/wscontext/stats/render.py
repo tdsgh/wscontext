@@ -103,7 +103,10 @@ def data_blocks(d: dict) -> list[Block]:
     growth_body = [*(table(["week", "history branch", "growth"], growth) if growth else ["no history commits"]),
                    *(table(["week", "sessions started", "stored"], new_sessions) if new_sessions else [])]
     index = ([f"size: {size(ix['bytes'])}; sessions: {ix['sessions']}; commits: {ix['commits']}; "
-              f"documents: {ix['documents']}; lag: {ix['lag']} sources behind captured history"]
+              f"documents: {ix['documents']}; lag: {ix['lag']} sources behind captured history",
+              "embeddings: " + ("; ".join(
+                  f"{k} {v['embedded']} of {v['rows']} ({share(v['embedded'] / v['rows'] if v['rows'] else None)})"
+                  for k, v in d["embeddings"].items()) or "none")]
              if ix["present"] else ["no index on this machine yet"])
     brief = [f"retrieval switch: {'on' if r['enabled'] else 'off'}; brief: "
              f"{'on' if r['enabled'] and r['brief'] else 'off'}",
@@ -121,8 +124,24 @@ def data_blocks(d: dict) -> list[Block]:
             _block("data-sessions", "largest stored sessions", per_session,
                    {"per_session": d["per_session"]}),
             _block("data-growth", "growth per week", growth_body, {"growth": d["growth"]}),
-            _block("data-index", "index", index, {"index": ix}),
+            _block("data-index", "index", index, {"index": ix, "embeddings": d["embeddings"]}),
             _block("data-brief", "brief and retrieval", brief, {"retrieval": r})]
+
+
+def decisions_blocks(d: dict) -> list[Block]:
+    body = [f"distillation: {'on' if d['enabled'] else 'off'}",
+            f"records: {d['records']}; active: {d['by_status']['active']}, superseded: "
+            f"{d['by_status']['superseded']}; machine-written: {d['by_origin']['machine-written']}, "
+            f"reviewed: {d['by_origin']['reviewed']}; waiting for review: {d['unreviewed']}",
+            f"runs: {d['runs']} ({d['failures']} failed); sessions distilled: "
+            f"{d['sessions_distilled']}; records made: {d['records_made']}; usage spent: ${d['usd']:.2f}",
+            f"sessions outside the automatic set (older than the backlog limit): {d['outside_backlog']}"]
+    days = table(["day", "runs", "failed", "usd", ""],
+                 [[x["day"], x["runs"], x["failures"], f"{x['usd']:.2f}",
+                   f"above ${d['daily_notice_usd']:.2f}" if x["unusual"] else ""]
+                  for x in d["per_day"]]) if d["per_day"] else ["no distillation runs in the window"]
+    return [_block("decisions", "decision records", body, {k: v for k, v in d.items() if k != "per_day"}),
+            _block("decisions-days", "distillation per day", days, {"per_day": d["per_day"]})]
 
 
 def _top_kinds(kinds: dict[str, int]) -> list[dict]:
