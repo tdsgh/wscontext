@@ -98,6 +98,8 @@ reminder line only after you run `ctx init` again.
 
     ctx find <words> [--branch B] [--author A] [--since 7d] [--file F] [--kind session|commit|document]
     ctx import                 # preview past sessions and documents; --offer TOKEN --all|--take 1,3 imports
+    ctx distill                # preview what is not distilled yet; --offer TOKEN --all|--take 1,3 distills
+    ctx decisions              # list decision records; accept|reject|supersede|restore ID reviews one
     ctx brief                  # the brief a session starting now would get
     ctx rebuild                # delete the search index and rebuild it
     ctx eval [--corpus DIR] [--questions FILE] [--min N]   # score search on the fixed corpus

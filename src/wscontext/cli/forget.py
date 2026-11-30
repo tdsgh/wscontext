@@ -4,6 +4,7 @@ import dataclasses
 import json
 import re
 import shutil
+import sqlite3
 
 from wscontext.adapters import claude_home
 from wscontext.capture.state import active_path, read_json, turn_state_path, update_json
@@ -12,6 +13,7 @@ from wscontext.config import Config
 from wscontext.history.branch import (commit_paths, ls_blobs, read_tip, remove_paths,
                                       squash_unshared)
 from wscontext.history.sync import shared_paths, shared_tips
+from wscontext.index import build as index_build
 from wscontext.store.locks import FileLock, LockTimeout
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import RecordError, read_checkpoint, write_checkpoint
@@ -30,7 +32,7 @@ def add_arguments(parser) -> None:
 def session_paths(store: StorePaths, sid: str) -> list[str]:
     """Branch-style paths of the session's files, found in the local store and on the local branch.
 
-    A session's subagent transcripts are one path: its directory.
+    A session's subagent transcripts are one path: its directory; so are its decision records.
     """
     raw = re.compile(rf"raw/sessions/\d{{4}}-\d{{2}}-\d{{2}}-(?:pc\d{{8}}T\d{{6}}Z-)?{re.escape(sid)}\.jsonl")
     names = {p.relative_to(store.local).as_posix() for p in store.local.glob("*/*/*")}
@@ -43,6 +45,8 @@ def session_paths(store: StorePaths, sid: str) -> list[str]:
             found.add(name)
         elif name.startswith(f"raw/subagents/{sid}/") or name == f"raw/subagents/{sid}":
             found.add(f"raw/subagents/{sid}")
+        elif name.startswith(f"records/decisions/{sid}/") or name == f"records/decisions/{sid}":
+            found.add(f"records/decisions/{sid}")
     return sorted(found)
 
 
@@ -90,6 +94,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                           timeout=5), \
                     FileLock(store.state / "locks" / "githooks.lock", stale_after=300, timeout=5):
                 _remove(store, config, sid, paths, links)
+            if any(p.startswith("records/decisions/") for p in paths):
+                _drop_decision_rows(store, config)
         except LockTimeout:
             return error(f"session {sid} is being written by a worker; try again shortly",
                          args.json)
@@ -100,6 +106,15 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     lines += [f"  checkpoint {sha[:12]} (no other session)" for sha in dropped]
     lines += [f"  link to {sid} in checkpoint {sha[:12]}" for sha in trimmed]
     return Reply("\n".join([*lines, "", *notes]))
+
+
+def _drop_decision_rows(store: StorePaths, config: Config) -> None:
+    """Bring the index's decision rows in line with the records left. A failure here is
+    repaired by the next refresh."""
+    try:
+        index_build.refresh(store, config=config)
+    except (sqlite3.Error, OSError):
+        pass
 
 
 def _remove(store: StorePaths, config: Config, sid: str, paths: list[str], links: list) -> None:

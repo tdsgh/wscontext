@@ -6,6 +6,8 @@ subagent references) from the store's already-redacted raw copy. Nothing rendere
 transcript the same way.
 """
 
+import re
+
 from wscontext.adapters.base import Item
 from wscontext.adapters.claude_code import ClaudeCodeAdapter
 from wscontext.cli.data import active_ids, find_session, session_status, transcript_turns
@@ -18,7 +20,7 @@ CHUNK_CHARS = 1000  # a longer item is split into parts of about this size, so a
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("session", help="session ID or a unique prefix of it")
+    parser.add_argument("session", help="session ID or a unique prefix of it, or a decision ID")
     parser.add_argument("--page", type=int, default=1, help="page number, from 1")
     parser.add_argument("--turns", action="store_true",
                         help="one preview per turn instead of the full content")
@@ -88,7 +90,15 @@ def _pack(blocks: list[Block], budget: int) -> list[list[Block]]:
     return pages
 
 
+DECISION_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{6}-\d+")
+
+
 def run(args, store: StorePaths, config: Config) -> Reply:
+    if DECISION_ID.fullmatch(args.session):
+        from wscontext.cli.decisions import show
+        reply = show(args, store, config, args.session)
+        if reply is not None:
+            return reply
     record = find_session(store, args.session)
     if record is None:
         return error(f"no session {args.session!r}", args.json)

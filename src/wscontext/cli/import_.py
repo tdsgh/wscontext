@@ -37,7 +37,7 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}{'s' * (n != 1)}"
 
 
-def _numbers(text: str, size: int, option: str) -> list[int]:
+def numbers(text: str, size: int, option: str) -> list[int]:
     found: list[int] = []
     for part in text.split(","):
         low, dash, high = part.strip().partition("-")
@@ -106,14 +106,30 @@ def _note(store: StorePaths, offer: importer.Offer, command: str) -> str:
     return "\n".join(lines)
 
 
-def _summary(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
+def _distillation(store: StorePaths, config: Config, summary: importer.Summary) -> str | None:
+    """Start the distill worker when something was written and distillation is on; the closing line."""
+    from wscontext.cli import distill
+    from wscontext.config import load_config
+    from wscontext.redact.account import with_account_ids
+    from wscontext.distill import start
+    try:
+        config = with_account_ids(load_config(store.root), store)  # a document just added is in the file, not in `config`
+        if summary.sessions or summary.documents:
+            start(store, config)
+        return distill.status_line(store, config)
+    except Exception:  # distillation never fails an import that wrote
+        return None
+
+
+def _summary(store: StorePaths, config: Config, summary: importer.Summary, as_json: bool) -> Reply:
     failed = bool(summary.errors)
+    line = _distillation(store, config, summary)
     if as_json:
         return Reply(json.dumps({
             "command": "ctx import", "sessions": summary.sessions, "commits": summary.commits,
             "documents": summary.documents, "declined": summary.declined,
             "errors": summary.errors, "sync_note": SYNC_NOTE if config.sync.remote else None,
-            "config_changed": bool(summary.documents)}, indent=2), int(failed), report=True)
+            "config_changed": bool(summary.documents), "distillation": line}, indent=2), int(failed), report=True)
     lines = [f"Imported {_count(len(summary.sessions), 'session')}, linked "
              f"{_count(len(summary.commits), 'commit')}, added "
              f"{_count(len(summary.documents), 'document')}."]
@@ -125,6 +141,8 @@ def _summary(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
         lines.append(SYNC_NOTE)
     if summary.documents:
         lines.append(COMMIT_REMINDER)
+    if line:
+        lines.append(line)
     return Reply("\n".join(lines), int(failed), report=True)
 
 
@@ -159,10 +177,10 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         return error(STALE, args.json)
     items = offer.items
     try:
-        declined = [items[n - 1] for n in _numbers(args.decline, len(items), "--decline")] \
+        declined = [items[n - 1] for n in numbers(args.decline, len(items), "--decline")] \
             if args.decline else []
         if args.take:
-            taken = [items[n - 1] for n in _numbers(args.take, len(items), "--take")]
+            taken = [items[n - 1] for n in numbers(args.take, len(items), "--take")]
         else:
             taken = [i for i in offer.sessions + offer.documents
                      if (args.all or args.sessions and isinstance(i, OfferedSession)
@@ -172,4 +190,4 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             raise ValueError("an item cannot be both taken and declined")
     except ValueError as e:
         return error(str(e), args.json)
-    return _summary(config, importer.run(store, config, offer, taken, declined), args.json)
+    return _summary(store, config, importer.run(store, config, offer, taken, declined), args.json)

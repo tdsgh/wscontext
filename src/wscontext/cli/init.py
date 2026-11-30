@@ -170,4 +170,9 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         s, d = len(offer.sessions), len(offer.documents)
         lines.append(f"Past work found: {s} session{'s' * (s != 1)}, "
                      f"{d} document{'s' * (d != 1)}. Run `ctx import` to see it.")
+    try:
+        from wscontext.cli import distill
+        lines.append(distill.status_line(store, configured))
+    except Exception:  # a failed read-only count adds nothing and keeps the exit code
+        pass
     return Reply("\n".join(lines), code, report=True)
