@@ -184,10 +184,10 @@ def chunk_size(conn: sqlite3.Connection) -> int:
     return int(json.loads(row[0])["chunk_chars"]) if row else 0
 
 
-def nearest(conn: sqlite3.Connection, query: "np.ndarray", kind: str | None = None
-            ) -> list[tuple[int, int]]:
-    """Every row with a vector, nearest `query` first by its best chunk's cosine, as
-    (docid, chunk). Equal scores are ordered by kind, then ref, then docid."""
+def nearest(conn: sqlite3.Connection, query: "np.ndarray", kind: str | None = None,
+            min_similarity: float = 0.0) -> list[tuple[int, int]]:
+    """Every row with a vector whose best chunk's cosine is at least `min_similarity`, nearest
+    `query` first, as (docid, chunk). Equal scores are ordered by kind, then ref, then docid."""
     import numpy as np
     sql = "SELECT docid, chunk, kind, ref, vec FROM vectors WHERE docid IS NOT NULL AND vec IS NOT NULL"
     # decision vectors point into `decisions_fts`: only `kind='decision'` asks for them
@@ -200,7 +200,7 @@ def nearest(conn: sqlite3.Connection, query: "np.ndarray", kind: str | None = No
     best: dict[int, int] = {}  # docid -> index of its best chunk's row
     for i in np.argsort(-scores, kind="stable"):
         best.setdefault(rows[i][0], int(i))
-    order = sorted(best.values(), key=lambda i: (-float(scores[i]), rows[i][2], rows[i][3], rows[i][0]))
+    order = sorted((i for i in best.values() if scores[i] >= min_similarity), key=lambda i: (-float(scores[i]), rows[i][2], rows[i][3], rows[i][0]))
     return [(rows[i][0], rows[i][1]) for i in order]
 
 

@@ -131,10 +131,11 @@ def run(args, store: StorePaths, config: Config) -> Reply:
 
     bundle = corpus.parent / BUNDLE
     weight = config.search.vector_weight
+    floor = config.search.min_similarity
 
     def ranked(conn, items, by_meaning: bool) -> list[int | None]:
         return [_rank(search(conn, text, limit=RANK_DEPTH, **(
-            {"embedder": embedder, "vector_weight": weight} if by_meaning else {})), expect)
+            {"embedder": embedder, "vector_weight": weight, "min_similarity": floor} if by_meaning else {})), expect)
                 for text, expect in items]
 
     with tempfile.TemporaryDirectory(prefix="wscontext-eval-") as tmp:
@@ -155,7 +156,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             checks = []
             for text, current, replaced in superseded:
                 hits = search(conn, text, kind="decision", limit=50, embedder=embedder,
-                              vector_weight=weight) if embedder is not None else \
+                              vector_weight=weight, min_similarity=floor) if embedder is not None else \
                     search(conn, text, kind="decision", limit=50)
                 at = {h.ref: n for n, h in enumerate(hits, 1)}
                 old = next((h for h in hits if h.ref == replaced), None)

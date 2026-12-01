@@ -45,6 +45,7 @@ def test_meaning_switched_off_answers_as_word_search_did(world, capsys, spawned,
 
 def test_with_the_model_a_hit_found_only_by_meaning_is_marked(world, capsys, spawned, fake_model):
     checkpoint(world.store, world.c1, ["sess-one"])
+    _config(world, "[search]\nmin_similarity = 0.0\n")  # the fake's cosines are not bge's
     fake_model.same = {"downloader": "fetcher", "backoff": "retry"}
     data = run_json(world, capsys, "find", "backoff", "downloader")
     assert data["flags"] == [] and _downloads(spawned) == []

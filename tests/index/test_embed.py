@@ -222,6 +222,35 @@ def test_a_row_found_only_by_meaning_enters_and_ranks_below_one_found_both_ways(
     assert "s2" not in [h.ref for h in find(store, "tags")]
 
 
+def test_a_row_below_the_similarity_floor_is_never_found_by_meaning(store):
+    topics(store)
+    fake = FakeEmbedder(same={"labels": "tags"})
+    embed.embed_missing(store, CONFIG, None, fake)
+    conn = connect(store, readonly=True)
+    try:
+        cos = {conn.execute("SELECT ref FROM docs_fts WHERE rowid=?", (d,)).fetchone()[0]: None
+               for d, _ in embed.nearest(conn, fake.embed_query("tags"), "session")}
+        rows = conn.execute("SELECT ref, prompt, reply FROM docs_fts WHERE kind='session'").fetchall()
+        q = fake.embed_query("tags")
+        for ref, prompt, reply in rows:
+            cos[ref] = float(fake.embed_rows([embed.row_text(prompt, reply, None)])[0] @ q)
+    finally:
+        conn.close()
+    s2 = cos["s2"]
+    assert 0 < s2 < 1
+    # a floor just above the row's cosine leaves it out of the meaning ranking; just below keeps it
+    assert "s2" not in [h.ref for h in find(store, "tags", fake, min_similarity=s2 + 0.01)]
+    assert "s2" in [h.ref for h in find(store, "tags", fake, min_similarity=s2 - 0.01) if h.by_meaning]
+    # a floor above every row leaves nothing found by meaning; `kind` (sessions, decisions) only picks the rows the floor applies to
+    assert [h for h in find(store, "tags", fake, min_similarity=0.99) if h.by_meaning] == []
+    conn = connect(store, readonly=True)
+    try:
+        assert embed.nearest(conn, q, "session", 0.99) == []
+        assert embed.nearest(conn, q, "session", 0.0)
+    finally:
+        conn.close()
+
+
 def test_filters_apply_to_rows_found_by_meaning(store):
     topics(store)
     fake = FakeEmbedder(same={"labels": "tags"})

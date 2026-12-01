@@ -102,6 +102,7 @@ class SearchConfig:
     semantic: bool = True
     model: str = "BAAI/bge-small-en-v1.5"
     vector_weight: float = 2.0
+    min_similarity: float = 0.60  # a row enters the ranking by meaning at this best-chunk cosine or above
     chunk_chars: int = 1500
     embed_budget_ms: int = 2000
 

@@ -54,5 +54,6 @@ timeout_s = 300
 semantic = true
 model = "BAAI/bge-small-en-v1.5"
 vector_weight = 2.0
+min_similarity = 0.60
 chunk_chars = 1500
 embed_budget_ms = 2000

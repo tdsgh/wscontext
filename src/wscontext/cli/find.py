@@ -146,7 +146,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         if embedder is not None:
             try:
                 hits = search(conn, " ".join(args.text), embedder=embedder,
-                              vector_weight=config.search.vector_weight, **query)
+                              vector_weight=config.search.vector_weight,
+                              min_similarity=config.search.min_similarity, **query)
             except Exception as e:  # words still answer; a database error shows there too
                 log.warning("find: search by meaning failed: %s", e)
                 meaning_note = MEANING_OFF

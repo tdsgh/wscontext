@@ -10,6 +10,7 @@ from pathlib import Path
 from wscontext.cli.init import claude_block, current_block, launcher_path
 from wscontext.cli.output import Reply
 from wscontext.config import Config
+from wscontext.distill import spend
 from wscontext.graph import build, db as graph_db
 from wscontext.graph.languages import REGISTRY, load_parts
 from wscontext.githooks.install import CHAINED_SUFFIX, HOOKS, hooks_dir, _is_shim
@@ -219,6 +220,24 @@ def _block(store: StorePaths, config: Config) -> dict:
     return _item("claude.md block", OK, "matches the retrieval switch " + ("(on)" if on else "(off, no `ctx find` trigger)"))
 
 
+def _distillation(store: StorePaths, config: Config) -> dict:
+    if not (config.distill.enabled and config.retrieval.enabled):
+        return _item("distillation", OK, "off (optional): set `[distill] enabled = true` to turn it on")
+    st = spend.today_status(store, config, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    detail = f"on; spent ${st['usd']:.2f} today, notice limit ${st['limit']:.2f} (`[distill] daily_notice_usd`)"
+    problems = []
+    if st["usd"] > st["limit"]:
+        problems.append("today's spending is over the limit")
+    if st["outliers"]:
+        problems.append(f"{len(st['outliers'])} run{'s' * (len(st['outliers']) != 1)} today cost "
+                        f"more than {config.distill.item_notice_factor} times the usual")
+    if st["claude_missing"]:
+        problems.append("the `claude` command was not found on PATH, so nothing is distilled")
+    return _item("distillation", WARN if problems else OK, "; ".join([detail, *problems]),
+                 "see `ctx stats decisions`" + ("; install Claude Code or set `[distill] enabled = false`"
+                                                 if st["claude_missing"] else ""))
+
+
 def _parser() -> dict:
     try:
         import tree_sitter
@@ -311,7 +330,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     items += [_claude_hooks(store), _git_workers(store), _store(store), _sync(store, config)]
     if enabled:
         items += [_parser(), *_languages(config), _graph(store, config), _fts5(config), _search_index(store, config), _history_layout(store, config),
-                  _block(store, config), *_size_warnings(store, config), *_stale_tracking(store)]
+                  _block(store, config), _distillation(store, config), *_size_warnings(store, config), *_stale_tracking(store)]
     code = int(any(i["status"] == FAIL for i in items))
     if args.json:
         return Reply(json.dumps({"command": "ctx doctor", "ok": not code, "checks": items}, indent=2), code, report=True)

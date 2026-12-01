@@ -186,7 +186,8 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   and `ctx rebuild` (all rows) call it; `refresh` never does, so the capture
   worker and the hooks load no embedding runtime
   (src/wscontext/cli/find.py:50-67, src/wscontext/cli/rebuild.py:36-49).
-  `search(..., embedder=...)` takes the 50 nearest rows that pass the same
+  `search(..., embedder=...)` takes the 50 nearest rows whose best chunk's
+  cosine is at least `[search] min_similarity` (0.60) and that pass the same
   filters, one per session, commit, section or record, and fuses them with the
   word ranking: `1/(60 + word rank) + vector_weight/(60 + vector rank)`; kind,
   then ref, break ties; linked commits are placed after that

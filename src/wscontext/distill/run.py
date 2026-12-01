@@ -196,7 +196,7 @@ def distill(store: StorePaths, config: Config, source: Source) -> DecisionRun | 
         return done(_write(store, config, run, [], entry))
     claude = shutil.which("claude")
     if claude is None:
-        entry["error"] = "claude not found on PATH"
+        entry["error"] = spend.CLAUDE_MISSING_ERROR
         done(None)
         notices.post(store, config, MISSING_NOTICE,
                      "wscontext: distillation is on, but the `claude` command is not on PATH, "

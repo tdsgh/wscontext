@@ -74,14 +74,15 @@ def _match(tokens: list[str], op: str) -> str:
 def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
            author: str | None = None, since: str | None = None, file: str | None = None,
            kind: str | None = None, limit: int = 10, embedder: "Embedder | None" = None,
-           vector_weight: float = 0.5) -> list[Hit]:
+           vector_weight: float = 0.5, min_similarity: float = 0.0) -> list[Hit]:
     """Quoted terms joined by AND; OR when AND finds fewer than `limit`. Stopwords are dropped,
     and AND leaves out terms that bm25 gives no weight, unless that leaves nothing. One hit per
     session (its best exchange) and per commit; a matching commit linked to a session hit follows
     it. `since` is an ISO date or timestamp; `file` matches as a substring of a touched path.
 
     With `embedder`, the word ranking (at least 50 deep) is fused with the 50 rows nearest the
-    query by cosine, under the same filters and one per session or commit:
+    query by cosine (a row whose best chunk's cosine is below `min_similarity` is left out),
+    under the same filters and one per session or commit:
     1/(60 + word rank) + vector_weight/(60 + vector rank); kind, then ref, break ties. A hit only
     the vectors found has `by_meaning` set and no score. Linked commits are placed after that.
 
@@ -108,7 +109,8 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         # AND matches rank first; OR adds the rest
         hits += [h for h in more if (h.kind, h.ref) not in seen][: depth - len(hits)]
     if embedder is not None:
-        near = _nearest(conn, embedder.embed_query(text), branch, author, since, file, kind)
+        near = _nearest(conn, embedder.embed_query(text), branch, author, since, file, kind,
+                        min_similarity)
         hits = _fuse(hits, near, vector_weight)
     if kind in ("session", "document", "decision"):
         return _order_decisions(hits)[:limit]
@@ -143,12 +145,12 @@ def _fuse(words: list[Hit], vectors: list[Hit], weight: float) -> list[Hit]:
     return sorted(hit.values(), key=lambda h: (-score[(h.kind, h.ref)], h.kind, h.ref))
 
 
-def _nearest(conn, query, branch, author, since, file, kind) -> list[Hit]:
+def _nearest(conn, query, branch, author, since, file, kind, min_similarity) -> list[Hit]:
     """The rows nearest `query`, best first, that pass the filters: one per session, commit,
     section or record, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
     from wscontext.index import embed
 
-    ranked = embed.nearest(conn, query, kind)
+    ranked = embed.nearest(conn, query, kind, min_similarity)
     size = embed.chunk_size(conn)
     out: list[Hit] = []
     seen: set[tuple[str, str]] = set()

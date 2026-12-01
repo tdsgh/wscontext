@@ -417,7 +417,10 @@ def documents(acc: ImportAcc) -> str:
     check(hits and hits[0]["type"] == "document" and hits[0]["id"].startswith("docs/architecture.md:"),
           f"find --kind document: {[(h['type'], h['id']) for h in hits]}")
     check(hits[0]["links"] and hits[0]["links"][0].startswith("docs/architecture.md:"), f"no link to the section: {hits[0]['links']}")
-    check(not acc.ctx_json(repo, "find", "--kind", "document", second)["results"], "CLAUDE.md is searchable")
+    # a made-up word can find another document by meaning; only a CLAUDE.md hit fails this
+    leaked = [h["id"] for h in acc.ctx_json(repo, "find", "--kind", "document", second)["results"]
+              if h["id"].startswith("CLAUDE.md")]
+    check(not leaked, f"CLAUDE.md is searchable: {leaked}")
     third = unique_word()
     write(repo, "docs/architecture.md", (repo / "docs/architecture.md").read_text() + f"\n## Later\n\nAdded {third}.\n")
     check(acc.ctx_json(repo, "find", "--kind", "document", third)["results"], "an edited document is not found on the next call")
@@ -490,12 +493,15 @@ def init_line(acc: ImportAcc) -> str:
     out = acc.ctx(repo, "init").stdout
     line = "Past work found: 1 session, 1 document. Run `ctx import` to see it."  # README.md is the document
     check(line in out, f"init prints no singular found line for one session and one document: {out[-400:]}")
-    check(out.rstrip().splitlines()[-1] == line, "the found line is not the last line of init")
+    last = out.rstrip().splitlines()
+    # since stage 4 the distillation line closes init, right after the found line
+    check(last[-2] == line and last[-1].startswith("Distillation is "),
+          f"the found line is not followed by the closing distillation line: {last[-2:]}")
     check(not records(acc, repo), "init wrote a session record")
     check(not (acc.store(repo) / "raw" / "sessions").exists() or not list((acc.store(repo) / "raw" / "sessions").iterdir()),
           "init copied a transcript")
     check(offered_ids(preview(acc, repo)) == [sid], "the session is not offered after init")
-    return f"init printed {line!r} as its last line and imported nothing; none when nothing is found"
+    return f"init printed {line!r} just before its closing distillation line and imported nothing; none when nothing is found"
 
 
 def agent_asks(acc: ImportAcc) -> str:

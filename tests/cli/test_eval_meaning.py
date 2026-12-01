@@ -17,8 +17,11 @@ PARAPHRASE = '[[paraphrase]]\ntext = "stall"\nexpect = "eval-sess-a"\n\n'
 
 
 @pytest.fixture
-def meaning(fake_model, monkeypatch):
-    """Search by meaning is available, with a model that reads `stall` as `timeout`."""
+def meaning(fake_model, monkeypatch, world):
+    """Search by meaning is available, with a model that reads `stall` as `timeout`. The fake's
+    cosines are not bge's, so the similarity floor is off here."""
+    (world.repo / ".wscontext").mkdir(exist_ok=True)
+    (world.repo / ".wscontext" / "config.toml").write_text("[search]\nmin_similarity = 0.0\n")
     monkeypatch.setattr(embed, "runtime_installed", lambda: True)
     fake_model.same = {"stall": "timeout"}
     return fake_model
