@@ -102,7 +102,8 @@ reminder line only after you run `ctx init` again.
     ctx decisions              # list decision records; accept|reject|supersede|restore ID reviews one
     ctx brief                  # the brief a session starting now would get
     ctx rebuild                # delete the search index and rebuild it
-    ctx eval [--corpus DIR] [--questions FILE] [--min N]   # score search on the fixed corpus
+    ctx eval [--words-only] [--min N] [--min-paraphrase N] [--min-paraphrase-gain N]
+                               # score search on the fixed corpus, by meaning unless --words-only
 
 A session gets the brief when a new session starts, after `/clear` and after
 compaction. A resumed session does not get it.

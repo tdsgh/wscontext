@@ -1,0 +1,116 @@
+{
+  "cost_usd": 0.029245300000000002,
+  "created_at": "2026-12-01T11:44:38+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114434Z-e67b7b-1",
+      "names": [
+        "sys.argv"
+      ],
+      "rejected": [
+        "argparse"
+      ],
+      "source": "2fe036dc-16b1-405c-92c5-868c1b88cc3e",
+      "source_date": "2026-11-06T18:17:06+00:00",
+      "source_kind": "session",
+      "text": "tally.py parses sys.argv by hand and uses only the standard library, without argparse.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py",
+        "ledger.json"
+      ],
+      "id": "20261201T114434Z-e67b7b-2",
+      "names": [
+        "add"
+      ],
+      "rejected": [],
+      "source": "2fe036dc-16b1-405c-92c5-868c1b88cc3e",
+      "source_date": "2026-11-06T18:17:06+00:00",
+      "source_kind": "session",
+      "text": "The add AMOUNT CATEGORY command appends an entry with amount in cents, category and ISO date to ledger.json in the current directory.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        ".gitignore",
+        "ledger.json"
+      ],
+      "id": "20261201T114434Z-e67b7b-3",
+      "names": [],
+      "rejected": [],
+      "source": "2fe036dc-16b1-405c-92c5-868c1b88cc3e",
+      "source_date": "2026-11-06T18:17:06+00:00",
+      "source_kind": "session",
+      "text": "ledger.json is added to .gitignore so expense data stays out of git.",
+      "why": "Keep expense data out of version control."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114434Z-e67b7b-4",
+      "names": [
+        "add"
+      ],
+      "rejected": [],
+      "source": "2fe036dc-16b1-405c-92c5-868c1b88cc3e",
+      "source_date": "2026-11-06T18:17:06+00:00",
+      "source_kind": "session",
+      "text": "The add command rejects invalid amounts such as 1.234 and abc.",
+      "why": ""
+    }
+  ],
+  "input_hash": "4489198b55f3eb20af1de7fcb109af98bebab42aec7bc3034e89e86d0e93ed63",
+  "model": "sonnet",
+  "run": "20261201T114434Z-e67b7b",
+  "schema_version": 1,
+  "source": "2fe036dc-16b1-405c-92c5-868c1b88cc3e",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6117,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6117,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6117,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6117,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 439,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 439,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

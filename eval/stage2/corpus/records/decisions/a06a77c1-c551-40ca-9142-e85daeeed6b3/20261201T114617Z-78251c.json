@@ -1,0 +1,45 @@
+{
+  "cost_usd": 0.029011699999999998,
+  "created_at": "2026-12-01T11:46:19+00:00",
+  "decisions": [],
+  "input_hash": "5d34fc3b260e2a38bb316a674b162ef8cd240a1f10748a05e2e4362637ce1091",
+  "model": "sonnet",
+  "run": "20261201T114617Z-78251c",
+  "schema_version": 1,
+  "source": "a06a77c1-c551-40ca-9142-e85daeeed6b3",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7000,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7000,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7000,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7000,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 54,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 54,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "cost_usd": 0.035001199999999996,
+  "created_at": "2026-12-01T11:45:54+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_budget.py"
+      ],
+      "id": "20261201T114548Z-89f0b0-1",
+      "names": [
+        "budget status"
+      ],
+      "rejected": [],
+      "source": "01b0aea5-96a1-4b83-98f2-25e0aa211422",
+      "source_date": "2026-11-06T18:27:41+00:00",
+      "source_kind": "session",
+      "text": "`budget status` prints 'no limit' instead of a percentage for a category whose budget is 0, without dividing by zero.",
+      "why": "A 0 budget previously printed \"0%\"; dividing by a zero budget must never happen."
+    }
+  ],
+  "input_hash": "f2078cd110e6601067230b0cee21e9a75e80e51e6b1e59e1a390d51f33ee792b",
+  "model": "sonnet",
+  "run": "20261201T114548Z-89f0b0",
+  "schema_version": 1,
+  "source": "01b0aea5-96a1-4b83-98f2-25e0aa211422",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7461,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7461,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7461,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7461,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 454,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 454,
+    "output_tokens_details": {
+      "thinking_tokens": 255
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

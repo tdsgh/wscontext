@@ -1,0 +1,82 @@
+{
+  "cost_usd": 0.0321152,
+  "created_at": "2026-12-01T11:45:09+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tally/store.py",
+        "tally/money.py",
+        "tally/__main__.py",
+        "tally.py"
+      ],
+      "id": "20261201T114503Z-3e9ef2-1",
+      "names": [
+        "python3 -m tally"
+      ],
+      "rejected": [],
+      "source": "0df17769-1c44-4ea4-abd9-9828c54b967c",
+      "source_date": "2026-11-06T18:20:57+00:00",
+      "source_kind": "session",
+      "text": "tally.py is split into a tally package: cli.py holds the commands, store.py reads and writes ledger.json and budgets.json, money.py parses and formats amounts, and __main__.py makes `python3 -m tally` work, with behaviour kept identical.",
+      "why": "Refactor requested by the user, keeping behaviour identical."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/__init__.py"
+      ],
+      "id": "20261201T114503Z-3e9ef2-2",
+      "names": [],
+      "rejected": [],
+      "source": "0df17769-1c44-4ea4-abd9-9828c54b967c",
+      "source_date": "2026-11-06T18:20:57+00:00",
+      "source_kind": "session",
+      "text": "The tally package includes an __init__.py so that `import tally` still works.",
+      "why": "Keeps the package importable after tally.py is removed."
+    }
+  ],
+  "input_hash": "db3c499feded1b0f75f4ba9806b0aa533ea39d8b71f6a47cddb2743225784fe4",
+  "model": "sonnet",
+  "run": "20261201T114503Z-3e9ef2",
+  "schema_version": 1,
+  "source": "0df17769-1c44-4ea4-abd9-9828c54b967c",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6444,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6444,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6444,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6444,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 592,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 592,
+    "output_tokens_details": {
+      "thinking_tokens": 238
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

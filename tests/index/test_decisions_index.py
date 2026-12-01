@@ -1,11 +1,13 @@
 import dataclasses
 import sqlite3
 
+from conftest import FakeEmbedder
 from index_support import add_session, store  # noqa: F401
 from test_prompt_hits import PROMPT, TOPICS, build as build_sessions
 from wscontext.capture.brief import build_prompt
 from wscontext.cli.output import estimate_tokens
 from wscontext.config import Config, RetrievalConfig
+from wscontext.index import embed
 from wscontext.index.build import refresh
 from wscontext.index.db import SCHEMA_VERSION, connect, db_path
 from wscontext.index.search import Hit, _order_decisions, prompt_decisions, search
@@ -81,14 +83,14 @@ def test_current_records_become_rows_and_idempotent(store):
     assert len(rows) == len(DECISIONS)
     assert (ids["keys"], "keys", "machine-written", "active", None, "a.py", "x",
             "2026-02-01") in rows
-    fts = table(store, "SELECT ref, session_id, prompt, reply FROM docs_fts WHERE kind='decision'")
+    fts = table(store, "SELECT ref, session_id, prompt, reply FROM decisions_fts")
     assert len(fts) == len(DECISIONS)
     keys = next(r for r in fts if r[0] == ids["keys"])
     assert keys[1] == "keys" and keys[2].startswith("Rotate the signing keys")
     assert "Stale keys broke the cluster." in keys[3] and "Rotate by hand" in keys[3]
-    before = table(store, "SELECT rowid, ref FROM docs_fts WHERE kind='decision' ORDER BY rowid")
+    before = table(store, "SELECT rowid, ref FROM decisions_fts ORDER BY rowid")
     refresh(store)
-    assert table(store, "SELECT rowid, ref FROM docs_fts WHERE kind='decision' ORDER BY rowid") \
+    assert table(store, "SELECT rowid, ref FROM decisions_fts ORDER BY rowid") \
         == before
 
 
@@ -106,15 +108,19 @@ def test_a_new_event_and_a_reviewed_file_reach_the_rows(store):
     assert find(store, "reviewed header logo", kind="decision")[0].origin == "reviewed"
 
 
-def test_a_decision_ranks_before_its_session(store):
+def test_the_main_ranking_holds_no_decision_row(store):
+    # changed 2026-12-01 (operator): a decision no longer ranks before its session; decision
+    # rows are left out of every ranking without `kind="decision"`
     build_sessions(store)
     put_all(store)
     refresh(store)
-    hits = find(store, "signing keys rotation staging cluster")
-    order = [(h.kind, h.ref) for h in hits]
-    d = next(i for i, (k, _) in enumerate(order) if k == "decision")
-    s = order.index(("session", "keys"))
-    assert d < s
+    fake = FakeEmbedder()
+    embed.embed_missing(store, CONFIG, None, fake)
+    for embedder in (None, fake):
+        hits = find(store, "signing keys rotation staging cluster", limit=50, embedder=embedder)
+        assert ("session", "keys") in [(h.kind, h.ref) for h in hits]
+        assert all(h.kind != "decision" for h in hits)
+    assert all(h.kind != "decision" for h in find(store, "signing keys", kind="session"))
 
 
 def test_ordering_rules_on_listed_hits():
@@ -122,11 +128,11 @@ def test_ordering_rules_on_listed_hits():
     new = hit("decision", "n", "s1", status="active")
     old = hit("decision", "o", "s1", status="superseded", superseded_by="n")
     out = [h.ref for h in _order_decisions([session, old, new])]
-    assert out.index("n") < out.index("s1") and out.index("n") < out.index("o")
+    assert out.index("n") < out.index("o") and out == ["s1", "n", "o"]  # the session stays where it was
     # the replacement unlisted: the order is left alone
     assert [h.ref for h in _order_decisions([old, session])] == ["o", "s1"]
     out = [h.ref for h in _order_decisions([old, session, new])]
-    assert out.index("o") > out.index("n") and out.index("n") < out.index("s1")
+    assert out == ["s1", "n", "o"]
 
 
 def test_a_superseded_record_never_ranks_above_its_replacement(store):
@@ -161,8 +167,7 @@ def test_kind_decision_finds_only_records(store):
     assert hits and {h.kind for h in hits} == {"decision"}
     assert hits[0].status == "active" and hits[0].origin == "machine-written"
     assert hits[0].session_id == "keys" and hits[0].date == "2026-02-01"
-    assert {h.kind for h in find(store, "signing keys rotation staging cluster")} \
-        >= {"decision", "session"}
+    assert {h.kind for h in find(store, "signing keys rotation staging cluster")} == {"session"}
 
 
 def test_retrieval_off_leaves_decision_rows_out(store):
@@ -174,7 +179,7 @@ def test_retrieval_off_leaves_decision_rows_out(store):
     refresh(store, config=CONFIG)
     assert table(store, "SELECT count(*) FROM decisions") == [(len(DECISIONS),)]
     refresh(store, config=OFF)
-    assert table(store, "SELECT count(*) FROM docs_fts WHERE kind='decision'") == [(0,)]
+    assert table(store, "SELECT count(*) FROM decisions_fts") == [(0,)]
 
 
 def test_ctx_rebuild_with_retrieval_off_indexes_no_decisions(store):
@@ -187,19 +192,51 @@ def test_ctx_rebuild_with_retrieval_off_indexes_no_decisions(store):
     assert table(store, "SELECT count(*) FROM decisions") == [(0,)]
 
 
-def test_a_schema_4_file_is_rebuilt_as_5(store):
+def test_a_schema_5_file_is_rebuilt_as_6(store):
     build_sessions(store)
     refresh(store)
     conn = sqlite3.connect(db_path(store))
-    conn.execute("DROP TABLE decisions")
-    conn.execute("UPDATE meta SET value='4' WHERE key='schema_version'")
+    conn.execute("DROP TABLE decisions_fts")  # schema 5 kept decision rows in docs_fts
+    conn.execute("INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
+                 "VALUES('decision', 'old', 'keys', NULL, 'Old row.', '', '', '')")
+    conn.execute("UPDATE meta SET value='5' WHERE key='schema_version'")
     conn.commit()
     conn.close()
     put_all(store)
     refresh(store)
-    assert SCHEMA_VERSION == 5
-    assert table(store, "SELECT value FROM meta WHERE key='schema_version'") == [("5",)]
+    assert SCHEMA_VERSION == 6
+    assert table(store, "SELECT value FROM meta WHERE key='schema_version'") == [("6",)]
+    assert table(store, "SELECT count(*) FROM docs_fts WHERE kind='decision'") == [(0,)]
+    assert table(store, "SELECT count(*) FROM decisions_fts") == [(len(DECISIONS),)]
     assert table(store, "SELECT count(*) FROM decisions") == [(len(DECISIONS),)]
+
+
+def test_word_scores_of_the_main_ranking_do_not_depend_on_decision_records(store):
+    build_sessions(store)
+    refresh(store)
+    text = "signing keys rotation staging cluster"
+    alone = [(h.kind, h.ref, h.score, h.snippet) for h in find(store, text, limit=20)]
+    assert alone
+    put_all(store)
+    refresh(store)
+    assert table(store, "SELECT count(*) FROM decisions_fts") == [(len(DECISIONS),)]
+    assert [(h.kind, h.ref, h.score, h.snippet) for h in find(store, text, limit=20)] == alone
+    assert table(store, "SELECT count(*) FROM docs_fts WHERE kind='decision'") == [(0,)]
+
+
+def test_decision_rows_are_embedded_and_found_by_meaning_with_kind_decision(store):
+    build_sessions(store)
+    ids = put_all(store)
+    refresh(store)
+    fake = FakeEmbedder(same={"hammer": "svg"})
+    embed.embed_missing(store, CONFIG, None, fake)
+    assert table(store, "SELECT count(DISTINCT docid) FROM vectors WHERE kind='decision'") \
+        == [(len(DECISIONS),)]
+    hits = find(store, "hammer", kind="decision", embedder=fake, limit=3)
+    assert hits[0].ref == ids["logo"] and hits[0].by_meaning
+    # a session whose docs_fts rowid equals a decision's decisions_fts rowid keeps its own vectors
+    sessions = find(store, "hammer", kind="session", embedder=fake, limit=30)
+    assert sessions and all(h.kind == "session" for h in sessions)
 
 
 def test_prompt_decisions_pass_the_floor_and_skip_superseded(store):
@@ -269,7 +306,8 @@ def test_prompt_brief_on_the_eval_corpus_is_what_the_code_before_decisions_made(
     temp = _temp_store(tmp_path)
     git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
     for name in ("raw", "records"):
-        shutil.copytree(root / "corpus" / name, temp.local / name)
+        shutil.copytree(root / "corpus" / name, temp.local / name,
+                        ignore=shutil.ignore_patterns("decisions", "decision-events"))
     refresh(temp)
     assert table(temp, "SELECT count(*) FROM decisions") == [(0,)]
     got = [build_prompt(temp, CONFIG, "none", p["text"]) for p in prompts]

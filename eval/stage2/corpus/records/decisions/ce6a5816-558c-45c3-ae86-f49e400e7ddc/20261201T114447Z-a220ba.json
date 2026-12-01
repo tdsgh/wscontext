@@ -1,0 +1,68 @@
+{
+  "cost_usd": 0.0291016,
+  "created_at": "2026-12-01T11:44:51+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py",
+        "DECISIONS.md",
+        "ledger.json",
+        "ledger.pkl"
+      ],
+      "id": "20261201T114447Z-a220ba-1",
+      "names": [
+        "pickle.load"
+      ],
+      "rejected": [
+        "pickle storage in ledger.pkl"
+      ],
+      "source": "ce6a5816-558c-45c3-ae86-f49e400e7ddc",
+      "source_date": "2026-11-06T18:18:21+00:00",
+      "source_kind": "session",
+      "text": "Ledger storage stays JSON in ledger.json; pickle storage in ledger.pkl is rejected and the code is restored to JSON.",
+      "why": "Pickle files can run code when loaded, and a person cannot read or diff them."
+    }
+  ],
+  "input_hash": "1e5d7bc4135fb9e94a0d1027f56377d79f2f2720638bd1e645a96ee61bbce2d3",
+  "model": "sonnet",
+  "run": "20261201T114447Z-a220ba",
+  "schema_version": 1,
+  "source": "ce6a5816-558c-45c3-ae86-f49e400e7ddc",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6679,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6679,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6679,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6679,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 225,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 225,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

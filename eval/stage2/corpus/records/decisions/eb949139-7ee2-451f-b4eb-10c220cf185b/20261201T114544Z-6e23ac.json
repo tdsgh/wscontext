@@ -1,0 +1,83 @@
+{
+  "cost_usd": 0.0331561,
+  "created_at": "2026-12-01T11:45:48+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_report.py"
+      ],
+      "id": "20261201T114544Z-6e23ac-1",
+      "names": [
+        "report monthly",
+        "--since"
+      ],
+      "rejected": [],
+      "source": "eb949139-7ee2-451f-b4eb-10c220cf185b",
+      "source_date": "2026-11-06T18:27:12+00:00",
+      "source_kind": "session",
+      "text": "`report monthly` takes a `--since YYYY-MM-DD` option that keeps only entries dated on or after the given day.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_report.py"
+      ],
+      "id": "20261201T114544Z-6e23ac-2",
+      "names": [
+        "--since"
+      ],
+      "rejected": [],
+      "source": "eb949139-7ee2-451f-b4eb-10c220cf185b",
+      "source_date": "2026-11-06T18:27:12+00:00",
+      "source_kind": "session",
+      "text": "A malformed, missing or repeated `--since` date exits with code 2, while other bad arguments still exit with 1.",
+      "why": ""
+    }
+  ],
+  "input_hash": "0de03701ac34f6e0ec566998cb41de52f013ab9b2c38678a1617cf57785ed0e7",
+  "model": "sonnet",
+  "run": "20261201T114544Z-6e23ac",
+  "schema_version": 1,
+  "source": "eb949139-7ee2-451f-b4eb-10c220cf185b",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7459,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7459,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7459,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7459,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 280,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 280,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

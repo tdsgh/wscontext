@@ -273,6 +273,7 @@ def _embeddings(store: StorePaths) -> dict[str, dict]:
 def _coverage(conn) -> dict[str, dict]:
     """The counts behind `_embeddings`."""
     rows = dict(conn.execute("SELECT kind, count(*) FROM docs_fts GROUP BY kind"))
+    rows["decision"] = conn.execute("SELECT count(*) FROM decisions_fts").fetchone()[0]
     have = dict(conn.execute("SELECT kind, count(DISTINCT docid) FROM vectors WHERE docid IS NOT NULL "
                              "GROUP BY kind"))
     return {k: {"rows": rows.get(k, 0), "embedded": have.get(k, 0)}

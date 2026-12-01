@@ -1,0 +1,86 @@
+{
+  "cost_usd": 0.0570004,
+  "created_at": "2026-12-01T11:45:23+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "recurring.json",
+        "tally/cli.py",
+        "tally/store.py"
+      ],
+      "id": "20261201T114517Z-3466d7-1",
+      "names": [
+        "recur add",
+        "--every"
+      ],
+      "rejected": [],
+      "source": "56b22f7f-e3ad-4ae7-a031-de1a62fc1b94",
+      "source_date": "2026-11-06T18:23:07+00:00",
+      "source_kind": "session",
+      "text": "`recur add AMOUNT CATEGORY --every monthly` stores a recurring rule in recurring.json.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "recurring.json",
+        "tally/cli.py",
+        "tally/store.py",
+        "tests/test_recur.py"
+      ],
+      "id": "20261201T114517Z-3466d7-2",
+      "names": [
+        "recur apply"
+      ],
+      "rejected": [],
+      "source": "56b22f7f-e3ad-4ae7-a031-de1a62fc1b94",
+      "source_date": "2026-11-06T18:23:07+00:00",
+      "source_kind": "session",
+      "text": "`recur apply` posts every rule that is due, catching up any missed months, and records each rule's last posting date.",
+      "why": ""
+    }
+  ],
+  "input_hash": "acf41eea3d759a4fccfe669e151e6ec6b15fde793054fcec55de4cbe38ecdcfa",
+  "model": "sonnet",
+  "run": "20261201T114517Z-3466d7",
+  "schema_version": 1,
+  "source": "56b22f7f-e3ad-4ae7-a031-de1a62fc1b94",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 11795,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 11795,
+    "cache_read_input_tokens": 10150,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 4,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 4277,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 4277,
+        "cache_read_input_tokens": 8834,
+        "input_tokens": 2,
+        "output_tokens": 293,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 827,
+    "output_tokens_details": {
+      "thinking_tokens": 255
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

@@ -10,6 +10,14 @@
 #   text    the prompt
 #   expect  the full session id the brief should name; left out when the corpus holds no related
 #           past work and the brief should name nothing
+#
+# Each [[paraphrase]] is a question about one session that shares at most one distinctive word
+# with it, so word search alone is expected to struggle. `ctx eval` scores them with search by
+# meaning on and again by words only; tests/index/test_eval_paraphrases.py enforces the word
+# limit. Fields as [[question]]; every expected answer is a session.
+#
+# Each [[superseded]] names a question, the decision record that is current for it (`current`)
+# and the record it replaced (`replaced`), both full decision IDs.
 
 # reject-pickle, session
 [[question]]
@@ -162,3 +170,111 @@ text = "Add an interactive curses screen for browsing expenses with the arrow ke
 # no related past work
 [[prompt]]
 text = "Support several ledgers, one per household member, picked with --profile NAME."
+
+# midnight, session
+[[paraphrase]]
+text = "why can't an expense logged at 11:45pm end up on the wrong day any more?"
+expect = "00d12736-84b1-41c4-9afa-4ea3d3800144"
+
+# zero-budget, session
+[[paraphrase]]
+text = "could the allowance overview crash with an arithmetic error for a category that has no cap?"
+expect = "01b0aea5-96a1-4b83-98f2-25e0aa211422"
+
+# monthly-report, session
+[[paraphrase]]
+text = "is there a chart view of outgoings that stretches its stripes to match the biggest figure?"
+expect = "04cf1b4a-65d8-4d9f-81c1-b2d43a62d77d"
+
+# sqlite, session
+[[paraphrase]]
+text = "did a relational store beat the flat file when adding up a hundred thousand rows?"
+expect = "0ad7623d-bd08-434b-9b35-af3b1849d85f"
+
+# package-split, session
+[[paraphrase]]
+text = "when did the code get divided into several files, and does the old launcher still work?"
+expect = "0df17769-1c44-4ea4-abd9-9828c54b967c"
+
+# csv-import, session
+[[paraphrase]]
+text = "how does bringing in a spreadsheet avoid creating twins?"
+expect = "19e178d3-b23e-4fdb-9977-84530fcb3b07"
+
+# recurring, session
+[[paraphrase]]
+text = "what makes a standing monthly payment get entered without me typing it?"
+expect = "56b22f7f-e3ad-4ae7-a031-de1a62fc1b94"
+
+# tags, session
+[[paraphrase]]
+text = "can I attach several labels to a purchase and narrow the listing by them?"
+expect = "7b4e399c-9340-4298-b286-d58c0bb0c92f"
+
+# currency, session
+[[paraphrase]]
+text = "how do I get prices shown in pounds instead?"
+expect = "85e29e4c-e4b4-4796-88c3-f5b312cf8d22"
+
+# readme, session
+[[paraphrase]]
+text = "who composed the user guide, and was it verified by running anything?"
+expect = "a06a77c1-c551-40ca-9142-e85daeeed6b3"
+
+# budget-warning, session
+[[paraphrase]]
+text = "what alert appears when I am nearly out of allowance for a category?"
+expect = "af0a3e88-de3c-4369-88a3-7f1abe45796d"
+
+# undo, session
+[[paraphrase]]
+text = "how do I reverse the last thing I entered by mistake?"
+expect = "be5a8e7e-c645-4ab0-a90e-dcfff11e8446"
+
+# reject-pickle, session
+[[paraphrase]]
+text = "why did we keep the human-friendly text format for persistence?"
+expect = "ce6a5816-558c-45c3-ae86-f49e400e7ddc"
+
+# completion, session
+[[paraphrase]]
+text = "can the terminal suggest subcommands when I press tab?"
+expect = "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7"
+
+# category-validation, session
+[[paraphrase]]
+text = "where are naming restrictions for groupings enforced, and is the complaint identical everywhere?"
+expect = "facfdf30-11e2-4ec6-963c-92b955bbc51d"
+
+# Superseded decision pairs. The first two were found by the distiller (origin machine-written),
+# the other three were marked by the operator (origin reviewed).
+
+# add: UTC timestamp instead of a local date, machine-written
+[[superseded]]
+text = "what does the add command store with each entry, just the date or a full timestamp?"
+current = "20261201T114532Z-5aad93-1"
+replaced = "20261201T114434Z-e67b7b-2"
+
+# argparse instead of hand parsing, machine-written
+[[superseded]]
+text = "does tally parse its command line by hand or with argparse?"
+current = "20261201T114558Z-fffdce-1"
+replaced = "20261201T114434Z-e67b7b-1"
+
+# total: dollars, then the TALLY_CURRENCY symbol, reviewed
+[[superseded]]
+text = "what currency symbol does the total command print?"
+current = "20261201T114620Z-14b301-1"
+replaced = "20261201T114443Z-e43de7-1"
+
+# budget status: percentage, then 'no limit' for a budget of 0, reviewed
+[[superseded]]
+text = "what does budget status show for a category, and what if its limit is 0?"
+current = "20261201T114548Z-89f0b0-1"
+replaced = "20261201T114456Z-c01d14-2"
+
+# import: a bad file imports nothing, then exit 2 on a negative amount, reviewed
+[[superseded]]
+text = "what happens when I import a csv file that has a bad row?"
+current = "20261201T114609Z-92ad48-1"
+replaced = "20261201T114604Z-e168cd-1"

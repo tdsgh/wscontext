@@ -1,0 +1,82 @@
+{
+  "cost_usd": 0.0344958,
+  "created_at": "2026-12-01T11:45:57+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_undo.py"
+      ],
+      "id": "20261201T114554Z-267cc4-1",
+      "names": [
+        "undo"
+      ],
+      "rejected": [],
+      "source": "be5a8e7e-c645-4ab0-a90e-dcfff11e8446",
+      "source_date": "2026-11-06T18:28:25+00:00",
+      "source_kind": "session",
+      "text": "The CLI gets an `undo` command that removes the most recent entry added to the ledger and prints it as `removed <date> <category> <amount> [tags]`.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_undo.py"
+      ],
+      "id": "20261201T114554Z-267cc4-2",
+      "names": [
+        "undo"
+      ],
+      "rejected": [],
+      "source": "be5a8e7e-c645-4ab0-a90e-dcfff11e8446",
+      "source_date": "2026-11-06T18:28:25+00:00",
+      "source_kind": "session",
+      "text": "When the ledger is empty, `undo` prints 'Nothing to undo.' and exits with code 1.",
+      "why": ""
+    }
+  ],
+  "input_hash": "2b6a6007b254c61652a939db6e26b212be84e4a800c59cacd0209d26449f87fe",
+  "model": "sonnet",
+  "run": "20261201T114554Z-267cc4",
+  "schema_version": 1,
+  "source": "be5a8e7e-c645-4ab0-a90e-dcfff11e8446",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7755,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7755,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7755,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7755,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 285,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 285,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

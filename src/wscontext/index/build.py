@@ -360,12 +360,12 @@ def _index_decisions(store: StorePaths, conn: sqlite3.Connection, config: Config
     conn.execute("BEGIN IMMEDIATE")
     try:
         detach_vectors(conn, "decision")
-        conn.execute("DELETE FROM docs_fts WHERE kind='decision'")
+        conn.execute("DELETE FROM decisions_fts")
         conn.execute("DELETE FROM decisions")
         for c in current:
             d = c.decision
             conn.execute(
-                "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
+                "INSERT INTO decisions_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
                 "VALUES('decision', ?, ?, NULL, ?, ?, '', '')",
                 (d.id, d.source, d.text, "\n".join([d.why, *d.rejected]).strip()))
             conn.execute(

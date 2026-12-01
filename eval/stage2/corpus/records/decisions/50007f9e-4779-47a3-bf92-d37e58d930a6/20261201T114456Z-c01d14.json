@@ -1,0 +1,81 @@
+{
+  "cost_usd": 0.0308774,
+  "created_at": "2026-12-01T11:45:00+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py",
+        "budgets.json"
+      ],
+      "id": "20261201T114456Z-c01d14-1",
+      "names": [
+        "budget set"
+      ],
+      "rejected": [],
+      "source": "50007f9e-4779-47a3-bf92-d37e58d930a6",
+      "source_date": "2026-11-06T18:19:34+00:00",
+      "source_kind": "session",
+      "text": "Budget limits are stored as monthly amounts in cents in budgets.json, set via `budget set CATEGORY AMOUNT`.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114456Z-c01d14-2",
+      "names": [
+        "budget status"
+      ],
+      "rejected": [],
+      "source": "50007f9e-4779-47a3-bf92-d37e58d930a6",
+      "source_date": "2026-11-06T18:19:34+00:00",
+      "source_kind": "session",
+      "text": "`budget status` prints each category's spending for the current month as a percentage of its monthly limit.",
+      "why": ""
+    }
+  ],
+  "input_hash": "455ecb11e0bffa1edc74aa7b8617d8add9c69439085df66a03e7a314ceb1fe6f",
+  "model": "sonnet",
+  "run": "20261201T114456Z-c01d14",
+  "schema_version": 1,
+  "source": "50007f9e-4779-47a3-bf92-d37e58d930a6",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6927,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6927,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6927,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6927,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 256,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 256,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

@@ -51,7 +51,7 @@ def test_decisions_view_counts_records_runs_and_spending(world, capsys):
     _, out, _ = world.ctx(capsys, "stats", "decisions")
     assert "records: 3; active: 2, superseded: 1; machine-written: 2, reviewed: 1; waiting for review: 2" in out
     assert "runs: 3 (1 failed); sessions distilled: 2; records made: 3; usage spent: $6.60" in out
-    assert "above $5.00" in out
+    assert f"above ${Config().distill.daily_notice_usd:.2f}" in out
 
 
 def test_decisions_view_window_and_empty_store(world, capsys):

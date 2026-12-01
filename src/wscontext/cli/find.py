@@ -12,13 +12,14 @@ from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
 from wscontext.index import build, embed
 from wscontext.index.db import IndexUnavailable, connect
-from wscontext.index.search import search
+from wscontext.index.search import prompt_decisions, search
 from wscontext.store import decisions as store_decisions
 from wscontext.store.paths import StorePaths
 
 log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = 10
+DECISION_BLOCK = 2  # decisions shown above the list, when no `--kind` or filter is given
 FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
 OFF_MESSAGE = ("ctx find: search is switched off for this repository "
@@ -140,6 +141,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                  file=repo_path(store, args.file) if args.file else None, kind=args.kind,
                  limit=max(limit + 1, COUNT_UP_TO))
     hits = None
+    block_hits = []
     try:
         if embedder is not None:
             try:
@@ -150,6 +152,9 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                 meaning_note = MEANING_OFF
         if hits is None:
             hits = search(conn, " ".join(args.text), **query)
+        if not (args.kind or args.branch or args.author or args.since or args.file):
+            # picked by words alone, as the prompt brief picks them; meaning does not
+            block_hits = prompt_decisions(conn, " ".join(args.text), DECISION_BLOCK)
     except sqlite3.Error as e:
         return error(f"search failed: {e}", args.json)
     finally:
@@ -172,18 +177,25 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         flags.append("meaning-off")
         notes.append(meaning_note)
     current = {}
-    if any(h.kind == "decision" for h in shown):
+    if block_hits or any(h.kind == "decision" for h in shown):
         current = {c.decision.id: c for c in store_decisions.current(store)}
-    stale = freshness.flags(store, [current[h.ref] for h in shown if h.ref in current])
+    stale = freshness.flags(store, [current[h.ref] for h in [*block_hits, *shown] if h.ref in current])
     for flag, note in FRESHNESS_NOTES.items():
         if any(flag in f for f in stale.values()):
             flags.append(flag)
             notes.append(note)
     blocks = []
+    for n, h in enumerate(block_hits, 1):  # decisions in their own block, above the list
+        found = _decision_block(store, config, h, n, current, stale)
+        if found:
+            found.extra["block"] = True
+            blocks.append(found)
+    decision_ids = [b.id for b in blocks]
     for n, h in enumerate(shown, 1):
         found = _decision_block(store, config, h, n, current, stale) if h.kind == "decision" else None
         blocks.append(found or _block(h, n))
     reply = render("ctx find", blocks, full=args.full,
                    as_json=args.json, omitted=len(hits) - len(shown), hint="Rerun with --limit N or --full.",
-                   note=" ".join(notes), meta={"query": " ".join(args.text), "flags": flags})
-    return Reply(reply, results=len(shown), flags=flags)
+                   note=" ".join(notes), meta={"query": " ".join(args.text), "flags": flags,
+                                                           "decisions": decision_ids})
+    return Reply(reply, results=len(shown) + len(decision_ids), flags=flags)

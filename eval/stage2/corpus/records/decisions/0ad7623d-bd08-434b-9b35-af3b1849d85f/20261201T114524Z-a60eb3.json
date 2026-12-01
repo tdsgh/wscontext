@@ -1,0 +1,64 @@
+{
+  "cost_usd": 0.027499499999999996,
+  "created_at": "2026-12-01T11:45:28+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "DECISIONS.md",
+        "bench_totals.py"
+      ],
+      "id": "20261201T114524Z-a60eb3-1",
+      "names": [],
+      "rejected": [
+        "SQLite backend"
+      ],
+      "source": "0ad7623d-bd08-434b-9b35-af3b1849d85f",
+      "source_date": "2026-11-06T18:23:50+00:00",
+      "source_kind": "session",
+      "text": "Keep JSON as the storage backend and do not adopt a SQLite backend for totals.",
+      "why": "Over 100,000 entries SQLite's SUM took 3.62 ms versus 44.55 ms for loading JSON and summing it (about 12x faster), but 45 ms is fast enough."
+    }
+  ],
+  "input_hash": "6fa0f0a1b746561b31b27b7112e5b55303676f44ad3b786cdca5d9067aa49377",
+  "model": "sonnet",
+  "run": "20261201T114524Z-a60eb3",
+  "schema_version": 1,
+  "source": "0ad7623d-bd08-434b-9b35-af3b1849d85f",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6218,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6218,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6218,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6218,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 223,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 223,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

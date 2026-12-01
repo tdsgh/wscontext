@@ -1,0 +1,63 @@
+{
+  "cost_usd": 0.0273144,
+  "created_at": "2026-12-01T11:45:03+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_budget.py"
+      ],
+      "id": "20261201T114500Z-7d150c-1",
+      "names": [
+        "add"
+      ],
+      "rejected": [],
+      "source": "af0a3e88-de3c-4369-88a3-7f1abe45796d",
+      "source_date": "2026-11-06T18:20:06+00:00",
+      "source_kind": "session",
+      "text": "`add` prints a warning to stderr naming the category and its percentage of the monthly budget, only on the add that pushes the category past 90 percent, not on later adds once it is already over.",
+      "why": ""
+    }
+  ],
+  "input_hash": "1ae4ead90a7567eb76f1a145a0d4217a00dbb1ff97b58ba6ecf3778a1b3e9e85",
+  "model": "sonnet",
+  "run": "20261201T114500Z-7d150c",
+  "schema_version": 1,
+  "source": "af0a3e88-de3c-4369-88a3-7f1abe45796d",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6290,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6290,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6290,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6290,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 175,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 175,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

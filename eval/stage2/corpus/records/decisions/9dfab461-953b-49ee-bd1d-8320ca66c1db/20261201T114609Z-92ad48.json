@@ -1,0 +1,64 @@
+{
+  "cost_usd": 0.034252200000000003,
+  "created_at": "2026-12-01T11:46:13+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_import.py"
+      ],
+      "id": "20261201T114609Z-92ad48-1",
+      "names": [
+        "import"
+      ],
+      "rejected": [],
+      "source": "9dfab461-953b-49ee-bd1d-8320ca66c1db",
+      "source_date": "2026-11-06T18:32:25+00:00",
+      "source_kind": "session",
+      "text": "`import` exits with code 2 (instead of 1) when a row has a negative amount, printing a message that names the file and line number, and leaves the ledger unchanged.",
+      "why": "The user asked that a file with a negative amount be refused with exit code 2 and a message naming the offending line; the code already refused it but exited with 1."
+    }
+  ],
+  "input_hash": "bf13d216c546fc8ff37ce1946bf27a7563b4367b73bbaf2697e71380db9b7961",
+  "model": "sonnet",
+  "run": "20261201T114609Z-92ad48",
+  "schema_version": 1,
+  "source": "9dfab461-953b-49ee-bd1d-8320ca66c1db",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7865,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7865,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7865,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7865,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 223,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 223,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

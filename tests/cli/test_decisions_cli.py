@@ -164,7 +164,7 @@ def test_forget_drops_a_sessions_decision_records_and_index_rows(world, capsys):
     def rows():
         conn = connect(world.store, readonly=True)
         try:
-            return conn.execute("SELECT ref FROM docs_fts WHERE kind='decision' ORDER BY ref"
+            return conn.execute("SELECT ref FROM decisions_fts ORDER BY ref"
                                 ).fetchall()
         finally:
             conn.close()

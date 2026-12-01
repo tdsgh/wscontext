@@ -1,0 +1,99 @@
+{
+  "cost_usd": 0.037179,
+  "created_at": "2026-12-01T11:46:17+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_completion.py"
+      ],
+      "id": "20261201T114613Z-0ed009-1",
+      "names": [
+        "completion bash"
+      ],
+      "rejected": [],
+      "source": "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7",
+      "source_date": "2026-11-06T18:33:43+00:00",
+      "source_kind": "session",
+      "text": "The CLI gets a `completion bash` command that prints a bash completion script generated from the CLI's own command and option definitions.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py"
+      ],
+      "id": "20261201T114613Z-0ed009-2",
+      "names": [
+        "--format",
+        "--every",
+        "--output",
+        "import"
+      ],
+      "rejected": [],
+      "source": "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7",
+      "source_date": "2026-11-06T18:33:43+00:00",
+      "source_kind": "session",
+      "text": "The generated bash completion completes commands, subcommands, each command's options, the values of `--format` and `--every`, and file names after `--output` and `import`.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_completion.py"
+      ],
+      "id": "20261201T114613Z-0ed009-3",
+      "names": [],
+      "rejected": [],
+      "source": "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7",
+      "source_date": "2026-11-06T18:33:43+00:00",
+      "source_kind": "session",
+      "text": "Completion tests load the generated script into a real bash to verify it.",
+      "why": ""
+    }
+  ],
+  "input_hash": "ffdc52053243e18a2b9192e56360f405fcbf507a6655ca52d0c1f77ee5fef532",
+  "model": "sonnet",
+  "run": "20261201T114613Z-0ed009",
+  "schema_version": 1,
+  "source": "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 8187,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 8187,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 8187,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 8187,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 369,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 369,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

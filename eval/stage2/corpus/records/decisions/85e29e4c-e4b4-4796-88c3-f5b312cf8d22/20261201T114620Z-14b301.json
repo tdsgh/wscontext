@@ -1,0 +1,67 @@
+{
+  "cost_usd": 0.034281599999999995,
+  "created_at": "2026-12-01T11:46:24+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/money.py",
+        "tally/cli.py",
+        "README.md"
+      ],
+      "id": "20261201T114620Z-14b301-1",
+      "names": [
+        "TALLY_CURRENCY",
+        "CURRENCY",
+        "total"
+      ],
+      "rejected": [],
+      "source": "85e29e4c-e4b4-4796-88c3-f5b312cf8d22",
+      "source_date": "2026-11-06T18:34:46+00:00",
+      "source_kind": "session",
+      "text": "A TALLY_CURRENCY environment variable is read once when tally/money.py loads into a CURRENCY constant, defaulting to the dollar sign, and the `total` command in tally/cli.py uses it as the currency symbol when printing amounts.",
+      "why": "Only one place (the total command in cli.py) prints a currency symbol, so a single constant is enough."
+    }
+  ],
+  "input_hash": "60488212f3d136a7a033399acd1b48db2fc92ead61850ce0bab9b90293eb1217",
+  "model": "sonnet",
+  "run": "20261201T114620Z-14b301",
+  "schema_version": 1,
+  "source": "85e29e4c-e4b4-4796-88c3-f5b312cf8d22",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7781,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7781,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7781,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7781,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 260,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 260,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

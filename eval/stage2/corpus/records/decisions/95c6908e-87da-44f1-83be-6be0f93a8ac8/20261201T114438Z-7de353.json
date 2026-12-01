@@ -1,0 +1,63 @@
+{
+  "cost_usd": 0.027967300000000004,
+  "created_at": "2026-12-01T11:44:43+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114438Z-7de353-1",
+      "names": [
+        "list"
+      ],
+      "rejected": [],
+      "source": "95c6908e-87da-44f1-83be-6be0f93a8ac8",
+      "source_date": "2026-11-06T18:17:28+00:00",
+      "source_kind": "session",
+      "text": "tally.py gets a `list` command that prints ledger entries newest first as a table with aligned columns, with date and category left-aligned and amount right-aligned.",
+      "why": ""
+    }
+  ],
+  "input_hash": "e1cc4c86323fa490309877b4bcfe57eb4713c9855447826e120f4e4bf27c3b58",
+  "model": "sonnet",
+  "run": "20261201T114438Z-7de353",
+  "schema_version": 1,
+  "source": "95c6908e-87da-44f1-83be-6be0f93a8ac8",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6184,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6184,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6184,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6184,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 284,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 284,
+    "output_tokens_details": {
+      "thinking_tokens": 120
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

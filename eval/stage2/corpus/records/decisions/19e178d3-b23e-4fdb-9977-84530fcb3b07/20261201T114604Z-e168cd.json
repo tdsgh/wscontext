@@ -1,0 +1,98 @@
+{
+  "cost_usd": 0.0295648,
+  "created_at": "2026-12-01T11:46:09+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py"
+      ],
+      "id": "20261201T114604Z-e168cd-1",
+      "names": [
+        "import"
+      ],
+      "rejected": [],
+      "source": "19e178d3-b23e-4fdb-9977-84530fcb3b07",
+      "source_date": "2026-11-06T18:31:55+00:00",
+      "source_kind": "session",
+      "text": "The `import FILE` command validates the whole CSV before saving anything, so a bad file imports nothing.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py"
+      ],
+      "id": "20261201T114604Z-e168cd-2",
+      "names": [
+        "import"
+      ],
+      "rejected": [],
+      "source": "19e178d3-b23e-4fdb-9977-84530fcb3b07",
+      "source_date": "2026-11-06T18:31:55+00:00",
+      "source_kind": "session",
+      "text": "Import skips rows whose date, amount and category match an entry already in the ledger, and prints counts such as \"imported 2 entries, skipped 1 duplicate\".",
+      "why": "Avoids adding duplicates of existing entries while reporting added and skipped counts."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_import.py"
+      ],
+      "id": "20261201T114604Z-e168cd-3",
+      "names": [
+        "import"
+      ],
+      "rejected": [],
+      "source": "19e178d3-b23e-4fdb-9977-84530fcb3b07",
+      "source_date": "2026-11-06T18:31:55+00:00",
+      "source_kind": "session",
+      "text": "Identical rows within a single imported file are all added; duplicate detection compares only against entries already in the ledger.",
+      "why": "An exported ledger can then be imported back intact."
+    }
+  ],
+  "input_hash": "847e00491359b95342aeff066fe9d1b3e9aa31aa4259b258095b12e28e545df5",
+  "model": "sonnet",
+  "run": "20261201T114604Z-e168cd",
+  "schema_version": 1,
+  "source": "19e178d3-b23e-4fdb-9977-84530fcb3b07",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6261,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6261,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6261,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6261,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 412,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 412,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

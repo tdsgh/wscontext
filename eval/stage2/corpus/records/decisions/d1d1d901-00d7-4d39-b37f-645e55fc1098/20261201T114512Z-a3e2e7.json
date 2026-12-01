@@ -1,0 +1,81 @@
+{
+  "cost_usd": 0.0306798,
+  "created_at": "2026-12-01T11:45:17+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_list.py"
+      ],
+      "id": "20261201T114512Z-a3e2e7-1",
+      "names": [
+        "list"
+      ],
+      "rejected": [],
+      "source": "d1d1d901-00d7-4d39-b37f-645e55fc1098",
+      "source_date": "2026-11-06T18:21:55+00:00",
+      "source_kind": "session",
+      "text": "The `list` command prints 'No entries.' and exits 0 when the ledger is empty, returning before any column widths are computed.",
+      "why": "The user required this exact text and that column widths never be computed from a nonexistent first row; the existing guard printed lowercase 'no entries'."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_list.py"
+      ],
+      "id": "20261201T114512Z-a3e2e7-2",
+      "names": [
+        "list"
+      ],
+      "rejected": [],
+      "source": "d1d1d901-00d7-4d39-b37f-645e55fc1098",
+      "source_date": "2026-11-06T18:21:55+00:00",
+      "source_kind": "session",
+      "text": "tests/test_list.py covers the list command for a missing ledger and an empty ledger.",
+      "why": "The user asked for a test of the empty-ledger case."
+    }
+  ],
+  "input_hash": "6124b4ceeb2047662197e2795c1cc379448d1b11bf04d0f38960bf742f208e2b",
+  "model": "sonnet",
+  "run": "20261201T114512Z-a3e2e7",
+  "schema_version": 1,
+  "source": "d1d1d901-00d7-4d39-b37f-645e55fc1098",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6725,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6725,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6725,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6725,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 317,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 317,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

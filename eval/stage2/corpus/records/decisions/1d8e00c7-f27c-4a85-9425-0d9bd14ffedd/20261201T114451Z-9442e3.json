@@ -1,0 +1,81 @@
+{
+  "cost_usd": 0.027902200000000002,
+  "created_at": "2026-12-01T11:44:56+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114451Z-9442e3-1",
+      "names": [
+        "parse_amount",
+        "Decimal"
+      ],
+      "rejected": [
+        "int(float * 100)"
+      ],
+      "source": "1d8e00c7-f27c-4a85-9425-0d9bd14ffedd",
+      "source_date": "2026-11-06T18:18:39+00:00",
+      "source_kind": "session",
+      "text": "Amounts are parsed with the decimal module (Decimal) rather than int(float * 100), and the existing Decimal-based parse_amount is kept unchanged.",
+      "why": "int(float * 100) can turn 19.99 into 1998 cents; Decimal gives exact cents."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_amount.py"
+      ],
+      "id": "20261201T114451Z-9442e3-2",
+      "names": [],
+      "rejected": [],
+      "source": "1d8e00c7-f27c-4a85-9425-0d9bd14ffedd",
+      "source_date": "2026-11-06T18:18:39+00:00",
+      "source_kind": "session",
+      "text": "Exact amount parsing is covered by tests in tests/test_amount.py for 19.99 (1999 cents), 0.10 (10 cents) and 5 (500 cents).",
+      "why": ""
+    }
+  ],
+  "input_hash": "87cb92de92a6285182cdde1772318f13f826fb239658db7cca9b39230b7f7b31",
+  "model": "sonnet",
+  "run": "20261201T114451Z-9442e3",
+  "schema_version": 1,
+  "source": "1d8e00c7-f27c-4a85-9425-0d9bd14ffedd",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6038,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6038,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6038,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6038,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 337,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 337,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

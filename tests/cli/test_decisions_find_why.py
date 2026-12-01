@@ -103,3 +103,44 @@ def test_show_carries_the_flags(world, capsys):
     data = json.loads(world.ctx(capsys, "show", CHANGED, "--json")[1])
     assert data["results"][0]["flags"] == ["code-changed"]
     assert "  flags: code-changed" in world.ctx(capsys, "show", CHANGED)[1]
+
+
+def test_find_shows_at_most_two_active_decisions_in_their_own_block(world, capsys):
+    store = world.store
+    topics = ["quokka rainbow sprinkles", "walrus pickle cabinet", "heron lantern marble",
+              "ferret anchor velvet"]
+    ids = []
+    for n, words in enumerate(topics):
+        run = f"20261121T10000{n}Z-aaaaaa"
+        ids.append(f"{run}-1")  # one source each: a newer run of a source replaces its older one
+        dec.write_run(store, DecisionRun(run=run, source=f"topic-{n}", source_kind="session", decisions=[
+            _decision(run, 1, f"topic-{n}", f"Settle {words} for good.")]), Config())
+    for n in range(30):  # unrelated records, so that three shared words are unlikely by chance
+        run = f"20261122T1000{n:02d}Z-bbbbbb"
+        dec.write_run(store, DecisionRun(run=run, source=f"filler-{n}", source_kind="session", decisions=[
+            _decision(run, 1, f"filler-{n}", f"Filler topic zq{n}a zq{n}b zq{n}c.")]), Config())
+    dec.write_event(store, DecisionEvent(
+        event="20261124T100000Z-dddddd", kind="supersede", record=ids[0], by=ids[3],
+        origin="machine-written", at="2026-11-24T10:00:00+00:00", author="t@example.com"), Config())
+    data = run_json(world, capsys, "find", " ".join(topics))
+    kinds = [r["type"] for r in data["results"]]
+    decisions = [r for r in data["results"] if r["type"] == "decision"]
+    assert len(decisions) == 2 and kinds[:2] == ["decision", "decision"]  # three are active
+    assert all(r["status"] == "active" and r["block"] is True for r in decisions)
+    assert ids[0] not in [r["id"] for r in decisions]  # superseded: never in the block
+    assert data["decisions"] == [r["id"] for r in decisions]
+    assert all(r["type"] != "decision" for r in data["results"][2:])
+    _, out, _ = world.ctx(capsys, "find", " ".join(topics))
+    assert out.index("[decision ") < out.index("[session ") if "[session " in out else True
+
+
+def test_find_decision_block_carries_freshness_flags_and_goes_with_kind_or_filters(world, capsys):
+    _fill(world)
+    data = run_json(world, capsys, "find", "cache", "fetcher", "results")
+    block = [r for r in data["results"] if r["type"] == "decision"]
+    assert [r["id"] for r in block] == [CHANGED] and block[0]["flags"] == ["code-changed"]
+    assert "code-changed" in data["flags"]
+    assert run_json(world, capsys, "find", "cache", "fetcher", "results", "--since", "2020-01-01").get(
+        "decisions") == []
+    only = run_json(world, capsys, "find", "cache", "fetcher", "results", "--kind", "session")
+    assert only["decisions"] == [] and all(r["type"] != "decision" for r in only["results"])

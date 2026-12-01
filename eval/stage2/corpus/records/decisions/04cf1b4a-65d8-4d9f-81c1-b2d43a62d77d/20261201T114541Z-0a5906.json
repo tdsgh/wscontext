@@ -1,0 +1,64 @@
+{
+  "cost_usd": 0.0324334,
+  "created_at": "2026-12-01T11:45:44+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_report.py"
+      ],
+      "id": "20261201T114541Z-0a5906-1",
+      "names": [
+        "report monthly"
+      ],
+      "rejected": [],
+      "source": "04cf1b4a-65d8-4d9f-81c1-b2d43a62d77d",
+      "source_date": "2026-11-06T18:26:35+00:00",
+      "source_kind": "session",
+      "text": "`tally report monthly` prints each month's per-category totals with a bar of up to 40 `#` characters scaled to the largest total, giving any non-zero amount at least one `#`.",
+      "why": ""
+    }
+  ],
+  "input_hash": "a7eb1f163a10cca9ad6478fa5bdfe926152dd298357ecf4100d1c7c499084145",
+  "model": "sonnet",
+  "run": "20261201T114541Z-0a5906",
+  "schema_version": 1,
+  "source": "04cf1b4a-65d8-4d9f-81c1-b2d43a62d77d",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 7512,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 7512,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 7512,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 7512,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 186,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 186,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

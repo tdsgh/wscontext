@@ -1,0 +1,96 @@
+{
+  "cost_usd": 0.030307299999999995,
+  "created_at": "2026-12-01T11:45:36+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_timestamps.py"
+      ],
+      "id": "20261201T114532Z-5aad93-1",
+      "names": [
+        "add",
+        "list",
+        "export",
+        "time"
+      ],
+      "rejected": [],
+      "source": "00d12736-84b1-41c4-9afa-4ea3d3800144",
+      "source_date": "2026-11-06T18:25:20+00:00",
+      "source_kind": "session",
+      "text": "New entries store a UTC timestamp in a `time` field (e.g. 2026-12-01T04:59:30Z), and local time is computed only when printing or grouping (`list`, `export`, budget month).",
+      "why": "New entries stored only a local date, which is unsafe around midnight."
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [],
+      "id": "20261201T114532Z-5aad93-2",
+      "names": [
+        "date"
+      ],
+      "rejected": [],
+      "source": "00d12736-84b1-41c4-9afa-4ea3d3800144",
+      "source_date": "2026-11-06T18:25:20+00:00",
+      "source_kind": "session",
+      "text": "Older and recurring entries keep their plain `date` field and are not migrated to UTC timestamps.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tests/test_timestamps.py"
+      ],
+      "id": "20261201T114532Z-5aad93-3",
+      "names": [],
+      "rejected": [],
+      "source": "00d12736-84b1-41c4-9afa-4ea3d3800144",
+      "source_date": "2026-11-06T18:25:20+00:00",
+      "source_kind": "session",
+      "text": "The timestamp test uses a fixed clock at 23:59:30 local time (UTC-5) on 30 November, just before local midnight.",
+      "why": "To verify dates stay correct around local midnight."
+    }
+  ],
+  "input_hash": "f7f9cb577955f54260ef98aaa0e3c3b175ff52ba8d39ad4f4b675b95c59d1dcd",
+  "model": "sonnet",
+  "run": "20261201T114532Z-5aad93",
+  "schema_version": 1,
+  "source": "00d12736-84b1-41c4-9afa-4ea3d3800144",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6376,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6376,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6376,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6376,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 439,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 439,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

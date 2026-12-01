@@ -87,8 +87,8 @@ class DistillConfig:
     model: str = "sonnet"
     # the most recent finished sessions distilled without `ctx distill`
     backlog_sessions: int = 30
-    # a notice is posted when a day's spending passes this (provisional until measured)
-    daily_notice_usd: float = 5.0
+    # a notice is posted when a day's spending passes this (10 times the median session cost)
+    daily_notice_usd: float = 1.0
     # a notice is posted when one item costs more than this times the recent median
     item_notice_factor: int = 5
     max_item_usd: float = 0.5
@@ -101,7 +101,7 @@ class SearchConfig:
     # committed, so every clone ranks with the same model and weight
     semantic: bool = True
     model: str = "BAAI/bge-small-en-v1.5"
-    vector_weight: float = 0.5
+    vector_weight: float = 2.0
     chunk_chars: int = 1500
     embed_budget_ms: int = 2000
 

@@ -183,13 +183,17 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
 
 **The operator can see:**
 
-- `ctx find` lists matching decision records with sessions, commits and
-  document sections. A decision record ranks above the raw text it came from.
-  `--kind decision` asks for records only.
+- `ctx find` lists matching sessions, commits and document sections as
+  before. Above that list it can show up to two active decision records that
+  match closely, in a block of their own, chosen as the brief on a first prompt
+  chooses them. Records never mix into the list, so they do not push sessions
+  down. The block is left out when `--kind` or a filter is given.
+  `--kind decision` ranks records alone, superseded ones included and
+  labelled.
 - Machine-written and reviewed records are both listed, from the moment they
   are made. Each result shows its origin. A rejected record is never listed.
-- A superseded record is never listed above the record that replaced it, and
-  is always labelled superseded.
+- In `--kind decision`, a superseded record is never listed above the record
+  that replaced it, and is always labelled superseded.
 - `ctx why <file>:<line>` lists the active records that concern that code,
   after the sessions behind the line.
 - The brief on a session's first prompt can name up to two active records that

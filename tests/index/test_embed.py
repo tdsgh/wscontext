@@ -288,7 +288,8 @@ def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
     temp = _temp_store(tmp_path)
     git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
     for name in ("raw", "records"):
-        shutil.copytree(root / "corpus" / name, temp.local / name)
+        shutil.copytree(root / "corpus" / name, temp.local / name,
+                        ignore=shutil.ignore_patterns("decisions", "decision-events"))
     refresh(temp)
     embed.embed_missing(temp, CONFIG, None, FakeEmbedder())  # vectors present, not asked for
     conn = connect(temp, readonly=True)

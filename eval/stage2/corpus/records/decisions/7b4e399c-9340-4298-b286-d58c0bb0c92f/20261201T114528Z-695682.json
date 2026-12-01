@@ -1,0 +1,86 @@
+{
+  "cost_usd": 0.0308847,
+  "created_at": "2026-12-01T11:45:31+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_tags.py"
+      ],
+      "id": "20261201T114528Z-695682-1",
+      "names": [
+        "add",
+        "--tag",
+        "tags"
+      ],
+      "rejected": [],
+      "source": "7b4e399c-9340-4298-b286-d58c0bb0c92f",
+      "source_date": "2026-11-06T18:24:33+00:00",
+      "source_kind": "session",
+      "text": "`add` takes a repeatable `--tag` option and stores the entry's tags as a `tags` list on the entry.",
+      "why": ""
+    },
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/cli.py",
+        "tests/test_tags.py"
+      ],
+      "id": "20261201T114528Z-695682-2",
+      "names": [
+        "list",
+        "--tag",
+        "TAGS"
+      ],
+      "rejected": [],
+      "source": "7b4e399c-9340-4298-b286-d58c0bb0c92f",
+      "source_date": "2026-11-06T18:24:33+00:00",
+      "source_kind": "session",
+      "text": "`list` takes a repeatable `--tag` filter that matches only entries having every given tag, and shows a new TAGS column.",
+      "why": ""
+    }
+  ],
+  "input_hash": "0e67d7cd87469abfa3ae9c25a6cbfbc92a1a68e599c3f809deb0f9bc2fdd1da2",
+  "model": "sonnet",
+  "run": "20261201T114528Z-695682",
+  "schema_version": 1,
+  "source": "7b4e399c-9340-4298-b286-d58c0bb0c92f",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6856,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6856,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6856,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6856,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 291,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 291,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

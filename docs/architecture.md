@@ -214,11 +214,14 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   them. `--branch`, `--author` and `--since` leave them out; `--file` matches a
   document by its own path (src/wscontext/index/search.py:185-207). They are
   searched only through `ctx find` (→ ADR-059).
-- **Index schema.** Version 5: `sessions.imported` marks an imported session,
-  document rows exist, and the `decisions` table with `kind='decision'` rows
-  holds the current decision records (`refresh` rebuilds them when their
-  files change; none when retrieval is off). The `vectors` table holds the
-  chunk vectors; before `refresh` deletes rows it unlinks their vectors
+- **Index schema.** Version 6: `sessions.imported` marks an imported session,
+  document rows exist, and the current decision records live in their own
+  FTS5 table `decisions_fts` (same columns and tokenizer as `docs_fts`) beside
+  the `decisions` table, so no ranking of sessions, commits or documents counts
+  them in its statistics (`refresh` rebuilds them when their files change;
+  none when retrieval is off). The `vectors` table holds the
+  chunk vectors, decision vectors included (`kind='decision'`, `docid` in
+  `decisions_fts`); before `refresh` deletes rows it unlinks their vectors
   (`docid` NULL), because SQLite hands their rowids out again
   (src/wscontext/index/db.py:33-43, 104-114). A different version recreates
   the file (src/wscontext/index/db.py:8, 16-31).
@@ -237,6 +240,13 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   src/wscontext/capture/brief.py:98-100; → ADR-059). After the sessions it
   names up to 2 active decision records that clear the same floor computed
   over decision rows, within the same budget (`prompt_decisions`).
+- **Decisions in `ctx find`.** `search` without `kind` ranks sessions, commits
+  and document sections only; decision rows never enter that list. `ctx find`
+  adds up to 2 active decision records in a block above the list, picked by
+  words with `prompt_decisions` (meaning does not pick them), and only when no
+  `--kind` or filter is given; the JSON lists their ids in `decisions`.
+  `--kind decision` ranks the rows of `decisions_fts` alone, superseded ones labelled and
+  never above their replacement.
 - **Retrieval switches.** `[retrieval] enabled = false` turns off the brief, the
   prompt brief and search (→ ADR-036); `ctx code` and `ctx impact` follow it
   (→ ADR-044). `brief = false` turns off only the brief. `prompt_brief = false`
@@ -254,7 +264,12 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   sessions worked in. `acceptance/record_corpus.py` recorded the corpus once.
   `[[prompt]]` entries in `questions.toml` score the prompt brief: the expected
   session must be among those it names, and a prompt with no related past work
-  must get none (src/wscontext/cli/eval.py:1-8).
+  must get none. `[[paraphrase]]` entries are questions that share at most one
+  distinctive word with their session; `ctx eval` scores them with search by
+  meaning and again by words only. `[[superseded]]` entries check that a
+  current decision record ranks above the record it replaced and that the
+  replaced one is labelled. Search by meaning is on unless `--words-only`;
+  without the model `ctx eval` fails (src/wscontext/cli/eval.py:1-12).
 - **Benchmark.** `acceptance/benchmark.py` runs the tasks of one subject
   folder headless, with retrieval off and on (→ ADR-043, ADR-047). The
   default subject is `eval/bench/`; `--subject DIR` picks another. It is not
@@ -396,7 +411,7 @@ Every record carries a schema version and the Git author who produced it.
 | Stats | `ctx stats` views over records, logs and indexes, including stored volume, index (with embedding coverage per kind), adoption, brief, prompt brief, the code graph, and `ctx stats decisions` (decision records by status and origin, distillation runs and spending per day). Adoption shares count only sessions with a transcript; sessions never prompted are counted apart (→ ADR-018, ADR-019, ADR-049) | `src/wscontext/stats/` | 1+ |
 | History index | SQLite FTS5, vectors in stage 4; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors) |
 | Session brief | `SessionStart` context from prior work, and the prompt brief on a session's first prompt (→ ADR-012, ADR-035, ADR-048) | `src/wscontext/capture/brief.py` | 2 |
-| Eval | `ctx eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py` | 2 |
+| Eval | `ctx eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py`, `acceptance/record_decisions.py` | 2, 4 |
 | Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039) | `src/wscontext/graph/` | 3 |
 | Benchmark | The on/off task set and its runner (→ ADR-043, ADR-047) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
 | Distiller | Async LLM extraction of decision records (→ ADR-015): `python -m wscontext.distill.worker <root>`, started after a session's final step (on `SessionEnd` and by the sweep), one at a time under the `index/distill.worker` claim; headless `claude -p` with hooks, tools and session persistence off | `src/wscontext/distill/` | 4 |

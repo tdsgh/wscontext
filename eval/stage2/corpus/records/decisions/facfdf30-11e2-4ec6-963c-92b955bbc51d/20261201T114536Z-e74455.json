@@ -1,0 +1,69 @@
+{
+  "cost_usd": 0.0309396,
+  "created_at": "2026-12-01T11:45:41+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally/validate.py",
+        "tests/test_category.py"
+      ],
+      "id": "20261201T114536Z-e74455-1",
+      "names": [
+        "validate_category",
+        "add",
+        "budget set",
+        "recur add"
+      ],
+      "rejected": [
+        "inline category checks duplicated in each command"
+      ],
+      "source": "facfdf30-11e2-4ec6-963c-92b955bbc51d",
+      "source_date": "2026-11-06T18:25:56+00:00",
+      "source_kind": "session",
+      "text": "Category name rules (lowercase letters, digits and dashes, at most 24 characters) live in a single `validate_category` function in tally/validate.py, used by `add`, `budget set` and `recur add` so all three reject the same names with the same message.",
+      "why": "All three commands must reject the same names with the same message."
+    }
+  ],
+  "input_hash": "ef872bd474937fd6b72480d96e844eb839a2e0e42174bd9a97216c8b78d1108e",
+  "model": "sonnet",
+  "run": "20261201T114536Z-e74455",
+  "schema_version": 1,
+  "source": "facfdf30-11e2-4ec6-963c-92b955bbc51d",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6956,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6956,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6956,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6956,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 244,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 244,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

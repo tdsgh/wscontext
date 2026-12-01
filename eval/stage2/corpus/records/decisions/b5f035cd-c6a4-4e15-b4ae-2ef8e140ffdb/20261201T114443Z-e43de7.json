@@ -1,0 +1,64 @@
+{
+  "cost_usd": 0.0286668,
+  "created_at": "2026-12-01T11:44:47+00:00",
+  "decisions": [
+    {
+      "author": "corpus@example.invalid",
+      "exchange": 0,
+      "files": [
+        "tally.py"
+      ],
+      "id": "20261201T114443Z-e43de7-1",
+      "names": [
+        "total",
+        "--category"
+      ],
+      "rejected": [],
+      "source": "b5f035cd-c6a4-4e15-b4ae-2ef8e140ffdb",
+      "source_date": "2026-11-06T18:17:48+00:00",
+      "source_kind": "session",
+      "text": "tally.py gets a `total` command that prints the total spent in dollars with two decimals (e.g. $15.55), with an optional --category filter accepted as `--category food` or `--category=food`.",
+      "why": ""
+    }
+  ],
+  "input_hash": "33012577b35cd411fec49e26d5594a763ee6fccea9061bdf962decb4cf79e7d1",
+  "model": "sonnet",
+  "run": "20261201T114443Z-e43de7",
+  "schema_version": 1,
+  "source": "b5f035cd-c6a4-4e15-b4ae-2ef8e140ffdb",
+  "source_kind": "session",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 6181,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 6181,
+    "cache_read_input_tokens": 1316,
+    "fallback_credit": null,
+    "inference_geo": "global",
+    "input_tokens": 2,
+    "iterations": [
+      {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 6181,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "cache_creation_input_tokens": 6181,
+        "cache_read_input_tokens": 1316,
+        "input_tokens": 2,
+        "output_tokens": 355,
+        "type": "message"
+      }
+    ],
+    "output_tokens": 355,
+    "output_tokens_details": {
+      "thinking_tokens": 176
+    },
+    "server_tool_use": {
+      "web_fetch_requests": 0,
+      "web_search_requests": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}

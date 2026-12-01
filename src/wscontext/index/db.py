@@ -5,7 +5,7 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 5  # 5: decisions, vectors (4: documents, imported sessions; 3: session titles skip wrapper tags)
+SCHEMA_VERSION = 6  # 6: decision rows in `decisions_fts`, not `docs_fts` (5: decisions, vectors; 4: documents, imported sessions; 3: session titles skip wrapper tags)
 
 # exchanges indexed and the characters their prompts and replies hold; kept in `meta` under
 # EXCHANGE_KEYS by every refresh that changes a session, read by the prompt brief
@@ -26,11 +26,16 @@ CREATE TABLE commits(sha TEXT PRIMARY KEY, author TEXT, created_at TEXT, branch 
 CREATE VIRTUAL TABLE docs_fts USING fts5(
     kind UNINDEXED, ref UNINDEXED, session_id UNINDEXED, turn UNINDEXED,
     prompt, reply, tools, message, tokenize='porter unicode61');
+-- decision rows have their own table, so no ranking of the rest sees them; same columns as docs_fts
+CREATE VIRTUAL TABLE decisions_fts USING fts5(
+    kind UNINDEXED, ref UNINDEXED, session_id UNINDEXED, turn UNINDEXED,
+    prompt, reply, tools, message, tokenize='porter unicode61');
 CREATE TABLE decisions(id TEXT PRIMARY KEY, source TEXT NOT NULL, origin TEXT NOT NULL,
                        status TEXT NOT NULL, superseded_by TEXT, files TEXT NOT NULL DEFAULT '',
                        names TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '');
 """
-# one float32 vector per chunk of a `docs_fts` row (`docid` is its rowid); `digest` is the SHA-256 of
+# one float32 vector per chunk of a `docs_fts` row, or of a `decisions_fts` row when `kind` is
+# 'decision' (`docid` is its rowid in that table); `digest` is the SHA-256 of
 # the row's text. A vector whose row was deleted keeps its digest with `docid` NULL until
 # `embed.embed_missing` reuses it for a row of the same text or drops it. Also run on every writer
 # connection, so a schema-5 file made before the table existed gets it.
@@ -107,7 +112,8 @@ def detach_vectors(conn: sqlite3.Connection, kind: str, ref: str | None = None,
     or the rows `docids`) stop pointing at them, so a rowid SQLite hands out again never carries
     an old vector. Runs inside the caller's transaction."""
     if docids is not None:
-        conn.executemany("UPDATE vectors SET docid = NULL WHERE docid = ?", [(d,) for d in docids])
+        conn.executemany("UPDATE vectors SET docid = NULL WHERE docid = ? AND kind != 'decision'",
+                         [(d,) for d in docids])
     elif ref is None:
         conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ?", (kind,))
     else:

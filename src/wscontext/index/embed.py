@@ -190,7 +190,9 @@ def nearest(conn: sqlite3.Connection, query: "np.ndarray", kind: str | None = No
     (docid, chunk). Equal scores are ordered by kind, then ref, then docid."""
     import numpy as np
     sql = "SELECT docid, chunk, kind, ref, vec FROM vectors WHERE docid IS NOT NULL AND vec IS NOT NULL"
-    rows = conn.execute(sql + (" AND kind = ?" if kind else ""), (kind,) if kind else ()).fetchall()
+    # decision vectors point into `decisions_fts`: only `kind='decision'` asks for them
+    rows = conn.execute(sql + (" AND kind = ?" if kind else " AND kind != 'decision'"),
+                        (kind,) if kind else ()).fetchall()
     if not rows:
         return []
     matrix = np.frombuffer(b"".join(r[4] for r in rows), dtype="<f4").reshape(len(rows), -1)
@@ -241,15 +243,19 @@ def _embed(store, config, embedder, identity, deadline, result) -> None:
             conn.execute("DELETE FROM vectors")
             conn.execute("INSERT OR REPLACE INTO meta VALUES(?, ?)", (META_KEY, identity))
             conn.execute("COMMIT")
-        have = {r for r, in conn.execute("SELECT DISTINCT docid FROM vectors WHERE docid IS NOT NULL")}
-        missing = sorted((r for r, in conn.execute("SELECT rowid FROM docs_fts") if r not in have),
-                         reverse=True)  # the newest rows first
-        for n, docid in enumerate(missing):
+        missing = []  # (table, rowid): the rows of `docs_fts`, then the decision rows, newest first
+        for table, same in (("docs_fts", "!="), ("decisions_fts", "=")):
+            # decision vectors share the `docid` column with the rows of `docs_fts`; `kind` tells them apart
+            have = {r for r, in conn.execute("SELECT DISTINCT docid FROM vectors WHERE docid IS NOT NULL "
+                                             f"AND kind {same} 'decision'")}
+            missing += [(table, r) for r in sorted((r for r, in conn.execute(f"SELECT rowid FROM {table}")
+                                                    if r not in have), reverse=True)]
+        for n, (table, docid) in enumerate(missing):
             if n and deadline is not None and time.monotonic() >= deadline:
                 result.update(state="partial", left=len(missing) - n)
                 return
             kind, ref, prompt, reply, message = conn.execute(
-                "SELECT kind, ref, prompt, reply, message FROM docs_fts WHERE rowid=?",
+                f"SELECT kind, ref, prompt, reply, message FROM {table} WHERE rowid=?",
                 (docid,)).fetchone()
             text = row_text(prompt, reply, message)
             digest = hashlib.sha256(text.encode()).hexdigest()
