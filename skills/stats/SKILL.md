@@ -24,6 +24,8 @@ Views:
 - `code`: the code graph: languages supported, switched on and unavailable;
   files by status and per language; last build and refresh; files changed since
   the graph last read them; size on disk. It never refreshes the graph.
+- `decisions`: distillation: decision records by origin and status, runs, usage
+  spent per day (a day above `daily_notice_usd` is marked), failures.
 - `session <id>`: one session in detail.
 
 Add `--json` for machine-readable output. A failure count above zero in

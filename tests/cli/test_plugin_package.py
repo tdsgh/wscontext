@@ -59,9 +59,9 @@ def test_skill_text_covers_search_and_the_new_figures():
         assert figure in stats
 
 
-def test_plugin_version_is_0_3_4():
-    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.5.2"
-    assert 'version = "0.5.2"' in (ROOT / "pyproject.toml").read_text()
+def test_plugin_version_is_0_6_0():
+    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.6.0"
+    assert 'version = "0.6.0"' in (ROOT / "pyproject.toml").read_text()
 
 
 def test_skill_text_covers_the_graph_commands():
@@ -166,3 +166,13 @@ def test_missing_uv_is_a_message_for_a_command_and_silence_for_a_hook(launcher, 
     assert hook.returncode == 0 and hook.stderr == ""
     cmd = run("--plugin-data", str(data), "why", "x", path=str(bare))
     assert cmd.returncode == 1 and "uv is not installed" in cmd.stderr
+
+
+def test_skill_text_covers_decisions_and_distilling():
+    ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
+    description = re.search(r"^description: (.+)$", ctx, re.M)[1]
+    assert "decided and why" in description and len(description) < 1536
+    for text in ("ctx decisions", "ctx distill", "--kind session|commit|document|decision", "ask the user",
+                 "code-changed", "code-gone", "meaning-off", "distill-spend"):
+        assert text in ctx
+    assert "`decisions`" in (ROOT / "skills" / "stats" / "SKILL.md").read_text()

@@ -14,9 +14,11 @@ from wscontext.logs import HOOKS_LOG, append_log, now_iso
 from wscontext.store.paths import StorePaths, is_safe_name
 
 # Some clients (the VS Code panel) do not show systemMessage, so the agent repeats the notice.
+REPEAT_NOTICE = "Start your next reply by repeating this notice to the operator word for word."
 NOTICE_FOR_AGENT = ("Start your next reply by repeating this notice to the operator word for word, "
                     "then ask them to run `ctx sync` in a terminal outside Claude Code; "
                     "do not run it yourself.")
+AGENT_LINES = {"push-failed": NOTICE_FOR_AGENT}
 OUTPUT_EVENTS = {"sessionstart": "SessionStart", "userpromptsubmit": "UserPromptSubmit"}
 
 
@@ -79,13 +81,13 @@ def run(event: str, raw: str) -> dict:
         ctx["store"] = store
         ctx["config"] = with_account_ids(load_config(store.root), store)
         out = handler(store, ctx["config"], payload)
-        text, notices = out if isinstance(out, tuple) else (out, [])
+        text, notices = out if isinstance(out, tuple) else (out, {})
         result: dict = {}
         if notices:
-            result["systemMessage"] = "\n".join(notices)
+            result["systemMessage"] = "\n".join(notices.values())
         # The agent's line for each notice sits after the brief, outside its data frame.
         parts = ([text] if isinstance(text, str) and text else []) + [
-            f"{n} {NOTICE_FOR_AGENT}" for n in notices]
+            f"{n} {AGENT_LINES.get(kind, REPEAT_NOTICE)}" for kind, n in notices.items()]
         if parts:
             result["hookSpecificOutput"] = {
                 "hookEventName": OUTPUT_EVENTS[name], "additionalContext": "\n\n".join(parts)}

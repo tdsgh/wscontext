@@ -924,7 +924,7 @@ wheels = [
 
 [[package]]
 name = "wscontext"
-version = "0.5.2"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastembed", marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },

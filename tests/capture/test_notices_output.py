@@ -3,7 +3,7 @@ import json
 from support import hook, transcript  # noqa: F401  (fixtures)
 
 from wscontext.capture import brief
-from wscontext.capture.dispatch import NOTICE_FOR_AGENT as FOR_AGENT
+from wscontext.capture.dispatch import NOTICE_FOR_AGENT as FOR_AGENT, REPEAT_NOTICE
 from wscontext.config import Config
 from wscontext.store import notices
 
@@ -16,7 +16,8 @@ def test_notice_comes_out_as_system_message_once(hook, monkeypatch):
     assert json.loads(first["output"]) == {
         "systemMessage": "spent a lot\npush failed",
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
-            f"THE BRIEF\n\nspent a lot {FOR_AGENT}\n\npush failed {FOR_AGENT}")}}
+            f"THE BRIEF\n\nspent a lot {REPEAT_NOTICE}\n\npush failed {FOR_AGENT}")}}
+    assert "ctx sync" not in REPEAT_NOTICE  # only a failed push asks for ctx sync
     second = hook("SessionStart", "session_start")
     assert second["output"] == json.dumps({"hookSpecificOutput": {
         "hookEventName": "SessionStart", "additionalContext": "THE BRIEF"}})

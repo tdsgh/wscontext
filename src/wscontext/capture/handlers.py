@@ -38,8 +38,8 @@ def _update_state(store: StorePaths, config: Config, payload: dict,
 
 
 def session_start(store: StorePaths, config: Config,
-                  payload: dict) -> tuple[str | None, list[str]]:
-    """Returns the session brief, or None, and the pending notices, which are taken."""
+                  payload: dict) -> tuple[str | None, dict[str, str]]:
+    """Returns the session brief, or None, and the pending notices by kind, which are taken."""
     sid = payload["session_id"]
     try:
         read_session(store, sid)  # resume, clear and compact keep the original record
@@ -61,12 +61,13 @@ def session_start(store: StorePaths, config: Config,
     if text:
         _update_state(store, config, payload, lambda d: d.update(
             brief_tokens=d.get("brief_tokens", 0) + estimate_tokens(text)))
-    return text, notices.take(store, config)
+    return text, notices.take_by_kind(store, config)
 
 
 def user_prompt_submit(store: StorePaths, config: Config,
-                       payload: dict) -> tuple[str | None, list[str]]:
-    """Returns the prompt brief on a session's first prompt, or None, and the pending notices."""
+                       payload: dict) -> tuple[str | None, dict[str, str]]:
+    """Returns the prompt brief on a session's first prompt, or None, and the pending notices
+    by kind."""
     sid = payload["session_id"]
     key = worktree_key(store, config)
     sessions = read_json(active_path(store)).get(key)
@@ -98,8 +99,8 @@ def user_prompt_submit(store: StorePaths, config: Config,
             prompt_brief_tokens=d.get("prompt_brief_tokens", 0) + estimate_tokens(text),
             prompt_brief_sessions=list(dict.fromkeys([*d.get("prompt_brief_sessions", []),
                                                       *sessions]))))
-        return text, notices.take(store, config)
-    return None, notices.take(store, config)
+        return text, notices.take_by_kind(store, config)
+    return None, notices.take_by_kind(store, config)
 
 
 def post_tool_use(store: StorePaths, config: Config, payload: dict) -> None:

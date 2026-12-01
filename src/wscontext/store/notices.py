@@ -29,13 +29,18 @@ def post(store: StorePaths, config: Config, kind: str, text: str) -> None:
 
 def take(store: StorePaths, config: Config) -> list[str]:
     """Every pending notice, in kind order; they are removed."""
+    return list(take_by_kind(store, config).values())
+
+
+def take_by_kind(store: StorePaths, config: Config) -> dict[str, str]:
+    """Every pending notice by kind, in kind order; they are removed."""
     if not (store.state / "notices.json").exists():
-        return []
+        return {}
     with FileLock(store.state / "notices.json.lock", stale_after=10, timeout=1.0):
         notices = _read(store)
         if notices:
             write_json(store.state / "notices.json", {}, config)
-    return [notices[k] for k in sorted(notices)]
+    return {k: notices[k] for k in sorted(notices)}
 
 
 def clear(store: StorePaths, config: Config, kind: str) -> None:
