@@ -201,6 +201,8 @@ optional.
 - Embeddings run locally; no text leaves the machine for indexing.
 - Search works with FTS5 alone when no embedding model is installed.
 
+Superseded in part by ADR-067: sqlite-vec is not used; vectors are BLOBs in `history.db`, ranked with numpy.
+
 ### ADR-014 — The code graph is tree-sitter based, name-matched, and incremental
 
 **Decision.** The graph stores files and symbols as nodes and `defines`,
@@ -1104,3 +1106,167 @@ output says that `ctx import` will offer it again
 
 **Guardrail.** Keep forget and decline separate; forget does not decline even
 an imported session.
+
+### ADR-061 — Sync results live in one state file; notices reach the operator through `systemMessage`
+
+**Decision.** `state/sync.json` holds the last fetch and the last push with
+time, `ok`, Git's first error line and the remote. Pending notices to the
+operator live in `state/notices.json`, keyed by kind. The `SessionStart` and
+`UserPromptSubmit` handlers take them and return them as `systemMessage`, and
+as one line each in `additionalContext` for the agent
+(src/wscontext/history/sync.py:48-70; src/wscontext/store/notices.py:19-53;
+src/wscontext/capture/dispatch.py:83-93).
+
+**Implications.**
+- `ctx doctor`, `ctx sync --status` and the notice read one file, so they agree.
+- A notice is shown once. A new failure, or a new day of unusual distillation
+  spending, posts it again.
+- The VS Code panel does not show `systemMessage`. The agent's line tells it to
+  repeat the notice at the start of its next reply.
+- A `push-failed` notice also asks the operator to run `ctx sync` in a terminal
+  outside Claude Code. The agent never runs `ctx sync` itself. Any successful
+  `sync.push` clears the notice, whoever ran it.
+- `pre-push` prints one reminder line to stderr when the last history push
+  failed, and still starts the background push
+  (src/wscontext/githooks/handlers.py:123-134).
+
+**Guardrail.** A notice is not a sync result. Do not clear `push-failed` from
+anywhere but a successful push.
+
+### ADR-062 — A push shares open sessions, and a finished record wins a merge
+
+**Decision.** Before it pushes, `sync.push` commits the current `raw/` copy and
+record of every session in `state/active.json`, each under that session's worker
+lock. In `union_merge` and `materialize`, a finished session record (`ended_at`
+set) wins over an unfinished one at the same path, whatever their sizes;
+otherwise the larger blob wins as before
+(src/wscontext/history/sync.py:81-108, 202; src/wscontext/history/branch.py:200-231;
+src/wscontext/history/sync.py:297-381).
+
+**Implications.**
+- Another clone sees a running session as `unfinished`, and sees it finished
+  after the session ends and the next push.
+- A raw copy only grows, so the final copy wins by size.
+- A session whose lock is held is left out of that push.
+- Amends ADR-008: a push can carry sessions that are still open.
+
+### ADR-063 — The distiller is headless Claude Code with hooks off
+
+**Decision.** Decision records are made by `python -m wscontext.distill.worker`,
+one at a time under the claim `index/distill.worker`. Each call is
+`claude -p` with a JSON schema, `--tools ""`, MCP tools disallowed, a turn limit,
+`--no-session-persistence`, hooks disabled by `--settings`, and
+`--max-budget-usd` set to `[distill] max_item_usd`. It runs from a temporary
+folder with the prompt on stdin (src/wscontext/distill/run.py:47-54, 76-80;
+src/wscontext/distill/worker.py:1-30).
+
+**Implications.**
+- The distiller spends the user's Claude Code usage. It is off until
+  `[distill] enabled = true`.
+- Its own calls fire no hook, so they are not captured as sessions.
+- The capture worker starts it by module name and never imports it, so the
+  hook path stays standard library only (→ ADR-016).
+- It needs `claude` on `PATH`. When missing, the worker logs it and posts a
+  `distill-failed` notice.
+- Every run is logged in `logs/distill.jsonl`. A notice is posted when a day's
+  spending passes `[distill] daily_notice_usd`, or one item costs far more than
+  usual. Distillation is never stopped by cost.
+
+**Guardrail.** Do not add tools or hooks to the call. They would let the
+distiller touch the repository or record itself.
+
+### ADR-064 — Decision records never change on the ref; changes are events; reviewed records are files
+
+**Decision.** `records/decisions/<source>/<run>.json` holds one distillation
+run of one source, and `records/decision-events/<event>.json` holds one change
+(`supersede`, `restore`, `reject`). Neither is edited after it is written. The
+current state is the newest run of each source with all events applied in time
+order. `ctx decisions accept ID` writes `.wscontext/decisions/<id>.md`; the
+record is reviewed while that file exists, and the distiller never edits it
+(src/wscontext/store/decisions.py:1-6, 143-162, 206-254).
+
+**Implications.**
+- Two clones that distill one source at once both write a run. The newer run
+  wins, so no duplicates show.
+- Records of an older run are hidden, unless reviewed.
+- Merging the history ref needs no record-level rule: files never collide.
+- A machine-written supersession of a reviewed record is an event like any other.
+- `ctx forget` removes a session's `records/decisions/<session-id>/`.
+- Reviewed files go to Git through normal pull requests (→ ADR-015).
+
+### ADR-065 — The distiller works through a fixed automatic set
+
+**Decision.** With `[distill] enabled`, the distiller takes the
+`backlog_sessions` most recent finished sessions by end time, and every section
+of the documents in `[documents] paths` whose text hash differs from its last
+run's. Older sessions are distilled only through `ctx distill`
+(src/wscontext/distill/sources.py:139-162).
+
+**Implications.**
+- A new session is always among the most recent, so it is always distilled.
+- The worker starts after a session's final step, after `ctx import` writes and
+  from `ctx distill`. A run works through everything pending, newest first.
+- `ctx distill` previews and writes nothing; every form that starts a run needs
+  the token of a fresh preview.
+- A source whose runs failed 3 times, each at a cost or by timeout, is not
+  retried automatically (src/wscontext/distill/run.py:31-36, 174-183).
+
+### ADR-066 — Decisions are ranked apart from sessions and reach the prompt brief beside ADR-059
+
+**Decision.** Current decision records are rows of their own FTS5 table
+`decisions_fts`, beside a `decisions` table (index schema 6). `ctx find` shows
+at most 2 active decisions in a block above its list, picked by words; the main
+ranking holds no decision row. `--kind decision` ranks decisions alone. A
+superseded record never ranks above the record that replaced it, and is
+labelled. The prompt brief adds up to 2 active decision records that pass the
+same distinctive-word floor, computed over decision rows
+(src/wscontext/index/db.py:8; src/wscontext/cli/find.py:22, 158-201;
+src/wscontext/capture/brief.py:19, 95-140; src/wscontext/index/search.py:356).
+
+**Implications.**
+- Decision rows change no session, commit or document score (→ ADR-059).
+- The prompt brief is byte-identical when no decision row matches. Its session
+  part and floor are unchanged.
+- `ctx why` lists the active records whose files contain the blamed path.
+- Shown records carry freshness flags, `code-changed` or `code-gone`, computed
+  at display time (src/wscontext/cli/freshness.py:1-8).
+- `[retrieval] enabled = false` hides decision records (→ ADR-036, ADR-044).
+
+**Guardrail.** Decision rows stay out of `docs_fts`. In `docs_fts` they crowded
+the main ranking in the stage 4 eval.
+
+### ADR-067 — Search by meaning is bge-small through fastembed, with chunked vectors and weighted fusion
+
+**Decision.** `ctx find` fuses its word ranking with a ranking by meaning.
+The model is `BAAI/bge-small-en-v1.5`, run by `fastembed`, with the bge query
+prefix, every text embedded alone. A row longer than about `[search] chunk_chars`
+is split into chunks, one float32 vector per chunk, stored as BLOBs in the
+`vectors` table of `history.db`; a row scores by its best chunk. Rows below
+`[search] min_similarity` cosine are left out. Fusion is
+`1/(60 + word rank) + vector_weight/(60 + vector rank)`
+(src/wscontext/index/embed.py:55-77, 210-272; src/wscontext/index/search.py:127-166).
+Supersedes ADR-013 in part: sqlite-vec is not used.
+
+**Implications.**
+- `index/embed.py` is the one contract a runtime sits behind: `identity()`,
+  `embed_rows(texts)`, `embed_query(text)`. A model fastembed runs is a settings
+  change; another runtime is a new class behind the contract.
+- `history.db` `meta` records the embedder's identity. When it differs from the
+  settings, `embed_missing` drops all vectors and embeds again; word search
+  keeps working meanwhile.
+- Only `ctx find` (within `embed_budget_ms`), `ctx eval` and `ctx rebuild` embed.
+  `refresh` and the hooks never do, so nothing on the hook path imports
+  `fastembed`, `onnxruntime` or `numpy` (→ ADR-016).
+- The model downloads once, by a detached worker, and is loaded from the local
+  folder only. Until it is there, `ctx find` answers by words and flags
+  `meaning-off`. Intel macOS has no runtime and stays on words.
+- The briefs never use vectors.
+- A new model is judged with `ctx eval`: the paraphrase score and the eval set
+  show whether it helps. The gate is at least 10 of 15 paraphrases in the top 3
+  and at least 3 more than words alone.
+- `[search] semantic = false` gives word search alone, byte-identical to before.
+
+**Guardrail.** `min_similarity` is 0.60 on purpose. bge-small's cosines for
+unrelated queries (up to 0.63) overlap those of true paraphrases (0.53 to 0.65).
+At 0.60, 1 of 10 unrelated queries still gets a hit found only by meaning.
+

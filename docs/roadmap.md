@@ -268,6 +268,16 @@ test.
   at least 3 more of them than with word search alone. For every superseded-decision
   question, the current record ranks above the record it replaced, and the
   replaced one is labelled superseded.
+- **Gate result (2026-12-01, plugin 0.6.0):** passed. The offline suite, the
+  stage 4 acceptance scripts and the earlier stages' scripts all passed.
+  `ctx eval` passed on the installed plugin, with search by meaning adding
+  paraphrase hits over words alone. `[search] min_similarity` is set to 0.60
+  to cut hits for unrelated queries. In the VS Code panel a notice's
+  `systemMessage` is not shown, so the agent repeats it. The operator checked
+  the records distilled from this repository against memory and source
+  quotes. Stage 5 candidates: a relative similarity floor or a larger model,
+  and the distiller's replacement precision. Deviations are listed in the
+  build plan's closing notes.
 
 ## Beta — team use
 

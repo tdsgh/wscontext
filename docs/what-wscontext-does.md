@@ -5,8 +5,7 @@ it improves development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-Stages 1 to 3 and the import stage are built. Stage 4 is designed. Everything below marked
-stage 4 describes the designed plugin. The effects on quality, speed and cost
+Stages 1 to 4 and the import stage are built. The effects on quality, speed and cost
 are expected outcomes that the on/off benchmark has to prove at Alpha and Beta
 ([roadmap.md](roadmap.md)), not measured results.
 
@@ -75,8 +74,35 @@ are expected outcomes that the on/off benchmark has to prove at Alpha and Beta
 - `ctx why #name` finds a definition by name and shows the sessions behind it.
 
 **Search by meaning** (stage 4)
-- Stage 4 adds decision records with superseded/active status, plus
-  meaning-based search.
+- `ctx find` also finds past work that is worded differently from your
+  question. A hit found only by meaning is marked `by meaning`. The model runs
+  on your machine and downloads once, in the background. Until it is there,
+  `ctx find` matches words only and says so. On an Intel Mac it matches words
+  only.
+
+**Decision records** (stage 4, off until you turn it on)
+- With `[distill] enabled = true`, wscontext asks Claude Code, after a session
+  ends, to write down the decisions made in it, with the reason and the
+  alternatives that were rejected. Sections of the documents you imported are
+  distilled too. `ctx distill` shows what waits and what a run would cost
+  before it spends anything.
+- A record is active or superseded. `ctx find` shows up to 2 matching active
+  records above its list; `ctx why` shows the records for a file; the prompt
+  brief can name them.
+- Records are usable at once. `ctx decisions accept` turns one into a reviewed
+  file in `.wscontext/decisions/`, which you commit. `reject`, `supersede` and
+  `restore` correct a record. A record is flagged when the code it names has
+  changed or is gone.
+- Records are shared through the history ref like sessions, so a clone does not
+  distill what another clone already did.
+
+**Sharing when wscontext cannot push** (stage 4)
+- A running session is shared with the next push, and a finished record wins
+  over an unfinished one.
+- When a history push fails, the operator gets one notice in the open Claude
+  Code session and a reminder line at the next `git push`. `ctx sync` run in
+  a terminal pushes it. `ctx sync --dry-run` shows what a sync would bring and
+  send.
 
 ## How it improves development
 
@@ -136,10 +162,11 @@ are expected outcomes that the on/off benchmark has to prove at Alpha and Beta
 |---|---|
 | About 500 tokens per session for the session-start brief, and up to about 300 more when the first prompt matches past work | Tokens spent on file dumps and repeated grep/read rounds |
 | Up to about 1,500 tokens per `ctx` call (budgeted, with `--limit` and `--full` overrides) | Turns spent rediscovering context or redoing rejected approaches |
-| LLM calls for distilling decisions, after sessions end and off the critical path (stage 4 only) | |
+| LLM calls for distilling decisions, after sessions end and off the critical path, only when `[distill] enabled = true`. Each run is billed to the operator's Claude login, and long sessions cost more than short ones; `ctx distill` shows an estimate before a run, and a notice appears when a day passes `daily_notice_usd` | |
 | Local disk for the transcripts (only what wscontext reads) and the search index. By default, raw copies older than 180 days are removed locally | |
 
-Embeddings run locally, so search adds no API spend.
+Embeddings run locally, so search by meaning adds no API spend. The model
+download and its index take disk space.
 
 The net effect is a hypothesis until measured. A fixed task set run with
 wscontext's brief and search off, then on, compares turn, tool-call and token

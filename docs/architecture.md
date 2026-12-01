@@ -4,8 +4,8 @@
 What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
-Stages 1 to 3 and the import stage are built. § Stages tracks what each later stage delivers.
-Parts planned for stages 4 and 5 are marked.
+Stages 1 to 4 and the import stage are built. § Stages tracks what each stage delivers.
+Parts planned for stage 5 are marked.
 
 ## Purpose and data flow
 
@@ -126,14 +126,16 @@ Remote-tracking copies live under `refs/wscontext/remotes/<remote>/`
 `ctx init`, which fetches the ref; indexes rebuild on the first query
 (→ ADR-010). Fetches and pushes run in background workers that cannot ask for
 a credential. Sharing therefore needs a credential that works without a prompt:
-an SSH key loaded in the SSH agent, or a Git credential helper.
+an SSH key loaded in the SSH agent, or a Git credential helper. When no such
+credential exists, the person pushes with `ctx sync` in a terminal (see
+Sync state, notices and open sessions below).
 
 ### Hook events
 
 | Hook | Fires when | Records |
 |---|---|---|
-| `SessionStart` | A session starts, resumes, clears or compacts | Session record (ID, branch, HEAD, start, author) kept on resume; marks the session active for the worktree; detached history fetch when sync is configured; spawns the sweep worker, which finalizes idle sessions, when a session is idle or the last sweep ran more than a day ago; returns the brief as additional context on `startup`, `clear` and `compact`, never on `resume` or `fork` (src/wscontext/capture/handlers.py:18) |
-| `UserPromptSubmit` | A prompt is sent | Turn start time; if the session was finalized while idle, marks it active again; on a session's first prompt, returns the prompt brief as additional context (→ ADR-048) (src/wscontext/capture/handlers.py:65-99) |
+| `SessionStart` | A session starts, resumes, clears or compacts | Session record (ID, branch, HEAD, start, author) kept on resume; marks the session active for the worktree; detached history fetch when sync is configured; spawns the sweep worker, which finalizes idle sessions, when a session is idle or the last sweep ran more than a day ago; returns the brief as additional context on `startup`, `clear` and `compact`, never on `resume` or `fork` (src/wscontext/capture/handlers.py:18); also returns pending notices (see Sync state, notices and open sessions) (src/wscontext/capture/handlers.py:64) |
+| `UserPromptSubmit` | A prompt is sent | Turn start time; if the session was finalized while idle, marks it active again; on a session's first prompt, returns the prompt brief as additional context (→ ADR-048); on every prompt, returns pending notices (src/wscontext/capture/handlers.py:65-103) |
 | `PostToolUse` (all tools, async) | A tool call finishes | Tool name, file path for edits, `ctx` invocation and output size |
 | `PreCompact` | Before context compaction | Transcript snapshot only while `capture.precompact_snapshot` is on (off by default, src/wscontext/config.py:34) |
 | `Stop` | A turn ends | Turn end time; detached worker copies, redacts and reduces the transcript, then re-indexes the session |
@@ -141,10 +143,47 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
 | Git `prepare-commit-msg`, `commit-msg` | A commit is being made | `AI-Session` trailer per active session in this worktree; skipped during rebase and `am`; `prepare-commit-msg` skips an empty message (→ ADR-025) |
 | Git `post-commit` | After a commit | Detached worker writes the checkpoint and commits it to the history ref, when `HEAD` has trailers; spawns the sweep worker under the same condition as `SessionStart` |
 | Git `post-rewrite` | After amend or rebase | Queues old to new pairs; detached worker writes checkpoints for the rewritten SHAs |
-| Git `pre-push` | Before a push | Detached worker pushes `refs/wscontext/history` when sync is configured; the shim runs wscontext only if the chained original exited 0 |
+| Git `pre-push` | Before a push | Detached worker pushes `refs/wscontext/history` when sync is configured; when the last history push failed, prints one reminder line to stderr first (src/wscontext/githooks/handlers.py:123-134); the shim runs wscontext only if the chained original exited 0 |
 | Git `post-merge` | Merge | Starts the graph worker when `index/graph.db` exists, for every merge. A merge commit created here that carries `AI-Session` trailers is also checkpointed like `post-commit`; a fast-forward and `--squash` write no checkpoint (src/wscontext/githooks/handlers.py:126-150) |
 | Git `post-checkout` | Branch switch | Starts the graph worker when `index/graph.db` exists. A file checkout does nothing (src/wscontext/githooks/handlers.py:153-156) |
 | `ctx` read commands | `why`, `sessions`, `show`, `stats`, `find`, `brief`, `code`, `impact` | Throttled history fetch when sync is configured; spawns the sweep worker under the same condition as `SessionStart` (src/wscontext/cli/main.py:33) |
+
+### Sync state, notices and open sessions
+
+- **Sync state.** `state/sync.json` holds the last fetch and the last push, each
+  with time, `ok`, Git's first error line and the remote. `history.sync.fetch`
+  and `history.sync.push` write it, so the fetch worker, the Git worker and
+  `ctx sync` all do (src/wscontext/history/sync.py:48-70, 155, 181, 226, 234).
+  `ctx doctor` and `ctx sync --status` read it (src/wscontext/cli/doctor.py:133-147,
+  src/wscontext/cli/sync.py:149-157). `state/last_fetch` stays the fetch throttle
+  stamp. → ADR-061.
+- **Notices.** `state/notices.json` holds pending notices to the operator, keyed
+  by kind: `push-failed`, `distill-spend`, `distill-failed`
+  (src/wscontext/store/notices.py:19-53; src/wscontext/githooks/worker.py:121-125,
+  src/wscontext/distill/spend.py:91, src/wscontext/distill/run.py:201). The
+  `SessionStart` and `UserPromptSubmit` handlers take them. The dispatcher
+  returns them as `systemMessage` and as one line each in `additionalContext`,
+  after the brief; the line tells the agent to repeat the notice, and for
+  `push-failed` also to ask the operator to run `ctx sync` in a terminal
+  outside Claude Code (src/wscontext/capture/dispatch.py:16-26, 83-93). A notice
+  is shown once; a new failure posts it again. Any successful `sync.push`
+  clears a pending `push-failed` (src/wscontext/history/sync.py:226-231). → ADR-061.
+- **Open sessions on push.** Before it pushes, `sync.push` commits the current
+  `raw/` copy and record of every session in `state/active.json`, each under
+  that session's worker lock; a session whose lock is held is left out of that
+  push (src/wscontext/history/sync.py:81-108, 202). A finished session record
+  (`ended_at` set) wins over an unfinished one at the same path, whatever their
+  sizes; otherwise the larger blob wins. The rule holds in `union_merge` and in
+  `materialize` (src/wscontext/history/branch.py:200-231,
+  src/wscontext/history/sync.py:297-381). → ADR-062.
+- **`ctx sync`.** It pushes only, so a passphrase is asked for once. It fetches
+  only when the push is rejected, then retries. `--dry-run` fetches into the
+  tracking ref, lists what a sync would bring and send, and changes nothing
+  else. When a push fails and stdin is not a terminal, the error names the
+  terminal step (src/wscontext/cli/sync.py:117-135, 137, 161).
+- **Known limit.** The VS Code panel does not show `systemMessage` (found by
+  hand at the stage 4 sync gate). The agent's repeated line is how the operator
+  sees a notice there.
 
 ### Search, brief and idle sessions
 
@@ -276,6 +315,65 @@ an SSH key loaded in the SSH agent, or a Git credential helper.
   default subject is `eval/bench/`; `--subject DIR` picks another. It is not
   part of the offline suite.
 
+### Distillation and decision records
+
+- **Records on the ref.** A decision record is one decision with its why, its
+  rejected alternatives, linked files and names, and its source (a session
+  exchange or a Markdown section). Files on the ref never change
+  (src/wscontext/store/decisions.py:1-6, 24-64):
+  `records/decisions/<source>/<run>.json` is one distillation run of one source,
+  with model, usage, cost, input hash and records; a record's ID is `<run>-<n>`.
+  `records/decision-events/<event>.json` is one change: `supersede`, `restore`
+  or `reject`. The current state is the newest run of each source with all
+  events applied in time order (src/wscontext/store/decisions.py:206-254).
+  `ctx forget` removes a session's `records/decisions/<session-id>/`. → ADR-064.
+- **Reviewed files.** `ctx decisions accept ID` writes
+  `.wscontext/decisions/<id>.md`: front matter with the ID, source, files and
+  names, then the decision, the why and the rejected alternatives
+  (src/wscontext/store/decisions.py:143-162). A record is reviewed while its file
+  exists in the working folder; its text then replaces the machine-written one,
+  and an older run's record stays visible. The distiller never edits the file.
+  A machine-written supersession of a reviewed record is an event like any
+  other (src/wscontext/store/decisions.py:206-254). → ADR-064.
+- **The distiller.** `python -m wscontext.distill.worker <root>` under the claim
+  `index/distill.worker`; one runs at a time (src/wscontext/distill/worker.py:1-30).
+  The capture worker starts it by module name after a final step when
+  `[distill] enabled`, so the hook path imports nothing of it
+  (src/wscontext/capture/worker.py:257-266). `ctx distill` and `ctx import` start
+  it too (src/wscontext/cli/import_.py:109-120). Each call is headless
+  `claude -p` with hooks, tools and session persistence off, a JSON schema, a
+  turn limit and `--max-budget-usd` set to `[distill] max_item_usd`, run from a
+  temporary folder with the input on stdin
+  (src/wscontext/distill/run.py:47-54, 76-80). The input is the session's
+  exchanges from the stored redacted copy, cut to `max_input_chars` (newest kept),
+  plus up to 20 current records as candidates for supersession
+  (src/wscontext/distill/prompt.py:23). → ADR-063.
+- **What is distilled automatically.** With `[distill] enabled`: the
+  `backlog_sessions` most recent finished sessions by end time, and every section
+  of the documents in `[documents] paths` whose text hash differs from its last
+  run's. Older sessions only through `ctx distill`
+  (src/wscontext/distill/sources.py:139-162). → ADR-065.
+- **Failures and spending.** Every run is one line of `logs/distill.jsonl`. A
+  source whose runs failed 3 times, each at a cost or by timeout, is not retried
+  automatically; a request by ID still runs it, and a success clears the count
+  (src/wscontext/distill/run.py:31-36, 174-183). A notice is posted
+  when a day's spending passes `[distill] daily_notice_usd`, or one item costs
+  more than `item_notice_factor` times the median of the last 30 runs.
+  Distillation goes on (src/wscontext/distill/spend.py:1-10, 56-91). `ctx doctor`
+  shows spending (src/wscontext/cli/doctor.py:223-236).
+- **Freshness.** Shown records carry `code-changed` or `code-gone`, read from
+  `git log` and the working folder at display time (src/wscontext/cli/freshness.py:1-8).
+- **Where records appear.** `ctx find` (own block), `ctx why`, `ctx show`,
+  `ctx decisions`, `ctx stats decisions`, and the prompt brief (see Search,
+  brief and idle sessions). → ADR-066.
+- **Settings.** `[distill]`: `enabled` (false), `model` (`sonnet`),
+  `backlog_sessions`, `daily_notice_usd`, `item_notice_factor`, `max_item_usd`,
+  `max_input_chars`, `timeout_s`. `[search]`: `semantic`, `model`,
+  `vector_weight`, `min_similarity`, `chunk_chars`, `embed_budget_ms`. Values are
+  in `.wscontext/config.toml:43-59` and `src/wscontext/config.py`.
+  `[retrieval] enabled = false` also turns off search by meaning and hides
+  decision records (→ ADR-036, ADR-044).
+
 ### Code graph
 
 - **Store.** `index/graph.db`, SQLite in WAL mode, with a schema version in
@@ -390,7 +488,8 @@ Every record carries a schema version and the Git author who produced it.
   SHA it was rewritten from, if any.
 - **Decision** — what was chosen and why, rejected alternatives, linked files
   and symbols, status (active or superseded), the decision it replaces, and
-  whether it is machine-written or reviewed (→ ADR-015).
+  whether it is machine-written or reviewed (→ ADR-015). Stored as runs and
+  events (see Distillation and decision records) (src/wscontext/store/decisions.py:24-64).
 - **Hook run** (host log) — event, duration, outcome.
 - **`ctx` call** (host log) — timestamp, source (`cli` or `hook`), cwd, redacted
   argv, exit code, latency, output bytes, result count, flags. The hook-side
@@ -410,7 +509,7 @@ Every record carries a schema version and the Git author who produced it.
 | History ref | Plumbing writer, union merge, fetch and push of `refs/wscontext/history` (→ ADR-007, ADR-008, ADR-031) | `src/wscontext/history/` | 1 |
 | Git hooks | Shims plus handlers for trailer, checkpoint, rewrite, push; chaining installer | `src/wscontext/githooks/` | 1 |
 | Stats | `ctx stats` views over records, logs and indexes, including stored volume, index (with embedding coverage per kind), adoption, brief, prompt brief, the code graph, and `ctx stats decisions` (decision records by status and origin, distillation runs and spending per day). Adoption shares count only sessions with a transcript; sessions never prompted are counted apart (→ ADR-018, ADR-019, ADR-049) | `src/wscontext/stats/` | 1+ |
-| History index | SQLite FTS5, vectors in stage 4; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors) |
+| History index | SQLite FTS5, with vectors; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors) |
 | Session brief | `SessionStart` context from prior work, and the prompt brief on a session's first prompt (→ ADR-012, ADR-035, ADR-048) | `src/wscontext/capture/brief.py` | 2 |
 | Eval | `ctx eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py`, `acceptance/record_decisions.py` | 2, 4 |
 | Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039) | `src/wscontext/graph/` | 3 |
@@ -420,7 +519,7 @@ Every record carries a schema version and the Git author who produced it.
 
 ## Stages
 
-Stages 1 to 3 and the import stage are built and passed their acceptance gates. Stages and their gates
+Stages 1 to 4 and the import stage are built and passed their acceptance gates. Stages and their gates
 are in [roadmap.md](roadmap.md).
 
 | Stage | Delivers | Requirements | Status |
@@ -429,7 +528,7 @@ are in [roadmap.md](roadmap.md).
 | 2 — History search | FTS5 index, `ctx find`, session brief, skill and CLAUDE.md block, adoption stats, idle-session finalization, stored-volume reduction, retention pruning, moving shared history out of the branches | [wscontext-phase-2.md](hist/wscontext-phase-2.md) | built |
 | 3 — Code graph | Graph with switchable language parts, `ctx code`, `ctx impact`, `ctx why` on a name, refresh at query time and from Git hooks, code stats, tool names out of search, the on/off benchmark | [wscontext-phase-3.md](hist/wscontext-phase-3.md) | built |
 | Import — past work | Preview and import of past sessions, the commits they made, and decision and design documents, in a repository already in progress | [import-phase-1.md](hist/import-phase-1.md) | built |
-| 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](wscontext-phase-4.md) | not built |
+| 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](wscontext-phase-4.md) | built |
 | 5 — Finalize | Release, Windows verification, purge and uninstall polish | not written | not built |
 
 ## Known issues / accepted debt
@@ -493,8 +592,24 @@ are in [roadmap.md](roadmap.md).
 - Account-ID masking finds the account file at `~/.claude.json` only, and
   matches hyphenated UUIDs only (src/wscontext/redact/account.py:20-21,
   src/wscontext/redact/rules.py:18-20; → ADR-046).
-- Search matches words only, so paraphrases are missed. The index keeps the
-  text each tool call was given, not the tool's name (→ ADR-045).
+- The index keeps the text each tool call was given, not the tool's name
+  (→ ADR-045).
+- Search by meaning uses one static model, `BAAI/bge-small-en-v1.5`, pinned to
+  one revision. It cannot separate unrelated queries from true paraphrases by
+  cosine: unrelated queries reach 0.63 and paraphrases lie between 0.53 and
+  0.65. `[search] min_similarity` 0.60 leaves 1 of 10 unrelated queries with a
+  hit found only by meaning (→ ADR-067). A relative floor or a larger model is
+  not built.
+- The distiller's cost preview in `ctx distill` is an estimate from the median
+  cost per input character of past runs, and shows input characters only when
+  there are no past runs. The real cost is known only after a run;
+  `max_item_usd` caps one item, and the daily notice does not stop
+  distillation (src/wscontext/cli/distill.py:79-94).
+- The distiller replaces records wrongly at times: 1 of 4 machine
+  supersessions was wrong in this repository's own run. `ctx decisions restore`
+  undoes one.
+- The VS Code panel does not show a notice's `systemMessage`; the agent repeats
+  the notice instead.
 - Background fetches and pushes cannot ask for a credential. Without a
   credential that works with no prompt, they fail, and `ctx doctor` warns.
 - Import links a commit only through the summary line of its own `git commit`

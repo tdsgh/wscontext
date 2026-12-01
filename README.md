@@ -1,11 +1,11 @@
 # wscontext
 
 A local harness for Claude Code that captures agent sessions, links them to Git
-commits, and answers why a line of code exists. Stages 1 to 3 and the import
+commits, and answers why a line of code exists. Stages 1 to 4 and the import
 stage of [docs/roadmap.md](docs/roadmap.md) are built: capture, commit linking, history
-sharing, history search, the session brief, the code graph,
-`ctx why/sessions/show/forget`, `ctx find/brief`, `ctx code/impact`,
-`ctx import`, `ctx stats`. Architecture:
+sharing, history search, search by meaning, decision records, the session brief,
+the code graph, `ctx why/sessions/show/forget`, `ctx find/brief`,
+`ctx code/impact`, `ctx import`, `ctx distill/decisions`, `ctx stats`. Architecture:
 [docs/architecture.md](docs/architecture.md).
 
 Prerequisites: Git, Claude Code with plugin support, [uv](https://docs.astral.sh/uv/).
@@ -122,6 +122,44 @@ brief, the prompt brief, `ctx find`, `ctx code` and `ctx impact`. Then run
 `ctx init` again, so that the CLAUDE.md block no longer has their lines.
 `ctx why` keeps working. `brief = false` turns off only the session brief.
 `prompt_brief = false` turns off only the prompt brief.
+
+## Decision records
+
+wscontext can ask Claude Code to write down the decisions made in a session,
+with the reason and the rejected alternatives. This is off by default, because
+it spends your Claude Code usage.
+
+To turn it on, set this in your local `.wscontext/config.toml` (or commit it, so
+every clone distills):
+
+    [distill]
+    enabled = true
+
+- After a session ends, a background worker distills it. It also distills the
+  newest `backlog_sessions` finished sessions (30 by default) and every section
+  of the documents in `[documents] paths`. Older sessions only when you ask.
+- Each run calls `claude -p` with the model in `[distill] model` (`sonnet` by
+  default), with hooks and tools off. `claude` must be on `PATH`.
+- Cost: each run is billed to your Claude login. Long sessions cost more than
+  short ones. One item is capped at `max_item_usd` (0.5). The worker never stops for cost. A notice appears
+  when a day's spending passes `daily_notice_usd` (1.0) or one item costs far
+  more than usual. `ctx stats decisions` and `ctx doctor` show the spending.
+- `ctx distill` previews what waits, with an estimate, and spends nothing.
+  `ctx distill --offer TOKEN --all|--sessions|--documents|--take 1,3` runs it;
+  `--again ID` runs one source again.
+- `ctx decisions` lists the records. `accept ID` writes a reviewed file in
+  `.wscontext/decisions/` (commit it). `reject ID` hides a record.
+  `supersede OLD --by NEW` and `restore ID` fix a replacement. A record is
+  flagged `code-changed` or `code-gone` when its code moved on.
+- Records are shared like sessions, with sync on.
+- `ctx find` shows up to 2 matching records above its results.
+  `ctx find --kind decision` lists records only. `ctx why FILE:LINE` lists the
+  active records for the file.
+
+Search by meaning is on by default (`[search] semantic = true`). The first
+`ctx find` starts a background download of a small model; until it finishes,
+`ctx find` matches words only and says `meaning-off`. Nothing leaves your
+machine.
 
 ## Import past work
 
