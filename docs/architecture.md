@@ -459,8 +459,10 @@ Every write to the store or a log passes through the redactor
 Rules apply in this order:
 
 - **Built-in.** `private-key`, `aws-key`, `gcp-api-key`, `github-token`,
-  `gitlab-token`, `slack-token`, `jwt`, `bearer-token`, `env-secret`,
-  `high-entropy-assignment` (src/wscontext/redact/rules.py:45-64).
+  `gitlab-token`, `slack-token`, `jwt`, `credential-uri`, `bearer-token`,
+  `env-secret`, `high-entropy-assignment` (src/wscontext/redact/rules.py:45-68).
+  `credential-uri` replaces the whole `user:password@` of a URL, so the marker
+  sits between `://` and the host (src/wscontext/redact/rules.py:57-60).
 - **Configured.** Each `[redaction] extra_patterns` regex becomes `custom-N`.
   An invalid pattern is logged and skipped
   (src/wscontext/redact/redactor.py:30-38).
@@ -533,6 +535,10 @@ are in [roadmap.md](roadmap.md).
 
 ## Known issues / accepted debt
 
+- A secret scanner that walks every ref (`git log --all`, the default of
+  gitleaks-style tools) also reads `refs/wscontext/history`. Redacted
+  transcripts can still match a scanner's generic rules, for example a test
+  fixture quoted in a session.
 - The transcript format is internal to Claude Code and changes between versions;
   derived fields disappear until the adapter catches up (→ ADR-002).
 - `calls` are name-matched and ambiguous. `ctx impact` says how many

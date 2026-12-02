@@ -39,6 +39,7 @@ KEEP_ONCE = ("sessionId", "cwd", "gitBranch", "version", "entrypoint", "userType
              "permissionMode")
 REDUCED_KINDS = frozenset({"prompt", "reply", "tool_result", "meta", "compaction"})
 DROPPED_FIELDS = {
+    "prompt": ("turnAttributionKey",),
     "reply": ("wireToolInputs", "serverClassifierRequest", "requestRef", "requestId",
               "wireIngestContext"),
     "tool_result": ("serverClassifierContext", "permissionDecision", "sourceToolAssistantUUID"),

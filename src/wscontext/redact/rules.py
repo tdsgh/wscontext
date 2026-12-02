@@ -54,7 +54,11 @@ BUILTIN_RULES: tuple[Rule, ...] = (
     Rule("gitlab-token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
     Rule("slack-token", re.compile(r"\bxox[abeoprs]-[A-Za-z0-9-]{10,}")),
     Rule("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
-    Rule("bearer-token", re.compile(r"\b[Bb]earer\s+([A-Za-z0-9._~+/=-]{16,})"), group=1),
+    # The whole `user:password@` goes: a marker left between `://` and `@` still reads as a
+    # credential URI to secret scanners that walk the history ref.
+    Rule("credential-uri", re.compile(
+        r"""(?<=://)[^:/@\s'"`\\]{0,128}:(?!\[REDACTED)[^/@\s'"`\\]{1,256}@(?=[\[A-Za-z0-9])""")),
+    Rule("bearer-token",re.compile(r"\b[Bb]earer\s+([A-Za-z0-9._~+/=-]{16,})"), group=1),
     Rule("env-secret", re.compile(
         rf"(?<![A-Za-z0-9_])(?:export\s+)?[A-Z0-9_]*?{_SECRET_WORDS}(?![A-Z0-9])[A-Z0-9_]*"
         rf"=({_VALUE})"), group=1),

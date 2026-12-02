@@ -20,6 +20,8 @@ POSITIVE = {
     "gitlab-token": ["glpat-" + "abcdefghij0123456789"],
     "slack-token": ["xoxb-" + "1234567890-abcdefghij"],
     "jwt": ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk123"],
+    "credential-uri": ["postgres://admin:" + "s3cretPw@db.internal:5432/app",
+                       "['https://user:" + "hunter2@client.web.app/',"],
     "bearer-token": ["Authorization: Bearer abcdef1234567890xyz", "bearer Zm9vYmFyYmF6cXV4MTIz"],
     "env-secret": ["DATABASE_PASSWORD=hunter2", "export API_KEY=abc123", 'AUTH_TOKEN="my secret"',
                    "STRIPE_SECRET_KEY='sk_live_x'"],
@@ -38,6 +40,11 @@ NEGATIVE = [
     "password: ",
     "max_tokens=4096",
     "git commit abcdef0123456789abcdef0123456789abcdef01",
+    "git@github.com:org/repo.git",
+    "ssh://git@host.internal:22/repo",
+    "https://example.com:8443/path",
+    "http://localhost:3000/@user",
+    "mailto:a@b.c",
 ]
 CASES = [(rule, s) for rule, samples in POSITIVE.items() for s in samples]
 
@@ -53,7 +60,8 @@ def test_no_positive_sample_survives(rule, sample):
     assert f"[REDACTED:{rule}]" in out
     for secret in ("EXAMPLE", "hunter2", "abc123", "my secret", "sk_live_x", "k9X2mQ7v",
                    "Qw3rTy7U", "MIIEow", "b3BlbnNz", "MIIBVg", "abcdef1234567890xyz",
-                   "Zm9vYmFy", "eyJzdWIi", "abcdefghij0123456789", "1234567890-abc"):
+                   "Zm9vYmFy", "eyJzdWIi", "abcdefghij0123456789", "1234567890-abc",
+                   "s3cretPw"):
         assert secret not in out
 
 
@@ -64,6 +72,14 @@ def test_negative_sample_untouched(sample):
 
 def test_env_secret_keeps_the_name():
     assert redact("DB_PASSWORD=hunter2")[0] == "DB_PASSWORD=[REDACTED:env-secret]"
+
+
+def test_credential_uri_loses_the_whole_user_and_password():
+    # nothing between `://` and `@` is left for a secret scanner to read as a credential URI
+    line = json.dumps({"text": "open 'https://user:" + "hunter2@client.web.app/' now"})
+    out, hits = redact(line)
+    assert json.loads(out)["text"] == "open 'https://[REDACTED:credential-uri]client.web.app/' now"
+    assert hits == ["credential-uri"]
 
 
 def test_redacted_json_line_stays_valid_json():

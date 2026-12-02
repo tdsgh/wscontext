@@ -83,6 +83,15 @@ def test_unknown_field_is_kept_and_named_fields_are_dropped():
     assert obj["message"]["stop_reason"] == "end_turn"
 
 
+def test_prompt_loses_its_attribution_key():
+    data = line(type="user", uuid="p", promptId="pr0", turnPosition={"promptIndex": 1},
+                turnAttributionKey="3ea3c1f0-0000-4000-8000-d693458c6982",
+                message={"role": "user", "content": "hello"})
+    [obj] = objects(reduce(data))
+    assert "turnAttributionKey" not in obj
+    assert obj["turnPosition"] == {"promptIndex": 1} and obj["message"]["content"] == "hello"
+
+
 def test_tool_use_result_keeps_only_the_agent_id():
     content = [{"type": "tool_result", "tool_use_id": "t1", "content": "done"}]
     data = line(type="user", uuid="a", message={"role": "user", "content": content},
