@@ -327,7 +327,7 @@ Alpha sync test found, so that sharing works for the second developer at Beta.
 ## 13. Open questions
 
 None. The stage gate is in
-[roadmap.md § Stage 4](roadmap.md#stage-4--distillation-and-semantic-search).
+[roadmap.md § Stage 4](../roadmap.md#stage-4--distillation-and-semantic-search).
 
 ## 14. Beyond stage 4
 

@@ -1,4 +1,4 @@
-"""Stage-4 acceptance run: the capabilities of docs/wscontext-phase-4.md §4 to §11 against the installed plugin.
+"""Stage-4 acceptance run: the capabilities of docs/hist/wscontext-phase-4.md §4 to §11 against the installed plugin.
 
     .venv/bin/python acceptance/stage4.py [--only NAME ...] [--no-claude] [--list] [--keep]
 

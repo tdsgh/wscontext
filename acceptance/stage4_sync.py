@@ -1,4 +1,4 @@
-"""Stage-4 sync acceptance run: the sync fixes of docs/wscontext-phase-4.md §9 against the installed plugin.
+"""Stage-4 sync acceptance run: the sync fixes of docs/hist/wscontext-phase-4.md §9 against the installed plugin.
 
     .venv/bin/python acceptance/stage4_sync.py [--only NAME ...] [--no-claude] [--list] [--keep]
 

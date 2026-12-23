@@ -1,5 +1,5 @@
 """Decision records and distillation: records by status and origin, runs, spending per day, and
-the sessions the backlog limit leaves out (→ docs/wscontext-phase-4.md § 10)."""
+the sessions the backlog limit leaves out (→ docs/hist/wscontext-phase-4.md § 10)."""
 
 from datetime import datetime
 

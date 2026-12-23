@@ -2,7 +2,7 @@
 
 `accept` writes the reviewed file under `.wscontext/decisions/`; `reject`, `supersede` and
 `restore` each write one event and commit it to the history ref. The distiller never edits a
-reviewed file (→ docs/wscontext-phase-4.md § 6).
+reviewed file (→ docs/hist/wscontext-phase-4.md § 6).
 """
 
 import json

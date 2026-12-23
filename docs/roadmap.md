@@ -249,7 +249,7 @@ Asynchronous decision records with supersession and review status, local
 embeddings, hybrid ranking. Also the five sync defects from the Alpha sync
 test.
 
-- **Requirements:** [wscontext-phase-4.md](wscontext-phase-4.md).
+- **Requirements:** [wscontext-phase-4.md](hist/wscontext-phase-4.md).
 - **Alpha benchmark judged (2026-11-24):** no separate change. With wscontext
   on, search-type tool calls fell by about 7% and tokens by about 2%. All
   three failed runs were history tasks in the off arm. Decision records and
