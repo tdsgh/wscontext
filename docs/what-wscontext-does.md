@@ -6,8 +6,8 @@ described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
 Stages 1 to 4 and the import stage are built. The effects on quality, speed and cost
-are expected outcomes that the on/off benchmark has to prove at Alpha and Beta
-([roadmap.md](roadmap.md)), not measured results.
+are expected outcomes, not measured results. The on/off benchmark
+run at Alpha is reported in [roadmap.md](roadmap.md).
 
 ## What a developer can do with it
 

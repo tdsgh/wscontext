@@ -31,10 +31,10 @@ Each stage can be used on its own. Stop as soon as the value stops growing.
   headless Claude Code (`claude -p`); a short manual checklist for what a
   script cannot reach. Scripted scenarios are kept and rerun at every later
   gate.
-- **Real use starts at Alpha**, after stage 3, and widens at Beta, after
-  stage 4. Non-functional and integration checks (hook latency, blocked
-  commits, store growth, sync between machines, team use) belong to those
-  milestones, not to stage gates.
+- **Real use starts at Alpha**, after stage 3. Non-functional and integration
+  checks (hook latency, blocked commits, store growth, sync between machines)
+  belong to Alpha, not to stage gates. There is no trial with a second
+  developer (→ ADR-068).
 - **Value is measured by an on/off task benchmark:** a fixed task set run
   headless with wscontext's brief and search switched off, then on, compared
   through `ctx stats turns` (→ ADR-029).
@@ -199,8 +199,7 @@ between two checkouts of one repository.
 wscontext is often set up in a repository that already has history: past
 Claude Code sessions, commits and design documents. This stage finds what is
 still available, shows it, and imports what the user accepts. Built after the
-Alpha exit and before Beta, where a second developer sets wscontext up on a
-shared repository that is already in progress.
+Alpha exit.
 
 - **Requirements:** [import-phase-1.md](hist/import-phase-1.md).
 - **Past sessions:** Claude Code transcripts of this repository that are still
@@ -253,7 +252,7 @@ test.
 - **Alpha benchmark judged (2026-11-24):** no separate change. With wscontext
   on, search-type tool calls fell by about 7% and tokens by about 2%. All
   three failed runs were history tasks in the off arm. Decision records and
-  search by meaning are this stage's answer. The benchmark runs again at Beta.
+  search by meaning are this stage's answer.
 - **Sync fixes:** built first, and can ship as their own release before
   distillation.
 - **Monitoring added:** decisions by status (active, superseded,
@@ -279,28 +278,19 @@ test.
   and the distiller's replacement precision. Deviations are listed in the
   build plan's closing notes.
 
-## Beta — team use
-
-Stages 1 to 4, functionally complete, used by at least one more developer on a
-shared repository.
-
-- **Watch:** history sharing between developers, history-branch size on the
-  remote, adoption across both developers.
-- **Value:** the benchmark improves on Alpha's result.
-- **Exit:** Alpha's reliability bar held across both developers.
-
 ## Stage 5 — Finalize
 
-- A versioned plugin release published through the marketplace on the chosen
-  Git host, with a changelog.
-- A README covering install, init, sharing, stats and uninstall.
-- Purge of a shared session (branch rewrite with guidance).
-- A performance check of hook latency against the budget, from
-  `ctx stats hooks`, on a large repository.
-- A Windows 11 VM (UTM or Parallels on Apple Silicon): run the offline suite,
-  then click through install → session → commit → `ctx why` →
-  `ctx stats`.
-- **Optional:** a VS Code extension that shows the session behind a line on
-  hover.
-- **Gate:** a clean install on a second machine and on Windows passes
-  `ctx doctor` and the scripted acceptance run.
+- **Requirements:** [wscontext-phase-5.md](wscontext-phase-5.md).
+- Plugin release 0.7.0, published through the marketplace on GitHub, with a
+  changelog.
+- A README for new users: install, init, privacy, sharing, costs, stats and
+  uninstall.
+- A complete uninstall that can also delete the captured data.
+- First runs on Windows 11 (a virtual machine) and on Linux: the offline suite,
+  then install → session → commit → `ctx why` → `ctx stats`.
+- A speed check of the hooks and the main commands on a large repository.
+- The four past-work questions of the Alpha benchmark, off and on, with decision
+  records in the test data.
+- **Not built:** removal of a shared session, and a VS Code extension.
+- **Gate:** the stage's acceptance scenarios pass, including a clean install from
+  the README alone and the runs on Windows and Linux.

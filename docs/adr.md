@@ -449,6 +449,8 @@ off, then on.
 - Stage 2 adds a configuration switch that turns the brief and search off.
 - Stage-1 sessions are not a baseline; the benchmark's off arm is.
 
+Superseded in part by ADR-068: there is no Beta. The rest stands.
+
 ### ADR-030 — A merge commit made in the repository is checkpointed by `post-merge`
 
 **Decision.** `post-merge` writes the checkpoint for a merge commit this merge
@@ -1270,3 +1272,14 @@ Supersedes ADR-013 in part: sqlite-vec is not used.
 unrelated queries (up to 0.63) overlap those of true paraphrases (0.53 to 0.65).
 At 0.60, 1 of 10 unrelated queries still gets a hit found only by meaning.
 
+### ADR-068 — There is no Beta; stage 5 follows stage 4 and ends in the release
+
+**Decision.** wscontext has one developer. The Beta milestone, a trial with a
+second developer, is dropped. Supersedes ADR-029 in part: real use is measured
+at Alpha only.
+
+**Implications.**
+- The release does not wait for team use.
+- Sharing is tested between several clones, not by a real team. The
+  release README has to say so.
+- A benchmark run after Alpha is decided per stage.
