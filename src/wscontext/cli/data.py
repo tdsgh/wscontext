@@ -101,17 +101,17 @@ def find_session(store: StorePaths, ref: str) -> SessionRecord | list[str] | Non
     return sorted(r.session_id for r in matches) or None
 
 
-def transcript_turns(store: StorePaths, record: SessionRecord) -> list[TurnView]:
+def transcript_turns(store: StorePaths, record: SessionRecord, whole: bool = False) -> list[TurnView]:
     """The session's turns with prompts when the captured transcript is readable.
 
     Falls back to the record's own turns, without prompts, for a missing transcript or an
-    unknown format.
+    unknown format. whole=True leaves tool inputs and results uncut.
     """
     sid = record.session_id
     raw = sorted((store.raw / "sessions").glob(f"????-??-??-{sid}.jsonl"))
     parsed = None
     if raw:
-        parsed = ClaudeCodeAdapter().parse(raw[0])
+        parsed = ClaudeCodeAdapter().parse(raw[0], whole=whole)
     else:  # pruned from raw/: the history branch still holds the copy
         tip = read_tip(store)
         name = re.compile(rf"raw/sessions/\d{{4}}-\d\d-\d\d-{re.escape(sid)}\.jsonl")
@@ -124,7 +124,7 @@ def transcript_turns(store: StorePaths, record: SessionRecord) -> list[TurnView]
             with tempfile.TemporaryDirectory() as tmp:
                 copy = Path(tmp) / "t.jsonl"
                 copy.write_bytes(data)
-                parsed = ClaudeCodeAdapter().parse(copy)
+                parsed = ClaudeCodeAdapter().parse(copy, whole=whole)
     if parsed is not None and parsed.supported and parsed.turns:
         return [TurnView(t.index, t.started_at, t.prompt, t.tool_calls, t.tokens, t.items)
                 for t in parsed.turns]

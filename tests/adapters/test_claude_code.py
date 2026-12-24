@@ -93,6 +93,11 @@ def test_huge_tool_result_is_truncated_with_original_size():
     assert big.truncated and big.size == 3000 and len(big.text) == 2000
 
 
+def test_whole_keeps_a_huge_tool_result():
+    big = adapter.parse(FIX / "full.jsonl", whole=True).turns[0].items[6]
+    assert big.size == len(big.text) == 3000 and not big.truncated
+
+
 def test_tool_input_value_is_shortened():
     items = adapter.parse(FIX / "full.jsonl").turns[0].items
     assert items[5].text == "description=explore, prompt=look around"

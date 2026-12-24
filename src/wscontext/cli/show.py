@@ -2,6 +2,7 @@
 
 The default view renders every turn's items (prompt, assistant text, tool calls and results,
 subagent references) from the store's already-redacted raw copy. Nothing rendered is persisted.
+Long tool inputs and results are cut; `--full` prints everything as stored, on one page.
 `--turns` lists one preview per turn instead. `--subagent <id>` renders that subagent's
 transcript the same way.
 """
@@ -105,7 +106,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     if isinstance(record, list):
         return error(f"{args.session!r} matches several sessions: {', '.join(record)}",
                      args.json, candidates=record)
-    turns = transcript_turns(store, record)
+    turns = transcript_turns(store, record, whole=args.full)
     sid = record.session_id
     status = session_status(record, active_ids(store))
     session = Block("session", sid, f"{record.branch or 'unknown branch'} by {record.author}",
@@ -158,9 +159,11 @@ def _full(args, store: StorePaths, sid: str, scope: str, command: str, head: Blo
     if not 1 <= args.page <= len(pages):
         return error(f"page {args.page} does not exist: the {noun} has {len(pages)}", args.json)
     nxt = f"{command} --page {args.page + 1}" if args.page < len(pages) else None
+    cut = any(b.extra.get("source_truncated") for b in pages[args.page - 1])
     return Reply(render(command, pages[args.page - 1], full=args.full, as_json=args.json,
                         note=f"Page {args.page} of {len(pages)}."
-                             + (f" Next: `{nxt}`" if nxt else f" End of {noun}."),
+                             + (f" Next: `{nxt}`" if nxt else f" End of {noun}.")
+                             + (" Long tool items are cut; `--full` prints them whole." if cut else ""),
                         meta={"session_id": sid, "page": args.page, "pages": len(pages),
                               "next": nxt}))
 
@@ -175,7 +178,7 @@ def _subagent(args, store: StorePaths, sid: str, turns) -> Reply:
                        | {i.agent_id for t in turns for i in t.items if i.agent_id})
         return error(f"no subagent {agent!r} in session {sid}; subagents: "
                      + (", ".join(known) or "none"), args.json, subagents=known)
-    parsed = ClaudeCodeAdapter().parse(copy, sidechain=True)
+    parsed = ClaudeCodeAdapter().parse(copy, sidechain=True, whole=args.full)
     if not parsed.supported or not parsed.turns:
         return error(f"subagent {agent!r} transcript is empty or in an unrecognised format",
                      args.json)

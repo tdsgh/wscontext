@@ -19,7 +19,8 @@ class Item:
     kind is one of "prompt", "text", "tool_call", "tool_result", "subagent".
     text: the prompt, assistant text, tool input summary or tool result body.
     name: the tool name (tool_call); tool_id links a tool_call to its tool_result.
-    size: original length in characters of a tool_result body; truncated says it was cut.
+    size: original length in characters of a tool_result body.
+    truncated: the tool input or result was cut.
     agent_id: the subagent a "subagent" item refers to.
     """
     kind: str
@@ -74,4 +75,4 @@ class ToolUse:
 class TranscriptAdapter(Protocol):
     def detect(self, lines: Sequence[str]) -> bool: ...
 
-    def parse(self, path: Path, sidechain: bool = False) -> ParsedTranscript: ...
+    def parse(self, path: Path, sidechain: bool = False, whole: bool = False) -> ParsedTranscript: ...

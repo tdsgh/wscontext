@@ -95,17 +95,21 @@ def _result_text(content: object) -> str:
     return ""
 
 
-def _input_summary(value: object) -> str:
+def _input_summary(value: object, whole: bool = False) -> tuple[str, bool]:
+    """A tool call's input as text, and whether a value was cut. whole=True cuts nothing."""
     if not isinstance(value, dict):
-        return ""
+        return "", False
     parts = []
+    cut = False
     for key, val in value.items():
         shown = val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
-        shown = shown.replace("\n", " ")
-        if len(shown) > INPUT_VALUE_LIMIT:
-            shown = shown[:INPUT_VALUE_LIMIT] + "..."
+        if not whole:
+            shown = shown.replace("\n", " ")
+            if len(shown) > INPUT_VALUE_LIMIT:
+                shown = shown[:INPUT_VALUE_LIMIT] + "..."
+                cut = True
         parts.append(f"{key}={shown}")
-    return ", ".join(parts)
+    return ", ".join(parts), cut
 
 
 def _major(version: object) -> int | None:
@@ -311,9 +315,10 @@ class ClaudeCodeAdapter:
                 return True
         return False
 
-    def parse(self, path: Path, sidechain: bool = False) -> ParsedTranscript:
+    def parse(self, path: Path, sidechain: bool = False, whole: bool = False) -> ParsedTranscript:
         """sidechain=True parses a subagent file: every line belongs to it, so none is
-        skipped as a sidechain line. The main session (default) skips sidechain lines."""
+        skipped as a sidechain line. The main session (default) skips sidechain lines.
+        whole=True keeps tool inputs and results as stored; the default shortens them."""
         text = path.read_bytes().decode("utf-8", errors="replace")
         out = ParsedTranscript()
         objs: list[dict] = []
@@ -333,7 +338,7 @@ class ClaudeCodeAdapter:
         if not out.supported:
             return out
         out.events = [Event(str(o.get("type", "")), o.get("timestamp")) for o in objs]
-        out.turns = self._turns(objs, sidechain)
+        out.turns = self._turns(objs, sidechain, whole)
         out.subagents = self._subagents(path, objs, sidechain)
         return out
 
@@ -374,7 +379,8 @@ class ClaudeCodeAdapter:
                         use.timestamp = obj.get("timestamp") or use.timestamp
         return uses
 
-    def _turns(self, objs: Iterable[dict], sidechain: bool = False) -> list[Turn]:
+    def _turns(self, objs: Iterable[dict], sidechain: bool = False,
+               whole: bool = False) -> list[Turn]:
         turns: list[Turn] = []
         usage: dict[str, dict[str, int]] = {}  # message key -> usage, last write wins
         usages: list[dict[str, dict[str, int]]] = []
@@ -392,7 +398,7 @@ class ClaudeCodeAdapter:
                                       items=[Item("prompt", prompt)]))
                     continue
             if obj.get("type") == "user" and turns:
-                self._result_items(obj, message, turns[-1])
+                self._result_items(obj, message, turns[-1], whole)
             if obj.get("type") == "assistant" and turns:
                 turn = turns[-1]
                 turn.ended_at = obj.get("timestamp") or turn.ended_at
@@ -405,8 +411,9 @@ class ClaudeCodeAdapter:
                     elif block.get("type") == "tool_use":
                         name = str(block.get("name", "unknown"))
                         turn.tool_calls[name] = turn.tool_calls.get(name, 0) + 1
-                        turn.items.append(Item("tool_call", _input_summary(block.get("input")),
-                                               name=name, tool_id=block.get("id")))
+                        given, cut = _input_summary(block.get("input"), whole)
+                        turn.items.append(Item("tool_call", given, name=name,
+                                               tool_id=block.get("id"), truncated=cut))
                 raw = message.get("usage")
                 if isinstance(raw, dict):
                     # a message split over several lines repeats its usage; count it once
@@ -422,14 +429,15 @@ class ClaudeCodeAdapter:
                 turn.tokens = total
         return turns
 
-    def _result_items(self, obj: dict, message: dict, turn: Turn) -> None:
+    def _result_items(self, obj: dict, message: dict, turn: Turn, whole: bool) -> None:
         content = message.get("content")
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 body = _result_text(block.get("content"))
-                turn.items.append(Item("tool_result", body[:RESULT_LIMIT],
+                kept = body if whole else body[:RESULT_LIMIT]
+                turn.items.append(Item("tool_result", kept,
                                        tool_id=block.get("tool_use_id"), size=len(body),
-                                       truncated=len(body) > RESULT_LIMIT))
+                                       truncated=len(kept) < len(body)))
         result = obj.get("toolUseResult")
         if isinstance(result, dict) and isinstance(result.get("agentId"), str):
             turn.items.append(Item("subagent", agent_id=result["agentId"]))
