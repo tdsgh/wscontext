@@ -86,6 +86,12 @@ def prompt_without_wrappers(text: str) -> str:
     return " ".join(text.split())
 
 
+def is_clear(text: str) -> bool:
+    """Whether a prompt is Claude Code's own `/clear` line: it opens a session and asks nothing."""
+    return ("<command-name>/clear</command-name>" in text
+            and prompt_without_wrappers(text).startswith("/clear"))
+
+
 def _result_text(content: object) -> str:
     if isinstance(content, str):
         return content

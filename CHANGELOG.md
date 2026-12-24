@@ -37,6 +37,8 @@ The first published release. It installs from GitHub
 - `ctx init`, `ctx uninstall` and `ctx sync --setup` keep a file's line ends.
 - `ctx sync --setup` accepts a comment after `[sync]` in the config file.
 - A session that just got a prompt is no longer dropped as idle.
+- `/clear` at the start of a session is no longer shown as its title or as a
+  prompt in `ctx why`. Titles already indexed change after `ctx rebuild --index`.
 
 ## Before 0.7.0
 

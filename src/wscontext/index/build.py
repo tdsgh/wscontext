@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from wscontext.adapters.base import Turn
-from wscontext.adapters.claude_code import ClaudeCodeAdapter, prompt_without_wrappers
+from wscontext.adapters.claude_code import ClaudeCodeAdapter, is_clear, prompt_without_wrappers
 from wscontext.gitutil import GitError, git
 from wscontext.history import branch as history
 from wscontext.config import Config
@@ -101,8 +101,9 @@ def _parse(data: bytes, sidechain: bool):
 
 def _title(turns: list[Turn]) -> str:
     for t in turns:
-        first = prompt_without_wrappers(next((i.text for i in t.items if i.kind == "prompt"), ""))
-        if first:
+        text = next((i.text for i in t.items if i.kind == "prompt"), "")
+        first = prompt_without_wrappers(text)
+        if first and not is_clear(text):
             return first[:TITLE_CHARS]
     return ""
 

@@ -98,6 +98,10 @@ def session(sid: str, cwd: Path, *, commits: tuple[str, ...] = (), prompt: str =
     return s
 
 
+CLEAR = ("<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n"
+         "            <command-args></command-args>")
+
+
 @pytest.fixture
 def store(git_repo: Path) -> StorePaths:
     return StorePaths.resolve(git_repo)
@@ -663,3 +667,9 @@ def test_the_history_ref_is_the_only_ref_the_import_moves(store, git_repo):
     after = run_git(git_repo, "for-each-ref", "--format=%(refname) %(objectname)")
     moved = set(after.splitlines()) - set(before.splitlines())
     assert [line.split()[0] for line in moved] == [HISTORY_REF]
+
+
+def test_the_offered_title_is_the_request_after_clear(store, git_repo):
+    s = Script("sess-clear", git_repo).prompt(CLEAR).prompt("add a greeting").reply("ok")
+    s.write()
+    assert [x.title for x in find(store, Config()).sessions] == ["add a greeting"]

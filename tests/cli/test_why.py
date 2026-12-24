@@ -106,6 +106,19 @@ def test_prompts_after_the_commit_are_not_attributed_to_it(world, capsys):
     assert [p["text"] for p in prompts] == ["add a retry to the fetcher"]
 
 
+def test_clear_at_the_start_of_a_session_is_not_a_prompt(world, capsys):
+    [raw] = (world.store.raw / "sessions").glob("*-sess-one.jsonl")
+    lines = raw.read_text().splitlines()
+    first = next(json.loads(x) for x in lines if json.loads(x)["type"] == "user")
+    first["message"]["content"] = ("<command-name>/clear</command-name>\n"
+                                   "<command-message>clear</command-message>\n<command-args></command-args>")
+    raw.write_text("\n".join([json.dumps(first), *lines]) + "\n")
+    session = run_json(world, capsys, "why", "src/app.py:1")["results"][0]["sessions"][0]
+    assert [(p["turn"], p["text"]) for p in session["prompts"]] == [
+        (1, "add a retry to the fetcher"), (2, "now add a test")]
+    assert session["prompts_omitted"] == 0
+
+
 def test_limit_and_full_control_how_much_is_shown(world, capsys):
     data = run_json(world, capsys, "why", "src/app.py:1-5", "--limit", "1")
     assert [r["type"] for r in data["results"]] == ["uncommitted", "commit"]

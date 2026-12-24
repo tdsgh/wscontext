@@ -17,7 +17,7 @@ from pathlib import Path, PurePath
 
 from wscontext.adapters import claude_home
 from wscontext.adapters.base import ToolUse
-from wscontext.adapters.claude_code import ClaudeCodeAdapter, owner_ids, prompt_without_wrappers
+from wscontext.adapters.claude_code import ClaudeCodeAdapter, is_clear, owner_ids, prompt_without_wrappers
 from wscontext.adapters.claude_home import Transcript
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
 from wscontext.capture.state import git_author, parse_time, read_json, update_json
@@ -291,8 +291,9 @@ def _documents(store: StorePaths, chosen: set[str], declined: dict
 def _title(turns, config: Config) -> str:
     """The first prompt as `ctx find` shows it, redacted before it is cut."""
     for t in turns:
-        first = prompt_without_wrappers(next((i.text for i in t.items if i.kind == "prompt"), ""))
-        if first:
+        text = next((i.text for i in t.items if i.kind == "prompt"), "")
+        first = prompt_without_wrappers(text)
+        if first and not is_clear(text):
             return redact_text(first, config)[0][:index_build.TITLE_CHARS]
     return ""
 

@@ -4,6 +4,7 @@ import re
 from contextlib import closing
 from pathlib import Path
 
+from wscontext.adapters.claude_code import is_clear
 from wscontext.capture.state import read_json, turn_state_path
 from wscontext.cli import freshness
 from wscontext.cli.data import (GraphError, find_session, graph_caveats, open_graph, parse_time,
@@ -107,8 +108,9 @@ def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool, rel: str) -
         turns = transcript_turns(store, record)
         # Turns are not tied to files in the capture, so: the prompts up to the commit.
         before = [t for t in turns
-                  if t.prompt is not None and (committed is None or parse_time(t.started_at) is None
-                                               or parse_time(t.started_at) <= committed)]
+                  if t.prompt is not None and not is_clear(t.prompt)
+                  and (committed is None or parse_time(t.started_at) is None
+                       or parse_time(t.started_at) <= committed)]
         shown = before if full else before[-PROMPTS_COMPACT:]
         found.append({"id": sid, "available": True, "date": (record.started_at or "")[:10] or None,
                       "branch": record.branch, "author": record.author,

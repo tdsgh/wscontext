@@ -288,6 +288,16 @@ def test_titles_skip_wrapper_tags(store):
                              "fix the cache", "plain prompt here"]
 
 
+def test_title_is_the_request_after_clear(store):
+    clear = ("<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n"
+         "            <command-args></command-args>")
+    add_session(store, "s1", [(clear, "", ""), ("add a greeting", "done", "")])
+    add_session(store, "s2", [("why does <command-name>/clear</command-name> show up?", "ok", "")])
+    add_session(store, "s3", [(clear, "", "")])
+    refresh(store)
+    assert titles(store) == ["add a greeting", "why does /clear show up?", ""]
+
+
 def test_indexed_text_keeps_removed_tag_text(store):
     add_session(store, "s1", [(f"{IDE}\nfix the uploader retry", "ok", "")])
     refresh(store)
