@@ -32,11 +32,18 @@ git -c init.defaultBranch=main init -q "$model"
 
 # the scripts are independent, each in its own temporary folder, and mostly wait: run them side by side
 logs=$(mktemp -d)
-all="stage1 stage2 stage3 stage4 stage4_sync graph_rust import_past"
+all="stage1 stage2 stage3 stage4 stage4_sync stage5 graph_rust import_past"
 run_script() {
   began=$(date +%s); rc=0
-  .venv/bin/python "acceptance/$1.py" --no-claude > "$logs/$1.log" 2>&1 || rc=$?
-  echo "--- $1.py: exit $rc in $(($(date +%s) - began))s" >> "$logs/$1.log"
+  name=$1
+  # the list of private names is ignored by Git, so it never reaches the container
+  if [ "$name" = stage5 ]; then
+    set -- --skip "no_private_names=the list of private names stays on the operator's machine"
+  else
+    set --
+  fi
+  .venv/bin/python "acceptance/$name.py" --no-claude "$@" > "$logs/$name.log" 2>&1 || rc=$?
+  echo "--- $name.py: exit $rc in $(($(date +%s) - began))s" >> "$logs/$name.log"
   return $rc
 }
 for script in $all; do

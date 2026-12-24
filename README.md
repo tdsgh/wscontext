@@ -381,9 +381,11 @@ folder. Your repositories' captured data is not in it.
 
 What stays behind:
 
-- The search model, in your home folder:
-  `.cache/huggingface/hub/models--Qdrant--bge-small-en-v1.5-onnx-Q`. You can
-  delete that folder.
+- The search model (about 65 MB), in `.cache/huggingface/hub/` in your home
+  folder: the folder `models--Qdrant--bge-small-en-v1.5-onnx-Q`, and usually a
+  large file in the folder `blobs` next to it. Other programs keep models there
+  too. If you use no other program with Hugging Face models, you can delete the
+  whole `hub` folder.
 - uv's package cache, and a Python that uv downloaded.
 - `.git/wscontext/` in repositories where you did not delete the data.
 - Files that you committed, and the team block in `.claude/settings.json`.

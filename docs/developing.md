@@ -51,6 +51,11 @@ model.
 `import_past.py` run against the installed plugin. `--list` shows the scenarios
 and `--no-claude` skips the paid ones.
 
+`acceptance/stage5.py` tests the working tree in temporary folders instead, and
+does not use the installed plugin. Its `no_private_names` scenario needs a local
+file `acceptance/private-names.txt`, one name per line. The paid `first_answer`
+needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+
 ```bash
 .venv/bin/python acceptance/stage4.py --no-claude
 ```

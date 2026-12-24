@@ -5,3 +5,6 @@ docs/hist/build-plan-*.md
 
 # the Alpha benchmark subject: bundle, store copy, tasks, solutions and reports stay local
 eval/alpha/
+
+# names of private repositories, for acceptance/stage5.py no_private_names: stays local
+acceptance/private-names.txt
