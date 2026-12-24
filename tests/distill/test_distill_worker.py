@@ -1,8 +1,10 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from conftest import run_git
@@ -149,9 +151,13 @@ def test_missing_claude_stops_the_worker(store, git_repo, fake_claude, monkeypat
     write_config(git_repo, ON)
     _session(store, "s-a", 0)
     _session(store, "s-b", 1)
-    git_only = tmp_path / "git-only"
-    git_only.mkdir()
-    (git_only / "git").symlink_to(shutil.which("git"))
+    if os.name == "nt":  # a link needs a privilege; Git's own folder holds only Git
+        git_only = Path(shutil.which("git")).parent
+    else:
+        git_only = tmp_path / "git-only"
+        git_only.mkdir()
+        (git_only / "git").symlink_to(shutil.which("git"))
+    assert shutil.which("claude", path=str(git_only)) is None
     monkeypatch.setenv("PATH", str(git_only))
     worker.run(str(git_repo), [])
     entry = _hooks(store)[-1]

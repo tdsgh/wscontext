@@ -1,9 +1,20 @@
+import os
+import subprocess
+import sys
+
 from githook_support import isolated_git, launcher, write_hook  # noqa: F401  (fixtures)
 
-from conftest import run_git
+from conftest import git_sh, run_git
 
 from wscontext.githooks.install import (CHAINED_SUFFIX, HOOKS, install, manual_line, shim_text,
                                         uninstall)
+
+
+def is_executable(path) -> bool:
+    if os.name != "nt":
+        return bool(path.stat().st_mode & 0o111)
+    # Windows has no such bit; Git's `sh` decides it from the file's first line
+    return subprocess.run([git_sh(), "-c", '[ -x "$1" ]', "sh", path.as_posix()]).returncode == 0
 
 
 def _hooks(repo):
@@ -15,8 +26,8 @@ def test_install_writes_executable_shims(git_repo, launcher):
     assert report.installed == list(HOOKS) and report.chained == [] and not report.manual
     for hook in HOOKS:
         path = _hooks(git_repo) / hook
-        assert path.stat().st_mode & 0o111
-        assert path.read_text() == shim_text(hook, launcher, "darwin")
+        assert is_executable(path)
+        assert path.read_text() == shim_text(hook, launcher, sys.platform)
     assert run_git(git_repo, "status", "--porcelain") == ""
 
 
@@ -72,7 +83,7 @@ def test_hooks_path_in_the_working_tree_is_reported_manual(git_repo, launcher):
     before = sorted(p.name for p in (git_repo / ".husky").iterdir())
     report = install(git_repo, launcher)
     assert report.installed == [] and set(report.manual) == set(HOOKS)
-    assert report.manual["post-commit"] == manual_line("post-commit", launcher, "darwin")
+    assert report.manual["post-commit"] == manual_line("post-commit", launcher, sys.platform)
     assert sorted(p.name for p in (git_repo / ".husky").iterdir()) == before
     assert husky.read_text() == "#!/bin/sh\nnpx lint-staged\n"
     assert not any((_hooks(git_repo) / h).exists() for h in HOOKS)

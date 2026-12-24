@@ -2,3 +2,8 @@
 /bin/ctx text eol=lf
 *.sh text eol=lf
 *.cmd text eol=crlf
+# Patches and test data hold LF, and tests compare their bytes and sizes.
+*.patch text eol=lf
+/eval/** text eol=lf
+/tests/fixtures/** text eol=lf
+*.bundle -text

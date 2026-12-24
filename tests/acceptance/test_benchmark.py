@@ -450,7 +450,7 @@ def test_absent_must_be_a_list_of_strings(tmp_path):
 
 def test_the_dry_run_prints_the_subject_and_the_report_goes_to_its_runs_folder(capsys):
     assert bm.main(["--dry-run", "--tasks", "bar-width"]) == 0
-    out = capsys.readouterr().out
+    out = capsys.readouterr().out.replace("\\", "/")
     for line in ("bundle: eval/stage2/repo.bundle at main", "suite: python -m unittest discover -s tests",
                  "setup: none", "extra tools: none", "recorded sessions from eval/stage2/corpus",
                  "report: eval/bench/runs/"):

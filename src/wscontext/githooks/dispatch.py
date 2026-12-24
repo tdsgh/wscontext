@@ -13,6 +13,7 @@ from wscontext.config import load_config
 from wscontext.githooks.handlers import HANDLERS
 from wscontext.githooks.install import STDIN_HOOKS
 from wscontext.redact.account import with_account_ids
+from wscontext.stdio import use_utf8
 from wscontext.store.paths import StorePaths
 
 
@@ -43,4 +44,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    use_utf8()
     sys.exit(main(sys.argv[1:]))

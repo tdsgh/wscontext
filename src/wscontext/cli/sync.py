@@ -3,8 +3,10 @@
 `ctx sync` and the `pre-push` hook are the only places that push it (ADR-008).
 """
 
+import json
 import re
 import sys
+import tomllib
 
 from wscontext.cli.init import default_config_toml
 from wscontext.cli.output import Reply, error
@@ -17,9 +19,10 @@ from wscontext.redact.account import with_account_ids
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import atomic_write
 
-SYNC_SECTION = re.compile(r"^\[sync\][ \t]*$", re.M)
-NEXT_SECTION = re.compile(r"^\[", re.M)
-REMOTE_LINE = re.compile(r"^[ \t]*remote[ \t]*=.*$", re.M)
+# `$` matches before `\n` only; the lookahead leaves the `\r` of a CRLF line after the match
+SYNC_SECTION = re.compile(r"^[ \t]*\[[ \t]*sync[ \t]*\][ \t]*(#[^\r\n]*)?(?=\r?$)", re.M)
+NEXT_SECTION = re.compile(r"^[ \t]*\[", re.M)
+REMOTE_VALUE = re.compile(r"""^([ \t]*remote[ \t]*=[ \t]*)("(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*')""", re.M)
 
 
 def add_arguments(parser) -> None:
@@ -31,19 +34,28 @@ def add_arguments(parser) -> None:
 
 
 def set_remote(text: str, name: str) -> str:
-    """`text` with `[sync] remote` set to `name`, in place or as a new line under `[sync]`."""
-    line = f'remote = "{name}"'
+    """`text` with `[sync] remote` set to `name`, in place or as a new line under `[sync]`; every
+    other byte stays. A ValueError when the result would not load back to `name`."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    value = json.dumps(name, ensure_ascii=False)
     head = SYNC_SECTION.search(text)
     if head is None:
-        return text.rstrip("\n") + f"\n\n[sync]\n{line}\n"
-    nxt = NEXT_SECTION.search(text, head.end())
-    body_end = nxt.start() if nxt else len(text)
-    body = text[head.end():body_end]
-    if REMOTE_LINE.search(body):
-        body = REMOTE_LINE.sub(lambda _: line, body, count=1)
+        sep = "" if not text else (eol if text.endswith("\n") else eol * 2)
+        new = f"{text}{sep}[sync]{eol}remote = {value}{eol}"
     else:
-        body = "\n" + line + body
-    return text[:head.end()] + body + text[body_end:]
+        nxt = NEXT_SECTION.search(text, head.end())
+        body_end = nxt.start() if nxt else len(text)
+        body, found = REMOTE_VALUE.subn(lambda m: m[1] + value, text[head.end():body_end], count=1)
+        if not found:
+            body = f"{eol}remote = {value}{body}"
+        new = text[:head.end()] + body + text[body_end:]
+    try:
+        back = tomllib.loads(new).get("sync", {}).get("remote")
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"edited config does not parse: {e}") from None
+    if back != name:
+        raise ValueError("edited config does not load back to the given remote")
+    return new
 
 
 def _legacy_removed(store: StorePaths, remote: str, before: str | None) -> list[str]:
@@ -67,8 +79,12 @@ def _setup(args, store: StorePaths) -> Reply:
         return error(f"{name!r} is not a configured Git remote{hint}; configured: "
                      + (", ".join(remotes) or "none"), args.json)
     path = store.committed / "config.toml"
-    text = path.read_text(encoding="utf-8") if path.exists() else default_config_toml()
-    atomic_write(path, set_remote(text, name).encode("utf-8"))
+    text = path.read_bytes().decode("utf-8") if path.exists() else default_config_toml()
+    try:
+        edited = set_remote(text, name)
+    except ValueError as e:
+        return error(f"{e}; .wscontext/config.toml is unchanged. Set [sync] remote there by hand", args.json)
+    atomic_write(path, edited.encode("utf-8"))
     lines = [f"sync remote set to {name} in .wscontext/config.toml; commit that file so teammates inherit it"]
     legacy = read_tip(store, sync.legacy_tracking_ref(name))
     try:

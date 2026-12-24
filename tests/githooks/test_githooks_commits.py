@@ -1,4 +1,3 @@
-import os
 import sys
 import time
 
@@ -7,7 +6,8 @@ from githook_support import (activate, checkpoint, deactivate, git_run, head, is
 
 from conftest import run_git
 
-from wscontext.capture.state import read_json, active_path, turn_state_path, worktree_key
+from wscontext.capture.handlers import user_prompt_submit
+from wscontext.capture.state import read_json, active_path, worktree_key
 from wscontext.config import load_config
 from wscontext.githooks import dispatch, handlers
 from wscontext.githooks.install import install
@@ -73,9 +73,9 @@ def test_stale_session_is_not_linked_until_it_is_active_again(repo):
     activate(store, "s-old", minutes_ago=180)
     _commit(repo, "b.txt")
     assert trailers(repo) == []
-    turn = turn_state_path(store, "s-old")
-    turn.parent.mkdir(parents=True, exist_ok=True)
-    turn.write_text("{}\n")  # a prompt or tool call just now
+    wait_log(store, "worker:sweep")  # the commit started it; it finalizes the idle session
+    activate(store, "s-old", minutes_ago=180)
+    user_prompt_submit(store, load_config(repo), {"session_id": "s-old"})  # a prompt just now
     _commit(repo, "c.txt")
     assert trailers(repo) == ["s-old"]
 
@@ -100,7 +100,7 @@ def test_editor_commit_is_linked_and_an_untouched_editor_still_aborts(repo, tmp_
     before = head(repo)
     aborted = git_run(repo, "commit", env={"GIT_EDITOR": "true"})
     assert aborted.returncode != 0 and head(repo) == before
-    done = git_run(repo, "commit", env={"GIT_EDITOR": str(editor)})
+    done = git_run(repo, "commit", env={"GIT_EDITOR": editor.as_posix()})
     assert done.returncode == 0, done.stderr
     assert git_run(repo, "log", "-1", "--format=%s").stdout.strip() == "typed subject"
     assert trailers(repo) == ["s-ed"]
@@ -253,7 +253,7 @@ def test_real_hook_environment_in_a_linked_worktree(git_repo, launcher, tmp_path
     sha = head(wt)
     env = dict(line.split("=", 1) for line in
                (git_repo / ".git" / "hook-env").read_text().splitlines())
-    assert env["GIT_DIR"].endswith(os.path.join(".git", "worktrees", "wt"))
+    assert env["GIT_DIR"].endswith(".git/worktrees/wt")
     assert env["GIT_INDEX_FILE"].endswith("index.lock")
     wait_log(store, "worker:git-checkpoint")
     assert trailers(wt) == ["s-wt"] and checkpoint(store, sha).session_ids == ["s-wt"]

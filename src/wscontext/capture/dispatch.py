@@ -12,6 +12,7 @@ from wscontext.capture.state import setup_state
 from wscontext.config import Config, load_config
 from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
+from wscontext.stdio import use_utf8
 from wscontext.store.paths import StorePaths, is_safe_name
 
 # Some clients (the VS Code panel) do not show systemMessage, so the agent repeats the notice.
@@ -111,4 +112,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    use_utf8()
     sys.exit(main(sys.argv[1:]))

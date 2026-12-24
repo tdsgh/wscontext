@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from cli_support import isolated_git, spawned  # noqa: F401
-from conftest import run_git
+from conftest import run_git, script_command, sh_path
 
 from wscontext.cli import init as ctx_init
 from wscontext.cli.main import main
@@ -41,9 +41,9 @@ def plugin(tmp_path: Path) -> dict[str, Path]:
     launcher.chmod(0o755)
     data = tmp_path / "data"
     data.mkdir()
-    (data / "plugin-root").write_text(str(root))
+    (data / "plugin-root").write_text(root.as_posix())
     (data / "venv").mkdir()
-    (data / "venv" / ".lock-hash").write_text(f"{root} 1 2")
+    (data / "venv" / ".lock-hash").write_text(f"{root.as_posix()} 1 2")  # as bin/ctx writes it
     return {"root": root, "data": data}
 
 
@@ -83,7 +83,7 @@ def test_init_doctor_uninstall_roundtrip(repo, opts, plugin, capsys):
     for name in HOOKS:
         assert (repo / ".git" / "hooks" / name).exists()
     stable = plugin["data"] / "bin" / "ctx"
-    assert str(stable) in (repo / ".git" / "hooks" / "pre-push").read_text()
+    assert stable.as_posix() in (repo / ".git" / "hooks" / "pre-push").read_text()
     claude_md = (repo / "CLAUDE.md").read_text()
     assert claude_md.startswith("# Mine\n\nKeep this.\n") and "`ctx why" in claude_md
 
@@ -182,6 +182,35 @@ def test_block_replacement_keeps_surrounding_text():
     assert ctx_init.remove_block(updated) == "top\n\nbottom\n"
 
 
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("before", ["# Mine\n\nKeep this.\n", "\n\n# Mine\n\n\n", "# Mine\nno last line end"],
+                         ids=["plain", "blank-lines-around", "no-last-line-end"])
+def test_init_and_uninstall_keep_every_other_byte_of_claude_md(repo, opts, capsys, eol, before):
+    path = repo / "CLAUDE.md"
+    before = before.replace("\n", eol)
+    path.write_bytes(before.encode())
+    ctx(capsys, *opts, "init")
+    first = path.read_bytes().decode()
+    assert first.startswith(before) and first.count("\n") == first.count(eol)
+    assert "CLAUDE.md block already present" in ctx(capsys, *opts, "init")[1]
+    assert path.read_bytes().decode() == first
+    assert "[  OK] claude.md block" in ctx(capsys, *opts, "doctor")[1]
+    ctx(capsys, "uninstall")
+    # `init` had to end the last line; whether it was ended before is not recorded
+    assert path.read_bytes().decode() == (before if before.endswith("\n") else before + eol)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_block_update_and_removal_touch_the_block_only(eol):
+    old = f"{ctx_init.BLOCK_BEGIN}\nold\n{ctx_init.BLOCK_END}"
+    new = ctx_init.claude_block().removesuffix("\n")
+    for head, tail, left in [("top\n\n", "\n\n\nbottom", "top\n\n\nbottom"),
+                             ("top\n", "\nbottom\n", "top\nbottom\n"), ("top\n\n", "", "top\n")]:
+        text = (head + old + tail).replace("\n", eol)
+        assert ctx_init.set_block(text) == (head + new + tail).replace("\n", eol)
+        assert ctx_init.remove_block(text) == left.replace("\n", eol)
+
+
 def test_init_without_a_launcher_is_an_error(repo, capsys):
     code, _, err = ctx(capsys, "init")
     assert code == 1 and "plugin launcher" in err
@@ -194,7 +223,7 @@ def test_init_launcher_option_for_development(repo, tmp_path, capsys):
     launcher.chmod(0o755)
     code, _, _ = ctx(capsys, "init", "--launcher", str(launcher))
     assert code == 0
-    assert str(launcher) in (repo / ".git" / "hooks" / "post-commit").read_text()
+    assert launcher.as_posix() in (repo / ".git" / "hooks" / "post-commit").read_text()
 
 
 def test_init_reports_hooks_it_cannot_manage(repo, opts, capsys):
@@ -223,18 +252,18 @@ def test_stable_launcher_forwards_to_the_recorded_plugin_root(tmp_path):
     (data / "bin").mkdir(parents=True)
     (root / "bin" / "ctx").write_text('#!/bin/sh\nprintf "%s|" "$@"\n')
     (root / "bin" / "ctx").chmod(0o755)
-    (data / "plugin-root").write_text(str(root))
+    (data / "plugin-root").write_text(root.as_posix())
     stable = ctx_init.write_stable_launcher(data)
-    out = subprocess.run([str(stable), "git-hook", "post-commit"], capture_output=True, text=True,
+    out = subprocess.run([*script_command(stable), "git-hook", "post-commit"], capture_output=True, text=True,
                          cwd=tmp_path)
-    assert out.stdout == f"--plugin-data|{data}|git-hook|post-commit|"
+    assert out.stdout == f"--plugin-data|{sh_path(data)}|git-hook|post-commit|"
     # an update moves the plugin root; the stable launcher follows without being rewritten
     new = tmp_path / "root2"
     (new / "bin").mkdir(parents=True)
     (new / "bin" / "ctx").write_text('#!/bin/sh\necho new\n')
     (new / "bin" / "ctx").chmod(0o755)
-    (data / "plugin-root").write_text(str(new))
-    assert subprocess.run([str(stable)], capture_output=True, text=True).stdout == "new\n"
+    (data / "plugin-root").write_text(new.as_posix())
+    assert subprocess.run(script_command(stable), capture_output=True, text=True).stdout == "new\n"
 
 
 @pytest.mark.parametrize("platform", ["win32", "linux", "darwin"])
@@ -257,8 +286,9 @@ def test_doctor_flags_a_launcher_inside_the_plugin_cache(repo, plugin, capsys):
 def test_doctor_detects_a_stale_launcher(repo, opts, plugin, capsys):
     ctx(capsys, *opts, "init")
     hook = repo / ".git" / "hooks" / "pre-push"
-    stable = str(plugin["data"] / "bin" / "ctx")
+    stable = (plugin["data"] / "bin" / "ctx").as_posix()
     cache = "/home/u/.claude/plugins/cache/wscontext/wscontext/0.1.0/bin/ctx"
+    assert stable in hook.read_text()
     hook.write_text(hook.read_text().replace(stable, cache))
     code, out, _ = ctx(capsys, *opts, "doctor")
     assert code == 1
@@ -325,6 +355,43 @@ def test_set_remote_edits_the_sync_section_only():
         assert tomllib.loads(updated)["retention"] == tomllib.loads(text)["retention"]
         assert updated.count("remote =") == 1
     assert tomllib.loads(set_remote("", "origin")) == {"sync": {"remote": "origin"}}
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("before, after", [
+    ("[sync]  # mine\nfetch_throttle_seconds = 1\n[graph]\n",
+     '[sync]  # mine\nremote = "up"\nfetch_throttle_seconds = 1\n[graph]\n'),
+    ('  [ sync ]\n  remote = "old"  # why\n\n  [graph]\n', '  [ sync ]\n  remote = "up"  # why\n\n  [graph]\n'),
+    ("[graph]\n[sync]", '[graph]\n[sync]\nremote = "up"'),
+    ("[graph]\n\n\n", '[graph]\n\n\n\n[sync]\nremote = "up"\n'),
+    ("[graph]\n[store]", '[graph]\n[store]\n\n[sync]\nremote = "up"\n'),
+], ids=["header-comment", "indented-value-comment", "header-last-line", "no-table", "no-table-no-line-end"])
+def test_set_remote_keeps_every_other_byte(eol, before, after):
+    assert set_remote(before.replace("\n", eol), "up") == after.replace("\n", eol)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_sync_setup_edits_a_config_with_a_header_comment(shared_remote, monkeypatch, spawned, capsys, eol):
+    _, a, _ = shared_remote
+    monkeypatch.chdir(a)
+    path = a / ".wscontext" / "config.toml"
+    path.parent.mkdir()
+    path.write_bytes(f"[sync]  # sharing{eol}[graph]{eol}".encode())
+    code, out, _ = ctx(capsys, "sync", "--setup")
+    assert code == 0, out
+    assert path.read_bytes() == f'[sync]  # sharing{eol}remote = "origin"{eol}[graph]{eol}'.encode()
+    assert load_config(a).sync.remote == "origin"
+
+
+def test_sync_setup_leaves_a_config_it_cannot_edit_unchanged(shared_remote, monkeypatch, spawned, capsys):
+    _, a, _ = shared_remote
+    monkeypatch.chdir(a)
+    path = a / ".wscontext" / "config.toml"
+    path.parent.mkdir()
+    path.write_text("sync = { fetch_throttle_seconds = 1 }\n")
+    code, _, err = ctx(capsys, "sync", "--setup")
+    assert code == 1 and "does not parse" in err and "unchanged" in err
+    assert path.read_text() == "sync = { fetch_throttle_seconds = 1 }\n"
 
 
 def test_sync_setup_validates_the_remote_name(repo, capsys):

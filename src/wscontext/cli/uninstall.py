@@ -24,7 +24,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         lines.append("no wscontext Git hooks found")
     claude_md = store.root / "CLAUDE.md"
     if claude_md.exists():
-        before = claude_md.read_text(encoding="utf-8")
+        before = claude_md.read_bytes().decode("utf-8")
         after = remove_block(before)
         if after != before:
             if after:

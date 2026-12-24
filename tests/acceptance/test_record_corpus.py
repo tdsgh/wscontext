@@ -70,6 +70,14 @@ def task(n: int, branch: str = "main", merge: bool = False) -> rc.Task:
 STORY = [task(1), task(2), task(3, "feat"), task(4, "feat", merge=True), task(5)]
 
 
+@pytest.fixture(autouse=True)
+def isolated_git(monkeypatch):
+    """`run_git` reads the Git configuration the recorder's own calls read. With the system one,
+    Git for Windows commits with `core.autocrlf` and the recorder sees changed files."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
 def new_acc(tmp_path: Path, behaviour: dict[str, str]) -> FakeAcc:
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_EDITOR": "true"}
     return FakeAcc(tmp_path, None, None, 1.0, env, behaviour=behaviour)
@@ -295,4 +303,5 @@ def test_the_privacy_scan_rejects_account_identifier_keys_whatever_their_value(t
     (tmp_path / "raw").mkdir()
     (tmp_path / "raw" / "a.jsonl").write_text(json.dumps({"type": "x", "organizationUuid": "any"}) + "\n")
     (tmp_path / "raw" / "b.jsonl").write_text(json.dumps({"type": "x", "content": "no keys here"}) + "\n")
-    assert rc.scan_files(tmp_path, rc.forbidden()) == ["account identifier (organizationUuid) in raw/a.jsonl"]
+    found = [p.replace("\\", "/") for p in rc.scan_files(tmp_path, rc.forbidden())]
+    assert found == ["account identifier (organizationUuid) in raw/a.jsonl"]

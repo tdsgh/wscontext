@@ -176,6 +176,43 @@ def test_set_document_paths_writes_nothing_when_the_result_is_bad(tmp_path):
     assert path.read_text() == '[documents]\npaths = "x"\n'
 
 
+NEW_PATHS = 'paths = [\n  "n.md",\n]'
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("before, after", [
+    ("[documents]\n[graph]\nexclude = []\n",
+     f"[documents]\n{NEW_PATHS}\n[graph]\nexclude = []\n"),
+    ("[documents]  # mine\n[graph]\nexclude = []\n",
+     f"[documents]  # mine\n{NEW_PATHS}\n[graph]\nexclude = []\n"),
+    ('[documents]\npaths = [\n  "x.md",  # why ]\n  "y.md",\n]\n\n[graph]\n',
+     f"[documents]\n{NEW_PATHS}\n\n[graph]\n"),
+    ("[retention]\nraw_days = 1\n[documents]",
+     f"[retention]\nraw_days = 1\n[documents]\n{NEW_PATHS}"),
+    ("[retention]\nraw_days = 1\n",
+     f"[retention]\nraw_days = 1\n\n[documents]\n{NEW_PATHS}\n"),
+    ("[retention]\nraw_days = 1",
+     f"[retention]\nraw_days = 1\n\n[documents]\n{NEW_PATHS}\n"),
+], ids=["header", "header-comment", "multi-line", "header-last-line", "no-table", "no-table-no-newline"])
+def test_set_document_paths_keeps_the_line_ends(tmp_path, eol, before, after):
+    path = _cfg(tmp_path, before.replace("\n", eol))
+    set_document_paths(tmp_path, ["n.md"])
+    assert path.read_bytes() == after.replace("\n", eol).encode()
+    assert load_config(tmp_path).documents.paths == ("n.md",)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("before, after", [
+    ('[documents]\npaths = [\n  "x.md",\n]\n[graph]\n', "[documents]\npaths = []\n[graph]\n"),
+    ("[documents] # mine\n", "[documents] # mine\npaths = []\n"),
+    ("[graph]\n", "[graph]\n\n[documents]\npaths = []\n"),
+], ids=["replace", "add-key", "add-table"])
+def test_set_document_paths_empty_list_keeps_the_line_ends(tmp_path, eol, before, after):
+    path = _cfg(tmp_path, before.replace("\n", eol))
+    set_document_paths(tmp_path, [])
+    assert path.read_bytes() == after.replace("\n", eol).encode()
+
+
 def test_distill_and_search_defaults_and_overrides(tmp_path):
     from wscontext.cli.init import default_config_toml
 

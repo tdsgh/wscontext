@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -7,6 +8,26 @@ import pytest
 def run_git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
                           text=True).stdout
+
+
+def git_sh() -> str:
+    """The `sh` of Git for Windows, with its tools on PATH, as Claude Code and Git start it."""
+    exec_path = subprocess.run(["git", "--exec-path"], check=True, capture_output=True, text=True).stdout.strip()
+    return str(Path(exec_path).parents[2] / "bin" / "sh.exe")
+
+
+def script_command(script: Path) -> list[str]:
+    """The command that starts an `sh` script: the script itself, or Git's `sh` on Windows,
+    where only Git's own programs can start one directly."""
+    return [git_sh(), script.as_posix()] if os.name == "nt" else [str(script)]
+
+
+def sh_path(path: Path) -> str:
+    """`path` as `sh` writes it: `/c/...` or `/tmp/...` in Git's `sh` on Windows."""
+    if os.name != "nt":
+        return str(path)
+    return subprocess.run([git_sh(), "-c", 'cygpath -u "$1"', "sh", path.as_posix()], check=True,
+                          capture_output=True, text=True).stdout.strip()
 
 
 def put_store_file(local: Path, rel: str, data: bytes) -> Path:

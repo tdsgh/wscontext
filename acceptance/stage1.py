@@ -141,8 +141,11 @@ class Acc:
 
     def run(self, cmd: list[str], cwd: Path, stdin: str | None = None, timeout: float = 120,
             env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True,
-                              timeout=timeout, env={**self.env, **(env or {})})
+        # bytes: in text mode Windows sends `\n` as `\r\n`, and Git reads the `\r` as part of a path
+        done = subprocess.run(cmd, cwd=cwd, input=None if stdin is None else stdin.encode("utf-8"),
+                              capture_output=True, timeout=timeout, env={**self.env, **(env or {})})
+        done.stdout, done.stderr = (out.decode("utf-8").replace("\r\n", "\n") for out in (done.stdout, done.stderr))
+        return done
 
     def git(self, cwd: Path, *args: str, ok: bool = True, env: dict[str, str] | None = None) -> str:
         done = self.run(["git", *args], cwd, env=env)

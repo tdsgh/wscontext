@@ -423,11 +423,11 @@ def test_secrets_and_account_ids_are_redacted_everywhere(store, git_repo):
     assert SECRET not in title and ACCT_ID not in title
     assert "[REDACTED:" in title and "[REDACTED:account-id]" in title
     run(store, Config(), offer, offer.items, [])
-    texts = {str(p): p.read_bytes() for p in store.local.rglob("*") if p.is_file()}
+    texts = {p.as_posix(): p.read_bytes() for p in store.local.rglob("*") if p.is_file()}
     for rel, (_, sha, _) in ls_blobs(store, read_tip(store)).items():
         texts["branch:" + rel] = subprocess.run(["git", "cat-file", "blob", sha], cwd=git_repo,
                                                 capture_output=True).stdout
-    [raw] = [v for k, v in texts.items() if "raw/sessions" in k and k.startswith("/")]
+    [raw] = [v for k, v in texts.items() if "raw/sessions" in k and not k.startswith("branch:")]
     assert b"[REDACTED:account-id]" in raw and b"[REDACTED:" in raw
     for name, data in texts.items():
         for secret in (SECRET, ACCT_ID, ORG_ID):

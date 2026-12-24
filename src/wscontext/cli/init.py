@@ -9,6 +9,7 @@ launcher run refreshes it, so an update does not strand the hooks.
 
 import dataclasses
 import os
+import re
 from pathlib import Path
 
 from wscontext.capture import importer
@@ -94,22 +95,24 @@ def default_config_toml() -> str:
 
 
 def set_block(text: str, retrieval: bool = True) -> str:
-    """`text` with the wscontext block added, or replaced in place when already there."""
-    block = claude_block(retrieval)
+    """`text` with the wscontext block added, or replaced in place when already there. The block
+    takes the line ends of `text`; every other byte stays."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    block = claude_block(retrieval).replace("\n", eol)
     start, end = text.find(BLOCK_BEGIN), text.find(BLOCK_END)
     if start != -1 and end > start:
-        return text[:start] + block + text[end + len(BLOCK_END):].removeprefix("\n")
-    if text and not text.endswith("\n"):
-        text += "\n"
-    return text + ("\n" if text else "") + block
+        return text[:start] + block.removesuffix(eol) + text[end + len(BLOCK_END):]
+    sep = "" if not text else (eol if text.endswith("\n") else eol * 2)
+    return text + sep + block
 
 
 def remove_block(text: str) -> str:
+    """`text` without the block, its line end and the blank line `set_block` puts before it."""
     start, end = text.find(BLOCK_BEGIN), text.find(BLOCK_END)
     if start == -1 or end < start:
         return text
-    parts = [text[:start].strip("\n"), text[end + len(BLOCK_END):].strip("\n")]
-    return "\n\n".join(p for p in parts if p) + ("\n" if any(parts) else "")
+    before = re.sub(r"(?<=\n)\r?\n\Z", "", text[:start])
+    return before + re.sub(r"\A\r?\n", "", text[end + len(BLOCK_END):])
 
 
 def add_arguments(parser) -> None:
@@ -149,7 +152,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         lines.append("not installed, an original is already parked as <hook>.pre-wscontext: "
                      + ", ".join(report.conflicts))
     claude_md = store.root / "CLAUDE.md"
-    before = claude_md.read_text(encoding="utf-8") if claude_md.exists() else ""
+    before = claude_md.read_bytes().decode("utf-8") if claude_md.exists() else ""
     configured = load_config(store.root)
     after = set_block(before, configured.retrieval.enabled)
     if after != before:

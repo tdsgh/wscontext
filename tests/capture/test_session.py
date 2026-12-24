@@ -139,7 +139,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from wscontext.adapters.claude_code import measure
-from wscontext.capture import dispatch, worker
+from wscontext.capture import dispatch, handlers, worker
 from wscontext.capture.state import active_path, read_json, turn_state_path, update_json, worktree_key
 from wscontext.config import Config, load_config
 from wscontext.githooks.handlers import link_sessions
@@ -246,6 +246,23 @@ def test_a_prompt_after_idle_finalization_makes_the_session_active_again(hook):
     worker.run("sweep", "", "", str(store.root))
     assert "sess-cap1" not in read_json(active_path(store)).get(str(store.root), {})
     hook("UserPromptSubmit", "user_prompt_submit")
+    assert "sess-cap1" in read_json(active_path(store))[str(store.root)]
+
+
+def test_a_sweep_during_a_prompt_does_not_drop_the_session(hook, monkeypatch):
+    store = hook.store
+    run_session(hook, end=False)
+    make_idle(store, "sess-cap1")
+    update_state = handlers._update_state
+
+    def sweep_then_update(*args) -> None:
+        monkeypatch.setattr(handlers, "_update_state", update_state)
+        worker.run("sweep", "", "", str(store.root))
+        update_state(*args)
+
+    monkeypatch.setattr(handlers, "_update_state", sweep_then_update)
+    handlers.user_prompt_submit(store, Config(), {"session_id": "sess-cap1"})
+    assert worker_lines(store, "worker:sweep")[-1]["finalized"] == ["sess-cap1"]
     assert "sess-cap1" in read_json(active_path(store))[str(store.root)]
 
 
@@ -392,7 +409,7 @@ def _leaky_transcript(transcript, owner_line: bool) -> None:
 
 def _store_texts(hook, git_repo):
     store = hook.store
-    texts = {str(p): p.read_bytes() for p in store.local.rglob("*") if p.is_file()}
+    texts = {p.as_posix(): p.read_bytes() for p in store.local.rglob("*") if p.is_file()}
     for rel, (_, sha, _) in ls_blobs(store, read_tip(store)).items():
         texts["branch:" + rel] = subprocess.run(["git", "cat-file", "blob", sha], cwd=git_repo,
                                                 capture_output=True).stdout

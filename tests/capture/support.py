@@ -35,8 +35,19 @@ def capture_on(git_repo: Path) -> None:
 
 @pytest.fixture
 def hook(git_repo: Path, capture_on, transcript: Path, monkeypatch):
-    """Fire a recorded hook input through the dispatcher; workers run inline."""
-    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd: worker.run(*args))
+    """Fire a recorded hook input through the dispatcher; the workers a hook starts run in this
+    process after it returns, outside its time budget, as the detached ones do."""
+    started: list[list[str]] = []
+    dispatch_run = dispatch.run
+
+    def run_then_work(event: str, raw: str) -> dict:
+        entry = dispatch_run(event, raw)
+        while started:
+            worker.run(*started.pop(0))
+        return entry
+
+    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd: started.append(args))
+    monkeypatch.setattr(dispatch, "run", run_then_work)
     store = StorePaths.resolve(git_repo)
 
     def fire(event: str, fixture: str) -> dict:

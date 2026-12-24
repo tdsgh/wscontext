@@ -191,7 +191,8 @@ def set_document_paths(root: Path, paths: list[str]) -> None:
         value = "[" + eol + "".join(f"  {json.dumps(p, ensure_ascii=False)},{eol}" for p in paths) + "]"
     else:
         value = "[]"
-    header = re.search(r"^[ \t]*\[documents\][ \t]*(#[^\n]*)?$", text, re.M)
+    # `$` matches before `\n` only; the lookahead leaves the `\r` of a CRLF line after the match
+    header = re.search(r"^[ \t]*\[documents\][ \t]*(#[^\r\n]*)?(?=\r?$)", text, re.M)
     if header is None:
         sep = "" if not text else (eol if text.endswith("\n") else eol * 2)
         new = f"{text}{sep}[documents]{eol}paths = {value}{eol}"

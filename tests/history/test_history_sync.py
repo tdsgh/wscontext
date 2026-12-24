@@ -591,9 +591,6 @@ def test_a_successful_push_clears_the_push_failed_notice_and_a_failed_one_keeps_
 
 
 def test_a_rejected_push_records_the_refusal_line_not_the_url(shared_remote):
-    import sys
-    if sys.platform == "win32":
-        pytest.skip("the rejecting hook is a shell script")
     bare, a, _ = shared_remote
     sa = StorePaths.resolve(a)
     _record(sa, "s-a")

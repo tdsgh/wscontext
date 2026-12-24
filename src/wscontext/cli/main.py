@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+from wscontext.stdio import use_utf8
+
 # Read and admin commands: name -> module with `add_arguments(parser)` and `run(args, store, config)`.
 COMMANDS = {
     "why": "wscontext.cli.why",
@@ -73,9 +75,9 @@ def _log_call(store, config, argv: list[str], reply, started: float) -> None:
         append_log(store, config, CTX_CALLS_LOG, {
             "ts": now_iso(), "source": "cli", "cwd": str(Path.cwd()), "argv": argv, "exit": reply.code,
             "ms": round((time.monotonic() - started) * 1000),
-            "output_bytes": len(reply.text.encode("utf-8")),
+            "output_bytes": len(reply.text.encode("utf-8", "backslashreplace")),
             "results": reply.results, "flags": reply.flags})
-    except OSError:
+    except (OSError, UnicodeError):  # an argument that is not text cannot be logged
         pass
 
 
@@ -98,6 +100,7 @@ def _migrate(store) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    use_utf8()
     argv = list(sys.argv[1:] if argv is None else argv)
     lead: list[str] = []
     launcher: dict[str, str] = {}

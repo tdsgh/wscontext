@@ -15,7 +15,7 @@ from wscontext.githooks.install import install
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, read_checkpoint
 
-# Runs a command on a fresh pseudo-terminal that becomes its controlling terminal,
+# POSIX: runs a command on a fresh pseudo-terminal that becomes its controlling terminal,
 # so anything that prompts on /dev/tty blocks exactly as in an interactive shell.
 PTY_RUN = """\
 import os, pty, sys
@@ -69,6 +69,11 @@ def git_run(cwd: Path, *args: str, env: dict | None = None) -> subprocess.Comple
 
 
 def pty_run(tmp_path: Path, cwd: Path, *cmd: str, timeout: float) -> int:
+    """Run a command on a terminal of its own, where a prompt waits for an answer."""
+    if os.name == "nt":  # a new console, hidden; no stream is redirected, so all three are the console
+        hidden = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW)
+        return subprocess.run(cmd, cwd=cwd, timeout=timeout, startupinfo=hidden,
+                              creationflags=subprocess.CREATE_NEW_CONSOLE).returncode
     script = tmp_path / "pty_run.py"
     script.write_text(PTY_RUN)
     return subprocess.run([sys.executable, str(script), *cmd], cwd=cwd, capture_output=True,

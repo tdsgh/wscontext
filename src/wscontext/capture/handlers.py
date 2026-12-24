@@ -70,11 +70,6 @@ def user_prompt_submit(store: StorePaths, config: Config,
     by kind."""
     sid = payload["session_id"]
     key = worktree_key(store, config)
-    sessions = read_json(active_path(store)).get(key)
-    if not isinstance(sessions, dict) or sid not in sessions:
-        # finalized after going idle, and continued without a new SessionStart
-        update_json(active_path(store), lambda d: d.setdefault(key, {}).setdefault(sid, now_iso()),
-                    config)
 
     def start(d: dict) -> None:
         d.setdefault("turns", []).append({"started_at": now_iso(), "ended_at": None})
@@ -85,6 +80,14 @@ def user_prompt_submit(store: StorePaths, config: Config,
             first = not read_session(store, sid).turns  # a continued session had its brief
         except (OSError, RecordError):
             pass
+    # The turn first, then the check: a sweep running now sees the turn and keeps the session,
+    # or has already dropped it and the check puts it back.
+    _update_state(store, config, payload, start)
+    sessions = read_json(active_path(store)).get(key)
+    if not isinstance(sessions, dict) or sid not in sessions:
+        # finalized after going idle, and continued without a new SessionStart
+        update_json(active_path(store), lambda d: d.setdefault(key, {}).setdefault(sid, now_iso()),
+                    config)
     prompt = payload.get("prompt")
     result = None
     if first and isinstance(prompt, str) and prompt:
@@ -92,7 +95,6 @@ def user_prompt_submit(store: StorePaths, config: Config,
             result = brief.build_prompt(store, config, sid, prompt)
         except Exception:
             pass  # no prompt brief; the turn is still recorded
-    _update_state(store, config, payload, start)
     if result:
         text, sessions = result
         _update_state(store, config, payload, lambda d: d.update(
