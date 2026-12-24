@@ -15,10 +15,11 @@ It prints each session's cost, the median cost per session and the `daily_notice
 median gives (10 times the median, rounded up). It stops after 3 failed sessions in a row.
 
 `--dry-run` lists the sessions in the order they would be distilled with their input sizes, and
-calls nothing. The copy is a separate phase: it runs only when every session was distilled, or
-with `--copy-partial`; it refuses to replace records already in the corpus without `--force`,
-writes to a side folder and renames it into place, and fails, writing nothing, when a file holds
-the home directory path. A failed run leaves the corpus as it was.
+calls nothing. A finished session with no stored transcript cannot be distilled: it is listed and
+left out. The copy is a separate phase: it runs only when every session that has a transcript was
+distilled, or with `--copy-partial`; it refuses to replace records already in the corpus without
+`--force`, writes to a side folder and renames it into place, and fails, writing nothing, when a
+file holds the home directory path. A failed run leaves the corpus as it was.
 
 `--limit N` distills only the first N sessions (a trial, a few cents); it copies nothing without
 `--copy-partial`.
@@ -67,10 +68,15 @@ def prepare(root: Path, corpus: Path) -> tuple[StorePaths, Config]:
     return store, config
 
 
-def plan(store: StorePaths, config: Config, limit: int | None) -> list:
-    """The sessions to distill, oldest first."""
-    sources = [find(store, config, r.session_id) for r in reversed(finished_sessions(store))]
-    return sources[:limit] if limit else sources
+def plan(store: StorePaths, config: Config) -> tuple[list, list[str]]:
+    """The sessions to distill, oldest first, and the IDs of those with no stored transcript."""
+    sources, bare = [], []
+    for record in reversed(finished_sessions(store)):
+        try:
+            sources.append(find(store, config, record.session_id))
+        except LookupError:  # a listed session is finished, so only its stored copy is missing
+            bare.append(record.session_id)
+    return sources, bare
 
 
 def run_distiller(store: StorePaths, config: Config, sources: list, total_usd: float,
@@ -180,7 +186,12 @@ def main(argv: list[str] | None = None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="wscontext-decisions-"))
     try:
         store, config = prepare(tmp / "repo", corpus)
-        sources = plan(store, config, args.limit)
+        found, bare = plan(store, config)
+        sources = found[:args.limit] if args.limit else found
+        if bare:
+            print(f"left out, no stored transcript: {len(bare)} session(s)")
+            for sid in bare:
+                print(f"    {sid}")
         if args.dry_run:
             print(f"model {config.distill.model}; at most ${MAX_ITEM_USD} per session, "
                   f"${args.max_total_usd:.2f} in total; nothing is called")
@@ -196,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         report(result)
         complete = (not result["failed"] and not result["missed"]
-                    and len(result["done"]) == len(finished_sessions(store)))
+                    and len(result["done"]) == len(found))
         if not (complete or args.copy_partial):
             print("not copied: not every session was distilled (--copy-partial copies anyway); "
                   f"the corpus is unchanged. Temporary store: {tmp if args.keep else 'removed'}")

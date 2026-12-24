@@ -21,7 +21,8 @@ from `ctx stats session` in that clone and from claude's own result line (turns,
 
 Spends API usage: one session per task, per arm, per run (10 tasks x 2 arms = 20 sessions per run
 for the default subject), each capped by --max-budget-usd. `--dry-run`, `--list` and
-`--verify-checks` make no claude call: `--dry-run` validates the tasks and prints the plan;
+`--verify-checks` make no claude call: `--dry-run` validates the tasks and prints the plan, with the
+sessions and decision records the store holds;
 `--verify-checks` runs each check against the untouched subject (it must fail) and with
 <subject>/solutions/<task>.patch applied (it must pass), and fails when a task's `absent` string is
 in the subject's tracked files or commit log, offline, without the plugin.
@@ -50,6 +51,8 @@ from pathlib import Path
 from record_corpus import ROOT, STORY_TOOLS, end_session, isolation
 from stage1 import PLUGIN_ID, Acc, Fail, check, locate_plugin, wait_for
 from stage2 import set_config
+from wscontext.store import decisions
+from wscontext.store.paths import StorePaths
 
 BENCH = ROOT / "eval" / "bench"  # the default subject
 ARMS = ("off", "on")  # the order each task runs in
@@ -441,6 +444,15 @@ def verify_checks(acc: Acc, subject: Subject, tasks: list[Task]) -> list[str]:
     return problems
 
 
+def decision_records(store: Path) -> str:
+    """The decision records in force in a subject's store folder, by status. Reads files only."""
+    paths = StorePaths(root=store, committed=store / ".wscontext", local=store, raw=store / "raw",
+                       records=store / "records", index=store / "index", state=store / "state",
+                       logs=store / "logs")
+    found = [c.status for c in decisions.current(paths)]
+    return f"{len(found)} ({found.count('active')} active, {found.count('superseded')} superseded)"
+
+
 def print_plan(subject: Subject, tasks: list[Task], runs: int, budget: float, model: str | None, env: dict,
                out: Path) -> None:
     sessions = len(tasks) * len(ARMS) * runs
@@ -450,7 +462,8 @@ def print_plan(subject: Subject, tasks: list[Task], runs: int, budget: float, mo
           "(an upper bound, not an estimate)")
     sessions = len(list((subject.store / "records" / "sessions").glob("*.json")))
     print(f"subject: {rel(subject.dir)}\n  bundle: {rel(subject.bundle)} at {subject.branch}\n"
-          f"  store: {sessions} recorded sessions from {rel(subject.store)}\n  suite: {subject.suite}\n"
+          f"  store: {sessions} recorded sessions from {rel(subject.store)}\n"
+          f"  decision records: {decision_records(subject.store)}\n  suite: {subject.suite}\n"
           f"  setup: {subject.setup}\n  extra tools: {subject.tools or 'none'}\n\ntasks:")
     for t in tasks:
         print(f"  {t.id:22} {t.kind:8} {t.check}")

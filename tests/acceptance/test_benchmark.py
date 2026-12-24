@@ -24,6 +24,7 @@ from wscontext.cli.main import main as ctx_main
 from wscontext.capture import worker
 from wscontext.config import Config, load_config
 from wscontext.history.branch import commit_paths
+from wscontext.store.decisions import Decision, DecisionEvent, DecisionRun, write_event, write_run
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import SessionRecord, TurnRecord, write_session
 
@@ -293,6 +294,30 @@ def test_the_dry_run_prints_the_plan_and_calls_nothing(monkeypatch, capsys):
                  "Grep Glob", "Bash(ctx:*)", "--permission-mode dontAsk"):
         assert part in command
     assert out.rstrip().endswith("nothing run")
+
+
+def test_the_dry_run_counts_the_stores_decision_records_by_status(tmp_path, monkeypatch, capsys):
+    subject, folder = absent_subject(tmp_path)
+    (folder / "tasks.toml").write_text(entry(), encoding="utf-8")
+
+    def refuse(*a, **k):
+        raise AssertionError(f"the dry run started a process: {a}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(subprocess, "run", refuse)
+    assert bm.main(["--subject", str(folder), "--dry-run"]) == 0
+    assert "decision records: 0 (0 active, 0 superseded)" in capsys.readouterr().out
+    store = subject.store
+    paths = StorePaths(root=store, committed=store / ".wscontext", local=store, raw=store / "raw",
+                       records=store / "records", index=store / "index", state=store / "state",
+                       logs=store / "logs")
+    run = "20261111T100000Z-abcdef"
+    made = [Decision(id=f"{run}-{n}", text=f"Made-up decision {n}.", source="s1") for n in (1, 2, 3)]
+    write_run(paths, DecisionRun(run=run, source="s1", source_kind="session", decisions=made), Config())
+    write_event(paths, DecisionEvent(event="20261111T100001Z-abcdef", kind="supersede",
+                                     record=made[0].id, by=made[1].id), Config())
+    assert bm.main(["--subject", str(folder), "--dry-run"]) == 0
+    assert "decision records: 3 (2 active, 1 superseded)" in capsys.readouterr().out
 
 
 def test_an_unknown_task_stops_before_anything_runs(capsys):

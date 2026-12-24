@@ -77,6 +77,23 @@ def test_a_complete_run_copies_runs_and_prints_costs_and_the_median(corpus, monk
     assert sorted(recorded(corpus)) == sorted(fake.calls)
 
 
+def test_a_session_without_a_transcript_is_listed_and_left_out(corpus, monkeypatch, capsys):
+    records = corpus / "records" / "sessions"
+    text = (records / "eval-sess-a.json").read_text(encoding="utf-8")
+    (records / "eval-sess-d.json").write_text(text.replace("eval-sess-a", "eval-sess-d"), encoding="utf-8")
+    left_out = "left out, no stored transcript: 1 session(s)\n    eval-sess-d\n"
+    monkeypatch.setattr(rd, "distill", pytest.fail)
+    assert rd.main(["--dry-run", "--corpus", str(corpus)]) == 0
+    out = capsys.readouterr().out
+    assert left_out in out and "3 sessions," in out and out.count("eval-sess-d") == 1
+    fake = FakeDistiller()
+    monkeypatch.setattr(rd, "distill", fake)
+    assert rd.main(["--corpus", str(corpus)]) == 0  # complete: every session that has one
+    out = capsys.readouterr().out
+    assert left_out in out and "copied 3 files" in out and "not copied" not in out
+    assert "eval-sess-d" not in fake.calls and sorted(recorded(corpus)) == sorted(fake.calls)
+
+
 def test_a_failed_session_leaves_the_corpus_alone_unless_asked(corpus, monkeypatch, capsys):
     monkeypatch.setattr(rd, "distill", FakeDistiller(fail=("eval-sess-b",)))
     assert rd.main(["--corpus", str(corpus)]) == 1
