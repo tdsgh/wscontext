@@ -11,6 +11,8 @@ folder is in `.claude/rules/kit-docs-gate.md`.
 | `architecture.md` | What the system is | Edited in place; always describes now |
 | `adr.md` | What was decided | Append-only |
 | `roadmap.md` | The stages, their gates, and the loop to run each one | Edited when a stage is added, reshaped or passes its gate |
+| `what-wscontext-does.md` | What wscontext does for a developer | Edited in place; always describes now |
+| `developing.md` | How to set up, test and try a change to wscontext | Edited in place; always describes now |
 | `<area>-phase-N.md` | What one stage of one area will build | Edited until that stage is built, then left alone |
 | `build-plan-<area>-phase-N.md` | The file-level technical design that builds one `<area>-phase-N.md` | Edited until that stage is built, then left alone. Local only: ignored by Git, never committed |
 | `templates/` | The shapes new stage and build-plan documents start from | Kit-managed |

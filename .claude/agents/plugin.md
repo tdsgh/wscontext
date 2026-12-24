@@ -11,8 +11,8 @@ every subtree you touch.
 
 ## Rules for this layer
 
-- Launchers are one-line shims in both `sh` and `.cmd` form. All logic lives in
-  Python (→ ADR-020).
+- `bin/ctx` (`sh`) is the one launcher. `bin/ctx.cmd` only finds Git's `sh` and
+  hands over to it (→ ADR-070). All product logic lives in Python (→ ADR-022).
 - Launchers are the only code that reads `CLAUDE_PLUGIN_ROOT` /
   `CLAUDE_PLUGIN_DATA`; they pass them to Python as arguments.
 - Hook commands call the launcher by absolute path under
@@ -20,8 +20,9 @@ every subtree you touch.
 - The runtime environment lives in the plugin data directory and is synced
   from `uv.lock` (→ ADR-017).
 - `init` changes a repository only when the user runs it: Git hooks chained,
-  `.wscontext/config.toml`, an idempotent CLAUDE.md block. `uninstall` reverses
-  it and keeps data.
+  `.wscontext/config.toml`, an idempotent CLAUDE.md block, capture switched on.
+  `uninstall` reverses it, switches capture off and keeps data.
+  `uninstall --data` deletes the data after a preview (→ ADR-072).
 - Skills state triggers in their description and keep the body to the command
   reference.
 - Verify Claude Code plugin behaviour against the official docs before relying

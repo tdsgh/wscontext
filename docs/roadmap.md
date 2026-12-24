@@ -286,7 +286,7 @@ test.
 - A README for new users: install, init, privacy, sharing, costs, stats and
   uninstall.
 - A complete uninstall that can also delete the captured data.
-- First runs on Windows 11 (a virtual machine) and on Linux: the offline suite,
+- First runs on Windows 11 (a PC, not a virtual machine) and on Linux: the offline suite,
   then install → session → commit → `ctx why` → `ctx stats`.
 - A speed check of the hooks and the main commands on a large repository.
 - The four past-work questions of the Alpha benchmark, off and on, with decision
@@ -294,3 +294,42 @@ test.
 - **Not built:** removal of a shared session, and a VS Code extension.
 - **Gate:** the stage's acceptance scenarios pass, including a clean install from
   the README alone and the runs on Windows and Linux.
+- **Gate result (2026-12-24, 0.7.0):** passed, without two checks that the
+  operator skipped. Not released yet.
+  - The offline suite was green on macOS (1281 tests), Linux ARM64 (1281) and
+    Windows 11 (1279 passed, 2 skipped).
+  - The free acceptance scenarios passed on all three. The paid scenarios of the
+    earlier stages passed on macOS.
+  - `ctx eval` on the installed plugin: 19 of 20 questions, 11 of 15
+    paraphrases (8 more than words alone), 5 of 5 superseded decisions.
+  - The README path from install to removal was done by the operator in a new
+    Windows account. The plugin came from a local copy of the release branch,
+    not from GitHub.
+  - Skipped: the paid first-answer script, and the hands-on check on a clean
+    Linux system. No real Claude session ran on Linux.
+  - Speed, on macOS, in a public repository with about 32,000 commits: no hook
+    passed its time budget, and the Git hooks added about half a second to a
+    commit.
+- **Past-work benchmark (2026-12-24):** four questions, 3 runs per arm, 24
+  sessions, on the model Alpha used. The code was from before the version change
+  to 0.7.0 and before `ctx show --full` printed tool results whole. Figures are
+  means per question, summed over the four questions.
+
+  | | off | on |
+  |---|---|---|
+  | Correct, of 12 runs | 9 | 10 |
+  | Search calls | 28 | 16 |
+  | `ctx` calls | 12 | 26 |
+  | All tool calls | 68 | 54 |
+  | Tokens | 4.0 M | 3.2 M |
+  | Session time | 203 s | 144 s |
+
+  - Correct answers show no clear difference. On these four questions, "on"
+    answered 12 of 12 at Alpha and 10 of 12 here.
+  - "On" used fewer tokens on each of the four questions. At Alpha it used
+    slightly more. The test is too small to prove either.
+  - "Off" is not "without wscontext". All 9 correct "off" answers came from
+    sessions wscontext had stored, through `ctx why`, `ctx show` or a direct
+    search of `.git/wscontext/`.
+  - Decision records showed no proven benefit. No arm has search without
+    records, so their effect cannot be separated.

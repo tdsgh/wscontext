@@ -350,6 +350,8 @@ and the Git-hook shims, which are `sh` on every platform.
 
 **Guardrail.** No logic moves into a launcher or shim.
 
+Superseded by ADR-070 for the `bin/ctx.cmd` implication; the rest stands.
+
 ### ADR-023 — Git hooks call a stable launcher in the data directory; the plugin environment is rebuilt from a stamp
 
 **Decision.** `ctx init` writes `<data>/bin/ctx`, and every Git-hook shim embeds
@@ -1272,6 +1274,8 @@ Supersedes ADR-013 in part: sqlite-vec is not used.
 unrelated queries (up to 0.63) overlap those of true paraphrases (0.53 to 0.65).
 At 0.60, 1 of 10 unrelated queries still gets a hit found only by meaning.
 
+Extended by ADR-071 to Windows on ARM.
+
 ### ADR-068 — There is no Beta; stage 5 follows stage 4 and ends in the release
 
 **Decision.** wscontext has one developer. The Beta milestone, a trial with a
@@ -1283,3 +1287,96 @@ at Alpha only.
 - Sharing is tested between several clones, not by a real team. The
   release README has to say so.
 - A benchmark run after Alpha is decided per stage.
+
+### ADR-069 — Capture runs only where the repository is set up
+
+**Decision.** A Claude Code hook or Git hook does nothing unless the repository
+is set up. It is set up when the clone's Git config says
+`wscontext.capture = on`, or when that key is unset and
+`.wscontext/config.toml` is in the working tree. `ctx init` writes `on`;
+`ctx uninstall` writes `off`.
+
+**Implications.**
+- A repository that is not set up gets no file, no log line and no brief
+  (src/wscontext/capture/state.py:20-33,
+  src/wscontext/capture/dispatch.py:83-92).
+- A checkout of an old branch with no config file keeps capturing. A clone whose
+  committed config stays after an uninstall does not capture.
+- A store that already exists in such a repository is left alone. `ctx`
+  commands answer from it, and keep an index and a call log in the Git
+  directory.
+- The graph and distill workers have no check of their own: `ctx` commands start
+  them too, and the hooks that lead to them are checked.
+- In a clone that is switched off, `SessionEnd` takes an open session off the
+  active list. Nothing else is stored.
+
+**Guardrail.** Do not add a second setup check elsewhere. `setup_state` is the
+one place that decides.
+
+### ADR-070 — `bin/ctx` is the one launcher on every system
+
+**Decision.** `bin/ctx` (`sh`) is the launcher on every system. `bin/ctx.cmd`
+finds Git's `sh` and hands over to `bin/ctx`, for PowerShell and `cmd`. The
+stable launcher always starts `bin/ctx`. Git for Windows is required on Windows.
+
+**Implications.**
+- A change to the launcher is made in `bin/ctx` only.
+- Supersedes ADR-022 in part: `bin/ctx.cmd` is no second launcher.
+- Without Git, `bin/ctx.cmd` exits 0 for `hook` and `git-hook` calls and prints
+  an error otherwise (bin/ctx.cmd).
+- The stable launcher is an `sh` script, so PowerShell cannot start it.
+
+### ADR-071 — There is no search by meaning on Windows on ARM
+
+**Decision.** Windows on ARM installs neither `fastembed` nor `onnxruntime`,
+through the same dependency marker as Intel Macs (pyproject.toml:14-15). An
+Intel Python under emulation is not supported.
+
+**Implications.**
+- `ctx find` matches words only there and flags `meaning-off`.
+- Extends ADR-067.
+
+### ADR-072 — Deleting captured data is a preview, then a token
+
+**Decision.** `ctx uninstall` keeps the captured data. `ctx uninstall --data`
+prints what would go and a token, and changes nothing.
+`ctx uninstall --data --offer TOKEN` deletes.
+
+**Implications.**
+- The token changes when the captured data changes, and an old token is refused,
+  as in `ctx import` (→ ADR-058).
+- The preview says how many sessions are on no remote and are lost for good.
+
+### ADR-073 — A complete uninstall deletes local data only
+
+**Decision.** The deletion removes the store folder, the local wscontext refs
+and a `.wscontext/config.toml` that Git does not track, in the worktree where
+the command runs. It never contacts a remote.
+
+**Implications.**
+- Shared history on a remote and committed files stay. The wscontext block in
+  `CLAUDE.md` is removed also when the file is committed.
+- Other untracked files in `.wscontext/` are listed and left.
+- Capture is switched off before anything is deleted, so no hook brings the
+  store back.
+- It refuses while a session is active or a worker holds a lock or claim. A
+  session is active when it was used within `capture.stale_session_minutes`, so
+  a crashed session does not block the deletion for ever.
+- A fetch or push worker holds no lock and cannot be detected. A second run
+  removes what it wrote back.
+- Git keeps the unreachable objects until its own clean-up.
+
+**Guardrail.** Nothing is deleted through a link.
+
+### ADR-074 — Releases are a `release` branch that moves only to a tagged version
+
+**Decision.** `master` is for work. `release` moves only to a tagged version.
+The README installs from `tdsgh/wscontext@release`.
+
+**Implications.**
+- A commit on `master` alone is no update for a user.
+- An installed plugin takes a release only when the version in
+  `.claude-plugin/plugin.json` changes.
+- The plugin's source in `marketplace.json` stays `"./"`, so an install from a
+  local folder works.
+- The team settings block pins `"ref": "release"`.

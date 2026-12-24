@@ -4,8 +4,8 @@
 What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
-Stages 1 to 4 and the import stage are built. § Stages tracks what each stage delivers.
-Parts planned for stage 5 are marked.
+Stages 1 to 5 and the import stage are built. § Stages tracks what each stage delivers.
+Version 0.7.0, the stage 5 release, is not published yet.
 
 ## Purpose and data flow
 
@@ -68,8 +68,27 @@ commands, not in the user's terminal. `CLAUDE_PLUGIN_*` variables reach hook
 commands only, not the Bash tool. Uninstalling the plugin does not stop hooks in
 sessions already running.
 
+- **One launcher.** `bin/ctx` (`sh`) is the launcher on every system. On
+  Windows it runs in the `sh` of Git for Windows, hands Python `C:/...` paths
+  and runs `venv/Scripts/ctx.exe`. `bin/ctx.cmd` is for PowerShell and `cmd`: it
+  finds Git's `sh` and hands over to `bin/ctx`. Without Git it exits 0 for
+  `hook` and `git-hook` calls and prints an error otherwise. The stable launcher
+  `ctx init` writes is an `sh` script that starts `bin/ctx`
+  (src/wscontext/cli/init.py:56-59). → ADR-070.
+- **Supported systems.** macOS 14 or later on Apple silicon, Linux, and
+  Windows 11, where Git for Windows is required. Intel Macs and Windows on ARM
+  get no embedding runtime, so `ctx find` matches words only there
+  (pyproject.toml:14-15; → ADR-071). Neither has been tried. What was tested is
+  in [README.md](../README.md#systems).
+- **Releases.** `master` is for work. A `release` branch moves only to a tagged
+  version, and the [README](../README.md#install-and-get-a-first-answer)
+  installs from it. The plugin's source in `marketplace.json` stays `"./"`, so
+  an install from a local folder takes that folder. Until the first release,
+  the branch is not published. → ADR-074.
+
 **Per repository — wiring and store.** `ctx init` installs Git hooks (chained to
-existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
+existing ones) and the CLAUDE.md block, and switches capture on for the clone.
+The store is split (→ ADR-004):
 
 ```
 .wscontext/                                        committed, working tree
@@ -116,6 +135,45 @@ existing ones) and the CLAUDE.md block. The store is split (→ ADR-004):
   (src/wscontext/adapters/claude_home.py:14-20, 72-100; → ADR-054, ADR-055).
   Nothing is written there.
 
+### Setup state
+
+- A clone is `on` when its own Git config says `wscontext.capture = on`, or when
+  that key is unset and `.wscontext/config.toml` is in the working tree. It is
+  `none` when both are missing, and `off` for any other value of the key
+  (src/wscontext/capture/state.py:20-33). → ADR-069.
+- `ctx init` writes `on`; `ctx uninstall` writes `off`.
+- The Claude Code hooks, the Git hooks and the capture and Git-hook workers act
+  only when the clone is `on`. Otherwise they write no file, log line or brief
+  (src/wscontext/capture/dispatch.py:83-92, src/wscontext/githooks/dispatch.py:25,
+  src/wscontext/capture/worker.py:347, src/wscontext/githooks/worker.py:109).
+  One exception: in an `off` clone, `SessionEnd` takes a session that was open
+  off the active list.
+- The graph and distill workers have no check of their own.
+- `ctx` commands also work in a clone that is not `on`. They answer from a store
+  that is already there, and keep an index and a call log in the Git directory.
+- `ctx doctor` tells the three states apart and names the fix
+  (src/wscontext/cli/doctor.py:67-77).
+
+### Uninstall
+
+- `ctx uninstall` switches capture off, removes the Git hooks and the CLAUDE.md
+  block, and keeps the captured data and `.wscontext/config.toml`. It says how
+  much data is left, where it is and how to delete it.
+- `ctx uninstall --data` is a preview. It lists sessions, commit links, decision
+  records, the size and what is on no remote, prints a token and changes
+  nothing. `ctx uninstall --data --offer TOKEN` deletes. The token changes when
+  the captured data changes (src/wscontext/cli/uninstall.py:173-238; → ADR-072).
+- The deletion switches capture off first. It removes the store folder, the
+  local wscontext refs (the history ref, its copies of remotes, the old branch
+  location) and a `.wscontext/config.toml` that Git does not track, in the
+  current worktree. It also removes the Git hooks and the CLAUDE.md block. A
+  link is removed, never followed. It contacts no remote (→ ADR-073).
+- It refuses while a session is active or a worker holds a lock or claim, and
+  names it (src/wscontext/cli/uninstall.py:254-285). A session counts as active
+  for `capture.stale_session_minutes` after its last activity.
+- Git keeps the unreachable objects until its own clean-up. The output names the
+  command that removes them.
+
 **Per sync remote — the history ref.** `refs/wscontext/history` holds `raw/`
 and `records/` only, written with Git plumbing (→ ADR-007, ADR-031). It sits
 outside `refs/heads/`, so a plain clone or fetch does not download it
@@ -131,6 +189,8 @@ credential exists, the person pushes with `ctx sync` in a terminal (see
 Sync state, notices and open sessions below).
 
 ### Hook events
+
+Every hook below acts only in a clone that is set up (see [Setup state](#setup-state)).
 
 | Hook | Fires when | Records |
 |---|---|---|
@@ -165,7 +225,7 @@ Sync state, notices and open sessions below).
   returns them as `systemMessage` and as one line each in `additionalContext`,
   after the brief; the line tells the agent to repeat the notice, and for
   `push-failed` also to ask the operator to run `ctx sync` in a terminal
-  outside Claude Code (src/wscontext/capture/dispatch.py:16-26, 83-93). A notice
+  outside Claude Code (src/wscontext/capture/dispatch.py:18-23, 94-105). A notice
   is shown once; a new failure posts it again. Any successful `sync.push`
   clears a pending `push-failed` (src/wscontext/history/sync.py:226-231). → ADR-061.
 - **Open sessions on push.** Before it pushes, `sync.push` commits the current
@@ -236,10 +296,14 @@ Sync state, notices and open sessions below).
   the detached `python -m wscontext.index.embed download <root>` under the claim
   `index/embed.worker`; a failed download keeps the claim for 15 minutes
   (src/wscontext/index/embed.py:275-346). Intel macOS installs no embedding
-  runtime (no onnxruntime wheel): there `ctx find` flags `meaning-off`, says
-  search by meaning is not available on this machine, and starts no download
-  (src/wscontext/index/embed.py:151-158). `[search] semantic = false` gives word
-  search alone, with no flag. The briefs never use vectors.
+  runtime (no onnxruntime wheel), and neither does Windows on ARM (no
+  py-rust-stemmers wheel): there `ctx find` flags `meaning-off`, says search by
+  meaning is not available on this machine, and starts no download
+  (src/wscontext/index/embed.py:151-158, pyproject.toml:14-15). When the budget
+  ends before every row has a vector, or another process is updating the index,
+  `ctx find` flags `meaning-partial` (src/wscontext/cli/find.py:72-81).
+  `[search] semantic = false` gives word search alone, with no flag. The briefs
+  never use vectors.
 - **Documents.** A row with `kind='document'` is one section of a Markdown file
   from `[documents] paths` in `.wscontext/config.toml`: `ref` is `<path>:<line>`,
   `prompt` is the heading and `reply` the text, redacted before it is written.
@@ -293,8 +357,10 @@ Sync state, notices and open sessions below).
   turns off only the prompt brief (src/wscontext/config.py:47-52).
 - **Session titles.** A session's title is its first prompt with Claude Code's
   wrapper blocks removed, cut to 80 characters
-  (src/wscontext/adapters/claude_code.py:74-85,
-  src/wscontext/index/build.py:26,97-102). The brief and `ctx find` show it.
+  (src/wscontext/adapters/claude_code.py:81-92,
+  src/wscontext/index/build.py:26,102-108). The brief and `ctx find` show it.
+  Claude Code's own `/clear` line is not a title, and `ctx why` does not show it
+  as a prompt (src/wscontext/cli/why.py:110-113).
 - **Idle sessions.** The `sweep` worker finalizes active sessions that have
   been idle longer than `capture.stale_session_minutes`. Then it prunes
   `raw/`. A sweep that starts while another one runs does nothing
@@ -504,7 +570,8 @@ Every record carries a schema version and the Git author who produced it.
 | `ctx` CLI | Single entrypoint for agent and admin commands, including `find`, `brief`, `code`, `impact`, `rebuild` and `eval` (→ ADR-011); internal `hook`, `worker`, `git-hook` (→ ADR-027) | `src/wscontext/cli/` | 1+ |
 | Config | Loads `.wscontext/config.toml` into dataclasses (→ ADR-016) | `src/wscontext/config.py` | 1 |
 | Store | Resolves the store under the Git common dir; reads and writes records | `src/wscontext/store/` | 1 |
-| Hook handlers | One handler per Claude Code event; exit 0, bounded time (→ ADR-009) | `src/wscontext/capture/` | 1 |
+| Hook handlers | One handler per Claude Code event; exit 0, bounded time (→ ADR-009); act only where the clone is set up (→ ADR-069) | `src/wscontext/capture/` | 1 |
+| Uninstall | `ctx uninstall` and, with `--data`, the deletion of captured data (→ ADR-072, ADR-073) | `src/wscontext/cli/uninstall.py` | 5 |
 | Transcript adapter | Versioned parser of Claude Code transcripts (→ ADR-002); `claude_home.py` lists the transcripts in Claude Code's folder (→ ADR-054) | `src/wscontext/adapters/` | 1 |
 | Importer | `ctx import`: finds past sessions, the commits they made and documents; writes each accepted session whole through the live-capture path; links a commit only through its own `git commit` result (→ ADR-055, ADR-056, ADR-057, ADR-058, ADR-060) | `src/wscontext/capture/importer.py`, `src/wscontext/cli/import_.py` | Import |
 | Redactor | Pattern rules applied before every write, including the operator's account IDs by digest (→ ADR-006, ADR-046) | `src/wscontext/redact/` | 1 |
@@ -516,13 +583,15 @@ Every record carries a schema version and the Git author who produced it.
 | Eval | `ctx eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py`, `acceptance/record_decisions.py` | 2, 4 |
 | Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039) | `src/wscontext/graph/` | 3 |
 | Benchmark | The on/off task set and its runner (→ ADR-043, ADR-047) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
+| Speed and system checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5 scenarios ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py` | 5 |
 | Distiller | Async LLM extraction of decision records (→ ADR-015): `python -m wscontext.distill.worker <root>`, started after a session's final step (on `SessionEnd` and by the sweep), one at a time under the `index/distill.worker` claim; headless `claude -p` with hooks, tools and session persistence off | `src/wscontext/distill/` | 4 |
-| Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
+| Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017, ADR-070) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
 
 ## Stages
 
-Stages 1 to 4 and the import stage are built and passed their acceptance gates. Stages and their gates
-are in [roadmap.md](roadmap.md).
+Stages 1 to 5 and the import stage are built and passed their acceptance gates
+(stage 5 without two checks). Stages and their gates are in
+[roadmap.md](roadmap.md).
 
 | Stage | Delivers | Requirements | Status |
 |---|---|---|---|
@@ -531,7 +600,7 @@ are in [roadmap.md](roadmap.md).
 | 3 — Code graph | Graph with switchable language parts, `ctx code`, `ctx impact`, `ctx why` on a name, refresh at query time and from Git hooks, code stats, tool names out of search, the on/off benchmark | [wscontext-phase-3.md](hist/wscontext-phase-3.md) | built |
 | Import — past work | Preview and import of past sessions, the commits they made, and decision and design documents, in a repository already in progress | [import-phase-1.md](hist/import-phase-1.md) | built |
 | 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](hist/wscontext-phase-4.md) | built |
-| 5 — Finalize | Release 0.7.0, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](wscontext-phase-5.md) | not built |
+| 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](wscontext-phase-5.md) | built, not released |
 
 ## Known issues / accepted debt
 
@@ -571,8 +640,16 @@ are in [roadmap.md](roadmap.md).
 - `post-checkout` and `post-merge` start the graph worker only when
   `index/graph.db` exists. In a repository with no graph yet, the first graph
   command builds it (src/wscontext/githooks/handlers.py:126-133).
-- `bin/ctx.cmd` and the Windows path are untested until Finalize (bin/ctx.cmd:2;
-  → ADR-021).
+- No real Claude Code session has run on Linux. The offline suite and the
+  unpaid acceptance scripts pass there.
+- Windows on ARM and Intel Macs have not been tried.
+- A fetch or push worker holds no lock, so `ctx uninstall --data` cannot detect
+  it. It can write files again; a second run removes them.
+- `ctx why` fails when Git's `i18n.logOutputEncoding` is not UTF-8.
+- On macOS and Linux, `ctx code` and `ctx impact` end with a traceback on an
+  argument that is not UTF-8.
+- If `CLAUDE.md` had no final line end, `ctx init` and then `ctx uninstall`
+  leave one.
 - `.claude-plugin/plugin.json` has no author field; plugin validation warns.
 - Hooks keep firing in sessions that were already running when the plugin is
   uninstalled.

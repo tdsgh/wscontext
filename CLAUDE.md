@@ -3,7 +3,7 @@
 
 A local harness for Claude Code that captures agent sessions, links them to Git
 commits, indexes them alongside a code graph, and gives the agent one search
-tool (`ctx`) over both. Stages 1 to 4 and the import stage are built. Stage 5 is designed.
+tool (`ctx`) over both. Stages 1 to 5 and the import stage are built. Stage 5 (0.7.0) is not released.
 The system itself is described in
 [docs/architecture.md](docs/architecture.md).
 
@@ -29,7 +29,7 @@ names.
 | Config file | `.wscontext/config.toml` |
 | Secret field type | `SecretStr` |
 | Test paths | `tests/` |
-| Test fakes | `tests/conftest.py` (`git_repo`, `shared_remote`, `run_git`, `put_store_file`, `branch_blob`, `set_identity`); `tests/cli/cli_support.py`, `tests/capture/support.py`, `tests/githooks/githook_support.py`; recorded inputs in `tests/fixtures/` |
+| Test fakes | `tests/conftest.py` (`git_repo`, `shared_remote`, `run_git`, `put_store_file`, `branch_blob`, `set_identity`, `git_sh`, `script_command`, `sh_path`); `tests/cli/cli_support.py`, `tests/capture/support.py`, `tests/githooks/githook_support.py`; recorded inputs in `tests/fixtures/` |
 
 ## Non-negotiable rules
 
@@ -54,7 +54,10 @@ it instead of restating them — `→ ADR-0NN` refers to
   reads `CLAUDE_CONFIG_DIR`. Nothing else in application code reads the
   environment. Root-level exception to `kit-python-config.md`.
 - No POSIX-only calls in application code; shell stays in the plugin launchers
-  (`bin/ctx`, `bin/ctx.cmd`) and the Git-hook shims (→ ADR-020, ADR-022).
+  (`bin/ctx`, `bin/ctx.cmd`), the stable launcher `ctx init` writes and the
+  Git-hook shims (→ ADR-020, ADR-022).
+- Put launcher logic in `bin/ctx` only. `bin/ctx.cmd` only finds Git's `sh` and
+  hands over to `bin/ctx` (→ ADR-070).
 
 ## Test gates
 
@@ -79,10 +82,11 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Understand what wscontext does for a developer | [docs/what-wscontext-does.md](docs/what-wscontext-does.md) |
 | Check what's already been decided | [docs/adr.md](docs/adr.md) |
 | Run the tests | `.venv/bin/pytest`; gates in [Test gates](#test-gates) |
-| Install the plugin locally | [README.md](README.md) § Install |
+| Install the plugin | [README.md](README.md) § Install and get a first answer |
+| Try a plugin change, test on Linux, run acceptance or the benchmark | [docs/developing.md](docs/developing.md) |
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
 | See the stages and how to run one | [docs/roadmap.md](docs/roadmap.md) |
-| Read a stage's requirements | Stage 5: [docs/wscontext-phase-5.md](docs/wscontext-phase-5.md). Finished stages, up to stage 4, are in [docs/hist/](docs/hist/) |
+| Read a stage's requirements | Stage 5: [docs/wscontext-phase-5.md](docs/wscontext-phase-5.md). Stages up to 4 are in [docs/hist/](docs/hist/) |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 
@@ -96,6 +100,8 @@ Ask before:
   other than a throwaway one under a test's `tmp_path`.
 - Running a script that spends API usage (acceptance runs, the benchmark).
 - Touching anything matching the repo's secret-shaped gitignore patterns.
+
+Move the `release` branch only to a tagged version (→ ADR-074).
 
 <!-- wscontext:begin -->
 ## wscontext

@@ -5,15 +5,22 @@ it improves development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-Stages 1 to 4 and the import stage are built. The effects on quality, speed and cost
+Stages 1 to 5 and the import stage are built. Version 0.7.0 is not released yet.
+The effects on quality, speed and cost
 are expected outcomes, not measured results. The on/off benchmark
-run at Alpha is reported in [roadmap.md](roadmap.md).
+runs are reported in [roadmap.md](roadmap.md).
 
 ## What a developer can do with it
 
 **Set it up once, then it runs on its own** (stage 1)
 - Install the plugin once per machine, and run `ctx init` once per repository.
-  That installs the Git hooks and a short CLAUDE.md block.
+  That installs the Git hooks and a short CLAUDE.md block, and switches capture
+  on.
+- Only repositories that are set up are captured. In any other repository the
+  hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
+  as set up.
+- It runs on macOS, Linux and Windows 11.
+  [README.md](../README.md#systems) says what is missing where.
 - From then on, every Claude Code session is captured and redacted
   automatically, including subagents and sessions from any worktree. Neither
   the developer nor the agent has to remember anything.
@@ -95,6 +102,15 @@ run at Alpha is reported in [roadmap.md](roadmap.md).
   changed or is gone.
 - Records are shared through the history ref like sessions, so a clone does not
   distill what another clone already did.
+
+**Switch it off and remove it** (stage 5)
+- `ctx uninstall` switches capture off for the clone and removes the Git hooks
+  and the CLAUDE.md block. It keeps the captured data and says how large it is.
+- `ctx uninstall --data` shows what would be deleted, including the sessions
+  that are on no remote. It deletes only when you run it again with the token
+  from the preview. Shared history on a remote and committed files stay.
+- The [README](../README.md#remove-a-session-or-uninstall) says how to remove
+  the plugin and what stays behind.
 
 **Sharing when wscontext cannot push** (stage 4)
 - A running session is shared with the next push, and a finished record wins
