@@ -157,10 +157,15 @@ def fake_claude(acc: Acc, **mode):
     script = box / "claude"
     script.write_text(FAKE_CLAUDE.replace("__PYTHON__", sys.executable))
     script.chmod(0o755)
+    if os.name == "nt":  # Windows starts no `#!` script, and would go on to the real claude
+        (box / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0claude" %*\n')
     fake = Fake(box)
     fake.set(**mode)
     before = acc.env["PATH"]
-    acc.env["PATH"] = f"{box}{os.pathsep}{before}"
+    path = f"{box}{os.pathsep}{before}"
+    found = shutil.which("claude", path=path)
+    check(found and Path(found).parent == box, f"the stand-in is not the first claude on PATH, but {found}: the real one would be paid")
+    acc.env["PATH"] = path
     try:
         yield fake
     finally:

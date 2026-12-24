@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from stage1 import Acc, Fail, Plugin, check, wait_for
+from stage1 import Acc, Fail, Plugin, check, launcher, wait_for
 from stage2 import hook, push_session, set_config, shared_repo
 from stage3 import write
 from stage4 import Skip, decisions, distill_now, fake_claude, new_repo, run_session, tag, transcript
@@ -342,7 +342,7 @@ class Box(Acc):
         """A hook never waits for the plugin's environment, so a command builds it first."""
         done = self.run([*self.plugin.ctx, "--help"], self.tmp, timeout=300)  # exits non-zero by design
         ran = self.plugin.data / "venv" / ".lock-hash"
-        check(ran.is_file() and str(self.plugin.root) in ran.read_text() and "usage: ctx" in done.stdout + done.stderr,
+        check(ran.is_file() and self.plugin.root.as_posix() in ran.read_text() and "usage: ctx" in done.stdout + done.stderr,
               f"the plugin environment was not built: {done.stderr.strip()[-600:]}")
 
     def claude_cmd(self, session: str, resume: bool, tools: str) -> list[str]:
@@ -547,6 +547,8 @@ def _stored(acc: Box, repo: Path) -> dict:
 
 
 def update_keeps_data(acc: Box) -> str:
+    if os.name == "nt":
+        raise Skip(f"{OLD_VERSION} did not run on Windows: its launcher looks for venv/bin/ctx")
     old_sha = version_commit(acc, OLD_VERSION)
     new_root = acc.plugin.root
     old_root = export_commit(old_sha, acc.tmp / "old")
@@ -621,7 +623,7 @@ def update_keeps_data(acc: Box) -> str:
 
 def _readme_launcher(acc: Box, repo: Path, command: list[str], token: str = "", code: int = 0) -> str:
     """Run one stable-launcher command of the README; `~` is the scenario's home."""
-    argv = [str(acc.home) + command[0][1:], *(token if a == "TOKEN" else a for a in command[1:])]
+    argv = [*launcher(Path(str(acc.home) + command[0][1:])), *(token if a == "TOKEN" else a for a in command[1:])]
     done = acc.run(argv, repo, timeout=300)
     check(done.returncode == code, f"{' '.join(command[1:])} exited {done.returncode}, wanted {code}: "
           f"{(done.stdout + done.stderr).strip()[:500]}")

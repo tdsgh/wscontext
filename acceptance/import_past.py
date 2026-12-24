@@ -234,7 +234,7 @@ def corpus_links(acc: ImportAcc) -> str:
     # recovery case is a commit without one, so the clone's history is rewritten without the
     # trailers; the SHAs change, and the transcripts' summary lines and the recorded links follow.
     mapping = acc.tmp / "corpus-sha-map"
-    drop = f"new=$(sed '/^AI-Session:/d' | git commit-tree \"$@\"); echo \"$GIT_COMMIT $new\" >> {mapping}; echo $new"
+    drop = f"new=$(sed '/^AI-Session:/d' | git commit-tree \"$@\"); echo \"$GIT_COMMIT $new\" >> '{mapping.as_posix()}'; echo $new"
     acc.run(["git", "filter-branch", "-f", "--commit-filter", drop, "--", "--all"], repo, timeout=300,
             env={"FILTER_BRANCH_SQUELCH_WARNING": "1"})
     for ref in acc.git(repo, "for-each-ref", "--format=%(refname)", "refs/original").split():

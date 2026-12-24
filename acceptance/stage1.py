@@ -60,6 +60,14 @@ def wait_for(probe: Callable[[], object], what: str, timeout: float = WAIT):
         time.sleep(0.5)
 
 
+def launcher(path: Path) -> list[str]:
+    """How to start the `sh` launcher at `path`: Windows needs Git's `sh`, as Claude Code's hooks use."""
+    if os.name != "nt":
+        return [str(path)]
+    exec_path = subprocess.run(["git", "--exec-path"], check=True, capture_output=True, text=True).stdout.strip()
+    return [str(Path(exec_path).parents[2] / "bin" / "sh.exe"), path.as_posix()]
+
+
 @dataclass
 class Plugin:
     root: Path
@@ -75,7 +83,7 @@ class Plugin:
 
     @property
     def ctx(self) -> list[str]:
-        return [str(self.root / "bin" / "ctx"), "--plugin-root", str(self.root),
+        return [*launcher(self.root / "bin" / "ctx"), "--plugin-root", str(self.root),
                 "--plugin-data", str(self.data)]
 
     def reconcile(self) -> None:
@@ -457,7 +465,7 @@ def trace_aborted(acc: Acc) -> str:
     editor = acc.tmp / "editor.sh"
     editor.write_text("#!/bin/sh\nprintf 'typed message\\n' > \"$1.new\"; cat \"$1\" >> \"$1.new\"; mv \"$1.new\" \"$1\"\n")
     editor.chmod(0o755)
-    acc.git(repo, "commit", "-q", env={"GIT_EDITOR": str(editor)})
+    acc.git(repo, "commit", "-q", env={"GIT_EDITOR": editor.as_posix()})
     check(acc.trailers(repo) == [sid], f"editor-flow commit trailers: {acc.trailers(repo)}")
     acc.hook(repo, "SessionEnd", sid)
     return "empty message aborted with no commit; the typed message was linked by commit-msg"

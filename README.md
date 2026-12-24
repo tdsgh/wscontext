@@ -24,7 +24,8 @@ with other people unless you turn sharing on.
 
 `ctx` is the wscontext command. It works inside Claude Code. It is not on the
 `PATH` of your normal terminal. In the Claude Code prompt, a line that starts
-with `!` runs as a command. Enter one command at a time.
+with `!` runs as a command. Enter one command at a time. If the prompt already
+shows a `!`, paste the line without its own `!`.
 
 **1. In a terminal**, install the plugin:
 
@@ -387,6 +388,8 @@ What stays behind:
   too. If you use no other program with Hugging Face models, you can delete the
   whole `hub` folder.
 - uv's package cache, and a Python that uv downloaded.
+- A copy of the plugin's own files, in `.claude/plugins/cache/wscontext/` in your
+  home folder.
 - `.git/wscontext/` in repositories where you did not delete the data.
 - Files that you committed, and the team block in `.claude/settings.json`.
 
