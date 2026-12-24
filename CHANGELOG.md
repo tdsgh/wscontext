@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 - not released yet
+## 0.7.0 - 2026-12-24
 
 The first published release. It installs from GitHub
 ([README](README.md#install-and-get-a-first-answer)).

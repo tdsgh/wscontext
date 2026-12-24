@@ -5,7 +5,7 @@ it improves development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-Stages 1 to 5 and the import stage are built. Version 0.7.0 is not released yet.
+Stages 1 to 5 and the import stage are built. The current release is 0.7.0.
 The effects on quality, speed and cost
 are expected outcomes, not measured results. The on/off benchmark
 runs are reported in [roadmap.md](roadmap.md).

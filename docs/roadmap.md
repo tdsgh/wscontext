@@ -295,7 +295,7 @@ test.
 - **Gate:** the stage's acceptance scenarios pass, including a clean install from
   the README alone and the runs on Windows and Linux.
 - **Gate result (2026-12-24, 0.7.0):** passed, without two checks that the
-  operator skipped. Not released yet.
+  operator skipped. Released as 0.7.0.
   - The offline suite was green on macOS (1281 tests), Linux ARM64 (1281) and
     Windows 11 (1279 passed, 2 skipped).
   - The free acceptance scenarios passed on all three. The paid scenarios of the

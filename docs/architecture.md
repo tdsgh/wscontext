@@ -5,7 +5,7 @@ What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
 Stages 1 to 5 and the import stage are built. § Stages tracks what each stage delivers.
-Version 0.7.0, the stage 5 release, is not published yet.
+Version 0.7.0, the stage 5 release, is the first published one.
 
 ## Purpose and data flow
 
@@ -83,8 +83,7 @@ sessions already running.
 - **Releases.** `master` is for work. A `release` branch moves only to a tagged
   version, and the [README](../README.md#install-and-get-a-first-answer)
   installs from it. The plugin's source in `marketplace.json` stays `"./"`, so
-  an install from a local folder takes that folder. Until the first release,
-  the branch is not published. → ADR-074.
+  an install from a local folder takes that folder. → ADR-074.
 
 **Per repository — wiring and store.** `ctx init` installs Git hooks (chained to
 existing ones) and the CLAUDE.md block, and switches capture on for the clone.
@@ -600,7 +599,7 @@ Stages 1 to 5 and the import stage are built and passed their acceptance gates
 | 3 — Code graph | Graph with switchable language parts, `ctx code`, `ctx impact`, `ctx why` on a name, refresh at query time and from Git hooks, code stats, tool names out of search, the on/off benchmark | [wscontext-phase-3.md](hist/wscontext-phase-3.md) | built |
 | Import — past work | Preview and import of past sessions, the commits they made, and decision and design documents, in a repository already in progress | [import-phase-1.md](hist/import-phase-1.md) | built |
 | 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](hist/wscontext-phase-4.md) | built |
-| 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](wscontext-phase-5.md) | built, not released |
+| 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](wscontext-phase-5.md) | built |
 
 ## Known issues / accepted debt
 

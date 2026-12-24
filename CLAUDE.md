@@ -3,7 +3,7 @@
 
 A local harness for Claude Code that captures agent sessions, links them to Git
 commits, indexes them alongside a code graph, and gives the agent one search
-tool (`ctx`) over both. Stages 1 to 5 and the import stage are built. Stage 5 (0.7.0) is not released.
+tool (`ctx`) over both. Stages 1 to 5 and the import stage are built. The current release is 0.7.0.
 The system itself is described in
 [docs/architecture.md](docs/architecture.md).
 
