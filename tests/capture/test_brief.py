@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "index"))
 from conftest import run_git
 from index_support import add_commit, add_session, store  # noqa: F401  (fixtures)
-from support import hook, transcript  # noqa: F401  (fixtures)
+from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 
 from wscontext.capture import brief, dispatch, handlers, worker
 from wscontext.capture.state import read_json, turn_state_path
@@ -17,6 +17,7 @@ from wscontext.cli.output import FOOTER, estimate_tokens
 from wscontext.index import build
 from wscontext.store.records import read_session
 
+pytestmark = pytest.mark.usefixtures("capture_on")
 TURN = [("fix the login redirect", "done", "")]
 
 

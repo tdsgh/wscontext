@@ -1,6 +1,7 @@
 """`ctx init`: wire a repository for wscontext. Runs only when the user asks for it.
 
-Creates `.wscontext/config.toml`, chains the Git hooks and adds the CLAUDE.md block.
+Creates `.wscontext/config.toml`, chains the Git hooks, adds the CLAUDE.md block and
+switches capture on in the clone's Git config.
 The Git hooks call a stable launcher in the plugin data directory, not the versioned
 plugin cache: `<data>/plugin-root` always names the newest plugin root, because every
 launcher run refreshes it, so an update does not strand the hooks.
@@ -12,10 +13,11 @@ import sys
 from pathlib import Path
 
 from wscontext.capture import importer
+from wscontext.capture.state import CAPTURE_KEY
 from wscontext.cli.output import Reply, error
 from wscontext.config import Config, load_config
 from wscontext.githooks.install import install
-from wscontext.gitutil import GitError
+from wscontext.gitutil import GitError, git
 from wscontext.history.sync import fetch
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import atomic_write
@@ -132,6 +134,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     else:
         atomic_write(path, default_config_toml().encode("utf-8"))
         lines.append(f"created {path.relative_to(store.root).as_posix()}")
+    git("config", "--local", CAPTURE_KEY, "on", cwd=store.root)
+    lines.append(f"capture is on for this clone (Git config {CAPTURE_KEY})")
     report = install(store.root, launcher)
     if report.installed:
         lines.append(f"Git hooks installed in {report.hooks_dir}: {', '.join(report.installed)}")

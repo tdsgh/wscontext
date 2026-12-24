@@ -122,6 +122,53 @@ def test_init_is_idempotent(repo, opts, capsys):
     assert not list((repo / ".git" / "hooks").glob("*.pre-wscontext"))
 
 
+def _prompt(repo) -> None:
+    from wscontext.capture import dispatch
+    entry = dispatch.run("UserPromptSubmit", json.dumps(
+        {"session_id": "sess-switch", "cwd": str(repo), "prompt": "hello"}))
+    assert entry["ok"] and "error" not in entry
+
+
+def _repository_check(opts, capsys) -> dict:
+    code, out, _ = ctx(capsys, *opts, "--json", "doctor")
+    return {c["check"]: c for c in json.loads(out)["checks"]}["repository"]
+
+
+def test_init_uninstall_init_switches_capture_and_doctor_tells_the_states_apart(repo, opts, capsys):
+    turn = StorePaths.resolve(repo).state / "turns" / "sess-switch.json"
+    fresh = _repository_check(opts, capsys)
+    assert fresh["status"] == "fail" and fresh["detail"].startswith("not set up")
+    assert fresh["fix"] == "run `ctx init` in this repository"
+    _prompt(repo)
+    assert not turn.exists()
+
+    assert "capture is on for this clone" in ctx(capsys, *opts, "init")[1]
+    assert run_git(repo, "config", "--local", "wscontext.capture") == "on\n"
+    on = _repository_check(opts, capsys)
+    assert on["status"] == "ok" and on["detail"].startswith("set up")
+    _prompt(repo)
+    assert len(json.loads(turn.read_text())["turns"]) == 1
+
+    assert "capture is off for this clone" in ctx(capsys, *opts, "uninstall")[1]
+    assert run_git(repo, "config", "--local", "wscontext.capture") == "off\n"
+    off = _repository_check(opts, capsys)
+    assert off["status"] == "fail" and "switched off by `ctx uninstall`" in off["detail"]
+    assert "`ctx init`" in off["fix"] and off["fix"] != fresh["fix"]
+    _prompt(repo)
+    assert len(json.loads(turn.read_text())["turns"]) == 1
+
+    ctx(capsys, *opts, "init")
+    _prompt(repo)
+    assert len(json.loads(turn.read_text())["turns"]) == 2
+
+
+def test_doctor_is_set_up_by_the_key_in_a_checkout_without_the_config_file(repo, opts, capsys):
+    ctx(capsys, *opts, "init")
+    (repo / ".wscontext" / "config.toml").unlink()
+    check = _repository_check(opts, capsys)
+    assert check["status"] == "ok" and "no .wscontext/config.toml" in check["detail"]
+
+
 def test_uninstall_deletes_a_claude_md_it_created(repo, opts, capsys):
     ctx(capsys, *opts, "init")
     ctx(capsys, "uninstall")

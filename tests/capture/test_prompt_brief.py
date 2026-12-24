@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "index"))
 from index_support import store  # noqa: F401  (fixture)
-from support import hook, transcript  # noqa: F401  (fixtures)
+from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 from test_prompt_hits import PROMPT, build as build_index
 
 from wscontext.capture import brief, dispatch, worker
@@ -15,6 +15,7 @@ from wscontext.capture.state import read_json, turn_state_path
 from wscontext.cli.output import FOOTER, estimate_tokens
 from wscontext.store.records import read_session
 
+pytestmark = pytest.mark.usefixtures("capture_on")
 SECRET_WORDS = "zebrafish-quartz-9931"
 
 

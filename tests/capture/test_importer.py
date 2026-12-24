@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from conftest import run_git
+from support import capture_on  # noqa: F401  (fixture)
 
 from wscontext.adapters import claude_home
 from wscontext.capture import importer, worker
@@ -488,7 +489,7 @@ def test_a_failure_before_the_ref_commit_is_offered_again_and_committed(
 
 # --- concurrent (§ 9) ---
 
-def test_import_runs_beside_git_hooks_and_live_capture(store, git_repo, tmp_path):
+def test_import_runs_beside_git_hooks_and_live_capture(store, git_repo, capture_on, tmp_path):
     outputs = {}
     for n in range(3):
         sha, out = git_commit(git_repo, f"imp{n}.txt", f"import {n}")

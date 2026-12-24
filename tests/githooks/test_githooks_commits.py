@@ -159,6 +159,7 @@ def test_existing_hook_runs_first_and_its_failure_still_fails_the_commit(git_rep
                'echo "$@" >> "$(git rev-parse --git-dir)/original-ran"\n'
                '[ -f "$(git rev-parse --git-dir)/fail" ] && exit 3\nexit 0\n')
     install(git_repo, launcher)
+    run_git(git_repo, "config", "wscontext.capture", "on")
     store = StorePaths.resolve(git_repo)
     activate(store, "s-1")
     sha = _commit(git_repo, "b.txt")
@@ -175,6 +176,7 @@ def test_chained_post_rewrite_gets_the_same_input(git_repo, launcher):
     hooks = git_repo / ".git" / "hooks"
     write_hook(hooks / "post-rewrite", 'cat > "$(git rev-parse --git-dir)/rewrite-input"\n')
     install(git_repo, launcher)
+    run_git(git_repo, "config", "wscontext.capture", "on")
     store = StorePaths.resolve(git_repo)
     activate(store, "s-1")
     old = _commit(git_repo, "b.txt")
@@ -239,6 +241,7 @@ def test_real_hook_environment_in_a_linked_worktree(git_repo, launcher, tmp_path
     write_hook(git_repo / ".git" / "hooks" / "prepare-commit-msg",
                'env | grep "^GIT_" > "$(git rev-parse --git-common-dir)/hook-env"\n')
     install(git_repo, launcher)
+    run_git(git_repo, "config", "wscontext.capture", "on")
     wt = tmp_path / "wt"
     run_git(git_repo, "worktree", "add", "-q", str(wt), "-b", "side")
     main_head = head(git_repo)

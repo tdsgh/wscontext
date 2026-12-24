@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from wscontext.capture.dispatch import run_budgeted
+from wscontext.capture.state import setup_state
 from wscontext.config import load_config
 from wscontext.githooks.handlers import HANDLERS
 from wscontext.githooks.install import STDIN_HOOKS
@@ -20,6 +21,8 @@ def run(hook: str, args: list[str], stdin: str, cwd: Path | None = None) -> dict
 
     def work(entry: dict, ctx: dict) -> None:
         store = StorePaths.resolve(cwd or Path.cwd())
+        if setup_state(store) != "on":
+            return  # before `store` is in `ctx`: no log line either
         ctx["store"] = store
         ctx["config"] = with_account_ids(load_config(store.root), store)
         handler = HANDLERS.get(hook)

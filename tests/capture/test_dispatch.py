@@ -1,4 +1,4 @@
-from support import hook, transcript  # noqa: F401  (fixtures)
+from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 import io
 import json
 import subprocess
@@ -94,7 +94,7 @@ def test_hook_path_imports_only_stdlib(tmp_path):
         assert done.stdout.strip() == "[] []", (argv, done.stdout, done.stderr)
 
 
-def test_real_subprocess_hook_spawns_detached_worker(git_repo, transcript, tmp_path):
+def test_real_subprocess_hook_spawns_detached_worker(git_repo, capture_on, transcript, tmp_path):
     stdin = json.dumps({"session_id": "sess-cap1", "transcript_path": str(transcript),
                         "cwd": str(git_repo)})
     done = subprocess.run([sys.executable, "-m", "wscontext.capture.dispatch", "Stop"],

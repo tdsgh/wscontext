@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from conftest import run_git
 
 from wscontext.capture.state import active_path, update_json, worktree_key
 from wscontext.config import Config
@@ -57,6 +58,7 @@ def launcher(tmp_path: Path) -> Path:
 @pytest.fixture
 def repo(git_repo: Path, launcher: Path) -> Path:
     install(git_repo, launcher)
+    run_git(git_repo, "config", "wscontext.capture", "on")
     return git_repo
 
 

@@ -5,6 +5,7 @@ import sys
 import time
 
 import pytest
+from conftest import run_git
 from distill_support import (EXCHANGES, add_session, fake_claude, store, transcript,  # noqa: F401
                              write_config)
 
@@ -180,6 +181,7 @@ def test_capture_final_step_starts_the_distill_worker(store, git_repo, tmp_path,
     source = tmp_path / "claude" / "sess-x.jsonl"
     source.parent.mkdir()
     source.write_bytes(transcript(EXCHANGES))
+    run_git(git_repo, "config", "wscontext.capture", "on")  # captured before the config file exists
     capture_worker.run("final", "sess-x", str(source), str(git_repo))
     assert spawned == []  # off by default
     write_config(git_repo, ON)

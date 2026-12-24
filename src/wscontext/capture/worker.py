@@ -16,8 +16,8 @@ from wscontext.adapters.base import SubagentRef, Turn
 from wscontext.adapters.claude_code import ClaudeCodeAdapter, measure, owner_ids, reduce
 from wscontext.capture.kinds import tool_kind
 from wscontext.capture.state import (active_path, git_author, git_value, idle_sessions,
-                                     last_activity, parse_time, read_json, turn_state_path,
-                                     update_json)
+                                     last_activity, parse_time, read_json, setup_state,
+                                     turn_state_path, update_json)
 from wscontext.config import Config, load_config
 from wscontext.gitutil import GitError, git
 from wscontext.history import sync
@@ -344,6 +344,8 @@ def sweep(store: StorePaths, config: Config) -> dict:
 
 def run(action: str, session_id: str, transcript: str, cwd: str) -> None:
     store = StorePaths.resolve(Path(cwd))
+    if setup_state(store) != "on":
+        return
     config = load_config(store.root)
     started = time.monotonic()
     entry = {"ts": now_iso(), "event": f"worker:{action}", "session_id": session_id, "ok": True}

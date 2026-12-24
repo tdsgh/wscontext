@@ -1,4 +1,4 @@
-from support import hook, transcript  # noqa: F401  (fixtures)
+from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 import gc
 import json
 import subprocess

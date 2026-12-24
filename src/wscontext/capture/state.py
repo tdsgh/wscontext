@@ -14,6 +14,23 @@ from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import write_json
 
 SWEEP_EVERY_SECONDS = 86400
+CAPTURE_KEY = "wscontext.capture"
+
+
+def setup_state(store: StorePaths) -> str:
+    """Whether this clone is set up for capture: `on`, `off` or `none`. Hooks and their workers
+    act only on `on`. One Git call; raises `GitError` when the clone's Git config is unreadable.
+
+    The key in the clone's own Git config decides, for every worktree: `ctx init` writes `on`,
+    `ctx uninstall` writes `off`, and any other value counts as `off`. Without the key, a
+    `.wscontext/config.toml` in the working tree means `on`."""
+    try:
+        value = git("config", "--local", "--get", CAPTURE_KEY, cwd=store.root).strip()
+    except GitError as e:
+        if e.returncode != 1:  # 1: the key is not set
+            raise
+        return "on" if (store.committed / "config.toml").is_file() else "none"
+    return "on" if value == "on" else "off"
 
 
 def turn_state_path(store: StorePaths, session_id: str) -> Path:

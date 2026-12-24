@@ -1,6 +1,6 @@
 import json
 
-from support import hook, transcript  # noqa: F401  (fixtures)
+from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 
 from wscontext.capture import brief
 from wscontext.capture.dispatch import NOTICE_FOR_AGENT as FOR_AGENT, REPEAT_NOTICE

@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from wscontext.capture.state import git_value
+from wscontext.capture.state import git_value, setup_state
 from wscontext.config import Config, load_config
 from wscontext.githooks.handlers import SHA, commit_links
 from wscontext.gitutil import git
@@ -106,6 +106,8 @@ def _checkpoints(store: StorePaths, config: Config, action: str, arg: str) -> in
 
 def run(action: str, root: str, arg: str = "") -> None:
     store = StorePaths.resolve(Path(root))
+    if setup_state(store) != "on":
+        return
     config = with_account_ids(load_config(store.root), store)
     started = time.monotonic()
     entry: dict = {"ts": now_iso(), "event": f"worker:git-{action}", "ok": True}

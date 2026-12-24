@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from conftest import run_git
 
 from wscontext.capture import dispatch, worker
 from wscontext.store.paths import StorePaths
@@ -27,7 +28,13 @@ def transcript(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def hook(git_repo: Path, transcript: Path, monkeypatch):
+def capture_on(git_repo: Path) -> None:
+    """The clone is set up for capture, as `ctx init` leaves it."""
+    run_git(git_repo, "config", "wscontext.capture", "on")
+
+
+@pytest.fixture
+def hook(git_repo: Path, capture_on, transcript: Path, monkeypatch):
     """Fire a recorded hook input through the dispatcher; workers run inline."""
     monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd: worker.run(*args))
     store = StorePaths.resolve(git_repo)

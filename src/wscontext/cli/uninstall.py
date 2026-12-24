@@ -1,9 +1,11 @@
-"""`ctx uninstall`: the reverse of `ctx init` for this repository. Captured data is kept."""
+"""`ctx uninstall`: the reverse of `ctx init` for this clone. Captured data is kept."""
 
+from wscontext.capture.state import CAPTURE_KEY
 from wscontext.cli.init import remove_block
 from wscontext.cli.output import Reply
 from wscontext.config import Config
 from wscontext.githooks.install import uninstall
+from wscontext.gitutil import git
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import atomic_write
 
@@ -13,7 +15,8 @@ def add_arguments(parser) -> None:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    lines = []
+    git("config", "--local", CAPTURE_KEY, "off", cwd=store.root)
+    lines = [f"capture is off for this clone (Git config {CAPTURE_KEY}); `ctx init` turns it on again"]
     done = uninstall(store.root)
     for hook, what in done.items():
         lines.append(f"Git hook {hook}: {what}")

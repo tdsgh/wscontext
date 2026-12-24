@@ -9,7 +9,8 @@ description: Use when the user asks to set up, enable, initialize or check wscon
 this repository.
 
 1. Run `ctx init`. It creates `.wscontext/config.toml`, chains the Git hooks
-   after any existing ones, and adds a short wscontext block to `CLAUDE.md`. Running it again
+   after any existing ones, adds a short wscontext block to `CLAUDE.md`, and
+   switches capture on for this clone. Running it again
    replaces the block in place, which is how an older block is upgraded.
 2. Run `ctx doctor` and explain each line. Every failure comes with its fix.
 3. Tell the user to commit `.wscontext/config.toml` and the `CLAUDE.md` block.
@@ -33,4 +34,5 @@ Related commands:
 - `[retrieval] enabled = false` in `.wscontext/config.toml` turns the brief,
   `ctx find`, `ctx code` and `ctx impact` off; run `ctx init` again so the block
   drops their lines.
-- `ctx uninstall` removes the hooks and the block and keeps captured data.
+- `ctx uninstall` switches capture off for this clone, removes the hooks and the
+  block, and keeps captured data. `ctx init` switches it on again.

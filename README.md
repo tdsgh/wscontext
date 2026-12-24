@@ -34,14 +34,20 @@ terminal, use `~/.claude/plugins/data/wscontext-wscontext/bin/ctx` (written by
 Ask Claude to set up wscontext in the repository (the `init` skill runs
 `ctx init` and `ctx doctor`), or run `ctx init` from Claude Code's Bash tool.
 It creates `.wscontext/config.toml`, chains the Git hooks after any existing
-ones, and adds a short block to `CLAUDE.md`. Commit the config file and the block.
+ones, adds a short block to `CLAUDE.md`, and switches capture on for this clone
+(`wscontext.capture = on` in its Git config). Commit the config file and the block.
+
+A repository that is not set up is not captured, even with the plugin installed.
+A clone whose working tree has a committed `.wscontext/config.toml` counts as set
+up until `ctx uninstall` is run in it.
 
 To give the whole team the plugin, add `enabledPlugins` and
 `extraKnownMarketplaces` to the committed `.claude/settings.json` yourself;
 wscontext never edits it. Each teammate still runs `ctx init`.
 
-`ctx doctor` checks the setup. `ctx uninstall` removes the hooks and the block
-and keeps captured data.
+`ctx doctor` checks the setup. `ctx uninstall` switches capture off for this
+clone, removes the hooks and the block, and keeps captured data. `ctx init`
+switches capture on again.
 
 ## Share history (optional)
 

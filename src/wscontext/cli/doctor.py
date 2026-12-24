@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wscontext.capture.state import CAPTURE_KEY, setup_state
 from wscontext.cli.init import claude_block, current_block, launcher_path
 from wscontext.cli.output import Reply
 from wscontext.config import Config
@@ -61,6 +62,18 @@ def _plugin(args) -> list[dict]:
 
 def _item(name: str, status: str, detail: str, fix: str = "") -> dict:
     return {"check": name, "status": status, "detail": detail, **({"fix": fix} if status != OK else {})}
+
+
+def _repository(store: StorePaths, state: str) -> dict:
+    if state == "off":
+        return _item("repository", FAIL, f"capture is switched off by `ctx uninstall` (Git config {CAPTURE_KEY})",
+                     f"{REINIT} to capture here again")
+    if state == "none":
+        return _item("repository", FAIL, "not set up, so nothing is captured: .wscontext/config.toml is missing",
+                     REINIT)
+    if (store.committed / "config.toml").is_file():
+        return _item("repository", OK, "set up, .wscontext/config.toml present")
+    return _item("repository", OK, "set up; this checkout has no .wscontext/config.toml, so the defaults apply")
 
 
 def _git_hooks(args, store: StorePaths) -> list[dict]:
@@ -321,14 +334,14 @@ def add_arguments(parser) -> None:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    enabled = (store.committed / "config.toml").exists()
+    state = setup_state(store)
     items = _plugin(args)
-    items.append(_item("repository", OK if enabled else FAIL,
-                       ".wscontext/config.toml present" if enabled else ".wscontext/config.toml is missing",
-                       REINIT))
+    items.append(_repository(store, state))
     items += _git_hooks(args, store)
-    items += [_claude_hooks(store), _git_workers(store), _store(store), _sync(store, config)]
-    if enabled:
+    if state == "on":  # elsewhere the hooks do nothing, so their runs say nothing
+        items.append(_claude_hooks(store))
+    items += [_git_workers(store), _store(store), _sync(store, config)]
+    if state == "on":
         items += [_parser(), *_languages(config), _graph(store, config), _fts5(config), _search_index(store, config), _history_layout(store, config),
                   _block(store, config), _distillation(store, config), *_size_warnings(store, config), *_stale_tracking(store)]
     code = int(any(i["status"] == FAIL for i in items))

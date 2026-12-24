@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from wscontext.capture.handlers import HANDLERS
+from wscontext.capture.state import setup_state
 from wscontext.config import Config, load_config
 from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
@@ -78,6 +79,8 @@ def run(event: str, raw: str) -> dict:
         if not isinstance(sid, str) or not is_safe_name(sid):
             raise ValueError("missing or unsafe session_id")
         store = StorePaths.resolve(Path(payload.get("cwd") or "."))
+        if setup_state(store) != "on":
+            return  # before `store` is in `ctx`: no log line either
         ctx["store"] = store
         ctx["config"] = with_account_ids(load_config(store.root), store)
         out = handler(store, ctx["config"], payload)
