@@ -76,6 +76,24 @@ def test_find_embeds_new_rows_before_it_answers(world, capsys, fake_model):
     assert fake_model.embedded == embedded  # the same transcript: its vectors are reused
 
 
+def test_find_says_when_its_time_to_embed_ran_out(world, capsys, fake_model):
+    checkpoint(world.store, world.c1, ["sess-one"])
+    _config(world, "[search]\nembed_budget_ms = 0\n")  # one row per call
+    data = run_json(world, capsys, "find", "retry", "fetcher")
+    assert data["flags"] == ["meaning-partial"] and "run `ctx find` again" in data["note"]
+    assert "sess-one" in [r["id"] for r in data["results"]]
+    for _ in range(20):
+        data = run_json(world, capsys, "find", "retry", "fetcher")
+    assert data["flags"] == [] and not data["note"]
+
+
+def test_find_says_when_another_process_held_the_index(world, capsys, fake_model, monkeypatch):
+    checkpoint(world.store, world.c1, ["sess-one"])
+    monkeypatch.setattr(embed, "embed_missing", lambda *a, **k: {"state": "busy", "left": 0})
+    data = run_json(world, capsys, "find", "retry", "fetcher")
+    assert data["flags"] == ["meaning-partial"] and "another process" in data["note"]
+
+
 def test_retrieval_off_neither_searches_nor_downloads(world, capsys, spawned, fake_model):
     _config(world, "[retrieval]\nenabled = false\n")
     code, out, _ = world.ctx(capsys, "find", "retry")

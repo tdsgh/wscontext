@@ -257,6 +257,6 @@ def test_skill_text_covers_decisions_and_distilling():
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
     assert "decided and why" in description and len(description) < 1536
     for text in ("ctx decisions", "ctx distill", "--kind session|commit|document|decision", "ask the user",
-                 "code-changed", "code-gone", "meaning-off", "distill-spend"):
+                 "code-changed", "code-gone", "meaning-off", "meaning-partial", "distill-spend"):
         assert text in ctx
     assert "`decisions`" in (ROOT / "skills" / "stats" / "SKILL.md").read_text()

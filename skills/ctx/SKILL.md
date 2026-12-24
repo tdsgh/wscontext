@@ -81,7 +81,9 @@ the code after the sessions behind it.
 - Flags on a record: `code-changed` (the code it names changed after the record's
   source), `code-gone` (a file or name it lists no longer exists), `meaning-off`
   (search by meaning is unavailable, for example on Intel macOS or
-  Windows on ARM, so only word matches ran). A flagged record may be stale; check the code before relying on it.
+  Windows on ARM, so only word matches ran), `meaning-partial` (search by meaning
+  does not cover every entry yet; run `ctx find` again to go on). A flagged record
+  may be stale; check the code before relying on it.
 - A notice about distillation spending (`distill-spend`) or a missing `claude`
   (`distill-failed`) is not a sync notice. Repeat it to the user; point to
   `ctx stats decisions` for details. Do not ask them to run `ctx sync`.

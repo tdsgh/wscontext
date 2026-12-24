@@ -28,6 +28,8 @@ MEANING_OFF = ("Search by meaning is off: the embedding model is not on this mac
                "(it downloads in the background). These results match words only.")
 MEANING_UNAVAILABLE = ("Search by meaning is not available on this machine (no embedding runtime "
                        "for this system). These results match words only.")
+MEANING_BUSY = ("Search by meaning may miss the newest history: another process was updating the "
+                "index. Words match all of it.")
 FRESHNESS_NOTES = {
     "code-changed": "A decision record in these results lists a file that changed after the decision was made.",
     "code-gone": "A decision record in these results lists a file or name that no longer exists.",
@@ -57,7 +59,7 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
 
 def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, str | None]:
     """The embedder for this search, after embedding what the budget allows, and the note when
-    search by meaning is off although the settings ask for it. A missing model starts its
+    search by meaning is off although the settings ask for it, or misses rows. A missing model starts its
     download, unless this machine has no runtime to use it."""
     if not config.search.semantic:
         return None, None
@@ -68,11 +70,15 @@ def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, 
         embed.start_download(store)
         return None, MEANING_OFF
     try:
-        embed.embed_missing(store, config, config.search.embed_budget_ms, embedder)
+        done = embed.embed_missing(store, config, config.search.embed_budget_ms, embedder)
     except Exception as e:  # a broken model or runtime: words still answer
         log.warning("find: embedding failed: %s", e)
         return None, MEANING_OFF
-    return embedder, None
+    if done["state"] == "partial":
+        return embedder, (f"Search by meaning does not cover {done['left']} entries yet: preparing them "
+                          "takes longer than one search may. They match by words; run `ctx find` again "
+                          "to go on.")
+    return embedder, MEANING_BUSY if done["state"] == "busy" else None
 
 
 def _decision_block(store: StorePaths, config: Config, hit, rank: int, current, stale) -> Block | None:
@@ -175,7 +181,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         flags.append("index-behind")
         notes.append(f"{gap['lag']} commits are not indexed yet (not in this clone); they cannot match.")
     if meaning_note:
-        flags.append("meaning-off")
+        flags.append("meaning-off" if meaning_note in (MEANING_OFF, MEANING_UNAVAILABLE)
+                     else "meaning-partial")
         notes.append(meaning_note)
     current = {}
     if block_hits or any(h.kind == "decision" for h in shown):
