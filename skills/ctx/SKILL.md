@@ -83,8 +83,9 @@ the code after the sessions behind it.
 - A superseded record is out of date; follow the record that replaced it.
 - Flags on a record: `code-changed` (the code it names changed after the record's
   source), `code-gone` (a file or name it lists no longer exists), `meaning-off`
-  (search by meaning is unavailable, for example on Intel macOS or
-  Windows on ARM, so only word matches ran), `meaning-partial` (search by meaning
+  (only word matches ran: the search model is still downloading, or search by
+  meaning is unavailable, for example on Intel macOS or Windows on ARM),
+  `meaning-partial` (search by meaning
   does not cover every entry yet; run `ctx find` again to go on). A flagged record
   may be stale; check the code before relying on it.
 - A notice about distillation spending (`distill-spend`) or a missing `claude`
