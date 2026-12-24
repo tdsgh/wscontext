@@ -1,6 +1,6 @@
 """Rust-in-the-graph acceptance run: docs/graph-rust-phase-1.md §4 to §9 against the installed plugin.
 
-    .venv/bin/python acceptance/graph_rust.py [--only NAME ...] [--list] [--keep]
+    .venv/bin/python acceptance/graph_rust.py [--only NAME ...] [--no-claude] [--list] [--keep]
 
 Not part of the offline suite (pytest never collects `acceptance/`). No scenario calls `claude -p`, so
 the run spends no API usage. Each scenario builds a Rust package in a throwaway Git repository and
@@ -433,6 +433,7 @@ SCENARIOS = [
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--only", action="append", metavar="NAME", help="run only this scenario (repeatable)")
+    parser.add_argument("--no-claude", action="store_true", help="skip scenarios that call claude -p (none do)")
     parser.add_argument("--list", action="store_true", help="list scenarios and exit")
     parser.add_argument("--keep", action="store_true", help="keep the temporary directory")
     parser.add_argument("--plugin-root", help="plugin root to run ctx from (default: detected)")

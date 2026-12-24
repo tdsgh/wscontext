@@ -309,7 +309,8 @@ def test_identical_rows_score_equal_and_come_out_by_ref(store):
 
 def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
     """The golden file holds the committed pre-WP9 code's results for every question and prompt
-    of eval/stage2 (all kinds, sessions, commits; 20 deep): refs and a digest of the full hits."""
+    of eval/stage2 (all kinds, sessions, commits; 20 deep): refs and a digest of the full hits,
+    scores rounded."""
     repo = Path(__file__).resolve().parents[2]
     root = repo / "eval" / "stage2"
     golden = json.loads((repo / "tests" / "fixtures" / "find_stage2_pre_wp9.json")
@@ -326,7 +327,8 @@ def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
         got = []
         for g in golden:
             hits = search(conn, g["text"], kind=g["kind"], limit=20)
-            full = json.dumps([[h.kind, h.ref, h.turn, h.snippet, h.score] for h in hits],
+            # 12 digits: the last one of a bm25 score differs between macOS and Linux
+            full = json.dumps([[h.kind, h.ref, h.turn, h.snippet, f"{h.score:.12g}"] for h in hits],
                               ensure_ascii=False)
             got.append({"text": g["text"], "kind": g["kind"], "refs": [h.ref[:12] for h in hits],
                         "sha256": hashlib.sha256(full.encode()).hexdigest()})
