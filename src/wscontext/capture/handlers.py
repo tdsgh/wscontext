@@ -151,8 +151,8 @@ def stop(store: StorePaths, config: Config, payload: dict) -> None:
     _spawn(store, "copy", payload)
 
 
-def session_end(store: StorePaths, config: Config, payload: dict) -> None:
-    sid = payload["session_id"]
+def close_session(store: StorePaths, config: Config, sid: str) -> None:
+    """Take a session off the list of active ones."""
 
     def drop(d: dict) -> None:
         key = worktree_key(store, config)
@@ -162,6 +162,10 @@ def session_end(store: StorePaths, config: Config, payload: dict) -> None:
             d.pop(key, None)
 
     update_json(active_path(store), drop, config)
+
+
+def session_end(store: StorePaths, config: Config, payload: dict) -> None:
+    close_session(store, config, payload["session_id"])
     _spawn(store, "final", payload)
 
 

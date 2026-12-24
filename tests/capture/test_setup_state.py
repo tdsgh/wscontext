@@ -11,7 +11,7 @@ from support import transcript  # noqa: F401  (fixture)
 from wscontext import gitutil
 from wscontext.capture import dispatch, worker
 from wscontext.capture.handlers import HANDLERS
-from wscontext.capture.state import setup_state
+from wscontext.capture.state import active_path, read_json, setup_state
 from wscontext.githooks import dispatch as githooks
 from wscontext.githooks import worker as githooks_worker
 from wscontext.githooks.handlers import HANDLERS as GIT_HANDLERS
@@ -70,6 +70,22 @@ def test_no_hook_leaves_a_trace_where_wscontext_is_not_set_up(git_repo, spawned,
     fire_every_hook(git_repo, monkeypatch)
     assert snapshot(git_repo) == before
     assert spawned == [] and tuple(capfd.readouterr()) == ("", "")
+
+
+def test_a_session_that_ends_after_capture_went_off_is_no_longer_active(git_repo, spawned):
+    run_git(git_repo, "config", "wscontext.capture", "on")
+    store = StorePaths.resolve(git_repo)
+    for sid in ("s-1", "s-2"):
+        dispatch.run("SessionStart", json.dumps({"session_id": sid, "cwd": str(git_repo)}))
+    run_git(git_repo, "config", "wscontext.capture", "off")
+    spawned.clear()
+    before = snapshot(git_repo)
+    dispatch.run("SessionEnd", json.dumps({"session_id": "s-1", "cwd": str(git_repo)}))
+    after = snapshot(git_repo)
+    assert [list(s) for s in read_json(active_path(store)).values()] == [["s-2"]]
+    assert {p for p in before | after if before.get(p) != after.get(p)} == \
+        {active_path(store).relative_to(git_repo).as_posix()}
+    assert spawned == []
 
 
 @pytest.mark.parametrize("key, config_file", SET_UP)

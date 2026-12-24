@@ -36,3 +36,7 @@ Related commands:
   drops their lines.
 - `ctx uninstall` switches capture off for this clone, removes the hooks and the
   block, and keeps captured data. `ctx init` switches it on again.
+- `ctx uninstall --data` previews also deleting this repository's captured data,
+  and a `config.toml` that Git does not track. It changes nothing. Show the
+  preview to the user; run `ctx uninstall --data --offer TOKEN` only when they
+  confirm. Sessions on no remote are lost for good.

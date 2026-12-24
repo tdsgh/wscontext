@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         reply = module.run(args, store, config)
     # Errors go to stderr, except as JSON, which a caller parses from stdout.
     print(reply.text, file=sys.stderr if reply.code and not (args.json or reply.report) else sys.stdout)
-    if store is not None:
+    if store is not None and reply.log:
         _log_call(store, config, [name, *rest], reply, started)
     return reply.code
 

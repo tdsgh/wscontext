@@ -125,6 +125,8 @@ class Reply:
     flags: list[str] = field(default_factory=list)
     # A report that goes to stdout even when its exit code says something failed.
     report: bool = False
+    # False leaves the call out of the store's call log: the command must not write there.
+    log: bool = True
 
 
 def error(message: str, as_json: bool, **extra) -> Reply:

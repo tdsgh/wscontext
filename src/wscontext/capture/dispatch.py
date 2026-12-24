@@ -7,8 +7,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from wscontext.capture.handlers import HANDLERS
-from wscontext.capture.state import setup_state
+from wscontext.capture.handlers import HANDLERS, close_session
+from wscontext.capture.state import active_path, read_json, setup_state, worktree_key
 from wscontext.config import Config, load_config
 from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
@@ -80,8 +80,14 @@ def run(event: str, raw: str) -> dict:
         if not isinstance(sid, str) or not is_safe_name(sid):
             raise ValueError("missing or unsafe session_id")
         store = StorePaths.resolve(Path(payload.get("cwd") or "."))
-        if setup_state(store) != "on":
-            return  # before `store` is in `ctx`: no log line either
+        setup = setup_state(store)
+        if setup != "on":  # `store` is not in `ctx` yet: no log line either
+            # a session that was open when capture went off must not count as active until it goes idle
+            if setup == "off" and name == "sessionend":
+                config = with_account_ids(load_config(store.root), store)
+                if sid in read_json(active_path(store)).get(worktree_key(store, config), {}):
+                    close_session(store, config, sid)
+            return
         ctx["store"] = store
         ctx["config"] = with_account_ids(load_config(store.root), store)
         out = handler(store, ctx["config"], payload)
