@@ -144,7 +144,7 @@ def fetch(store: StorePaths, config: Config, force: bool = False) -> bool:
     now = time.time()
     if not force:
         try:
-            if now - float(stamp.read_text()) < config.sync.fetch_throttle_seconds:
+            if now - float(stamp.read_text(encoding="utf-8")) < config.sync.fetch_throttle_seconds:
                 return False
         except (OSError, ValueError):
             pass

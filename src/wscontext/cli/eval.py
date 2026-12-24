@@ -72,8 +72,8 @@ def _meaning_error(config: Config) -> str | None:
         return ("search by meaning is switched off in .wscontext/config.toml "
                 "([retrieval] enabled or [search] semantic); run with --words-only to score words alone")
     if not embed.runtime_installed():
-        return ("search by meaning is not available on this machine (no embedding runtime for Intel "
-                "macOS); run with --words-only to score words alone")
+        return ("search by meaning is not available on this machine (no embedding runtime for this "
+                "system); run with --words-only to score words alone")
     return None
 
 

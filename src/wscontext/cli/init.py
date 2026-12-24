@@ -9,7 +9,6 @@ launcher run refreshes it, so an update does not strand the hooks.
 
 import dataclasses
 import os
-import sys
 from pathlib import Path
 
 from wscontext.capture import importer
@@ -53,16 +52,15 @@ def launcher_path(data: str | Path) -> Path:
     return Path(data) / "bin" / "ctx"
 
 
-def stable_launcher_text(platform: str = sys.platform) -> str:
-    target = "ctx.cmd" if platform == "win32" else "ctx"
+def stable_launcher_text() -> str:
     return ('#!/bin/sh\n'
             '# wscontext stable launcher: forwards to the plugin launcher named in ../plugin-root, which every launcher run refreshes.\n'
-            f'd=$(cd "$(dirname "$0")/.." && pwd); exec "$(cat "$d/plugin-root")/bin/{target}" --plugin-data "$d" "$@"\n')
+            'd=$(cd "$(dirname "$0")/.." && pwd); exec "$(cat "$d/plugin-root")/bin/ctx" --plugin-data "$d" "$@"\n')
 
 
-def write_stable_launcher(data: str | Path, platform: str = sys.platform) -> Path:
+def write_stable_launcher(data: str | Path) -> Path:
     path = launcher_path(data)
-    atomic_write(path, stable_launcher_text(platform).encode("utf-8"))
+    atomic_write(path, stable_launcher_text().encode("utf-8"))
     os.chmod(path, 0o755)
     return path
 

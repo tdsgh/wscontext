@@ -237,9 +237,11 @@ def test_stable_launcher_forwards_to_the_recorded_plugin_root(tmp_path):
     assert subprocess.run([str(stable)], capture_output=True, text=True).stdout == "new\n"
 
 
-def test_stable_launcher_text_names_the_cmd_launcher_on_windows():
-    assert "bin/ctx.cmd" in ctx_init.stable_launcher_text("win32")
-    assert "bin/ctx.cmd" not in ctx_init.stable_launcher_text("linux")
+@pytest.mark.parametrize("platform", ["win32", "linux", "darwin"])
+def test_stable_launcher_starts_the_sh_launcher_on_every_platform(platform, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", platform)
+    text = ctx_init.write_stable_launcher(tmp_path).read_text(encoding="utf-8")
+    assert '/bin/ctx" --plugin-data' in text and ".cmd" not in text
 
 
 def test_doctor_flags_a_launcher_inside_the_plugin_cache(repo, plugin, capsys):

@@ -149,7 +149,7 @@ def load_model(config: Config) -> Embedder | None:
 
 
 def runtime_installed() -> bool:
-    """The embedding runtime is installed; it is not on Intel macOS (no onnxruntime wheel)."""
+    """The embedding runtime is installed; some systems have no wheels for it (see pyproject.toml)."""
     try:
         metadata.version("fastembed")
         metadata.version("onnxruntime")

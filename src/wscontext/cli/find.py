@@ -27,7 +27,7 @@ OFF_MESSAGE = ("ctx find: search is switched off for this repository "
 MEANING_OFF = ("Search by meaning is off: the embedding model is not on this machine yet "
                "(it downloads in the background). These results match words only.")
 MEANING_UNAVAILABLE = ("Search by meaning is not available on this machine (no embedding runtime "
-                       "for Intel macOS). These results match words only.")
+                       "for this system). These results match words only.")
 FRESHNESS_NOTES = {
     "code-changed": "A decision record in these results lists a file that changed after the decision was made.",
     "code-gone": "A decision record in these results lists a file or name that no longer exists.",
@@ -49,7 +49,7 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
     if config.sync.remote is None:
         return False
     try:
-        age = time.time() - float((store.state / "last_fetch").read_text())
+        age = time.time() - float((store.state / "last_fetch").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
     return age > config.sync.fetch_throttle_seconds

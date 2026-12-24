@@ -40,7 +40,7 @@ class FileLock:
                     raise LockTimeout(str(self.path)) from None
                 time.sleep(self.poll)
                 continue
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(f"{os.getpid()} {time.time()}\n")
             return self
 

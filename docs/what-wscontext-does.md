@@ -77,8 +77,8 @@ run at Alpha is reported in [roadmap.md](roadmap.md).
 - `ctx find` also finds past work that is worded differently from your
   question. A hit found only by meaning is marked `by meaning`. The model runs
   on your machine and downloads once, in the background. Until it is there,
-  `ctx find` matches words only and says so. On an Intel Mac it matches words
-  only.
+  `ctx find` matches words only and says so. On an Intel Mac, and on Windows
+  on ARM, it matches words only.
 
 **Decision records** (stage 4, off until you turn it on)
 - With `[distill] enabled = true`, wscontext asks Claude Code, after a session

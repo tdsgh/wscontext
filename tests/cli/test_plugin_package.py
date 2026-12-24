@@ -4,9 +4,11 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.markers import Marker
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]
@@ -83,9 +85,10 @@ def test_git_hook_shims_are_in_the_package():
 FAKE_UV = """#!/bin/sh
 # a stand-in for `uv sync`: records its arguments and creates the environment's `ctx`
 echo "$*" >> "$FAKE_UV_LOG"
-mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"
-printf '#!/bin/sh\\necho "venv-ctx $*"\\n' > "$UV_PROJECT_ENVIRONMENT/bin/ctx"
-chmod +x "$UV_PROJECT_ENVIRONMENT/bin/ctx"
+ctx="$UV_PROJECT_ENVIRONMENT/${FAKE_UV_CTX:-bin/ctx}"
+mkdir -p "${ctx%/*}"
+printf '#!/bin/sh\\necho "venv-ctx $*"\\n' > "$ctx"
+chmod +x "$ctx"
 """
 
 
@@ -152,6 +155,86 @@ def test_hook_call_without_an_environment_exits_0_without_waiting(launcher):
         time.sleep(0.05)
     assert (data / "venv" / ".lock-hash").exists()
     assert run("--plugin-data", str(data), "hook", "Stop").stdout.startswith("venv-ctx")
+
+
+@pytest.fixture
+def git_bash(launcher, tmp_path, monkeypatch):
+    """The `launcher` world as Git Bash on Windows shows it: `uname`, `cygpath` and a `python3.13`
+    that must not be asked for. `C:` is a link to `/`, so the converted paths open here."""
+    fake = tmp_path / "fakebin"
+    for name, body in {"uname": "echo MINGW64_NT-10.0-26100",
+                       "cygpath": 'printf "C:%s\\n" "$(printf %s "${2#C:}" | tr "\\\\" /)"',
+                       "python3.13": "exit 1"}.items():
+        (fake / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fake / name).chmod(0o755)
+    (tmp_path / "C:").symlink_to("/")
+    monkeypatch.setenv("FAKE_UV_CTX", "Scripts/ctx.exe")
+    return launcher
+
+
+@SH_ONLY
+def test_launcher_under_git_bash_uses_scripts_and_windows_paths(git_bash):
+    root, data, run, log = git_bash
+    expected = f"venv-ctx --plugin-root C:{root} --plugin-data C:{data} why a.py\n"
+    # Claude Code may pass either form of the data directory
+    for given in (str(data), "C:" + str(data).replace("/", "\\")):
+        out = run("--plugin-data", given, "why", "a.py")
+        assert (out.returncode, out.stdout) == (0, expected), out.stderr
+    assert (data / "plugin-root").read_text() == f"C:{root}"
+    assert (data / "venv" / ".lock-hash").read_text().startswith(f"C:{root} ")
+    assert (data / "venv" / "Scripts" / "ctx.exe").exists() and not (data / "venv" / "bin").exists()
+    (sync,) = log.read_text().splitlines()  # both forms are one environment
+    assert "--python 3.13 " in sync and f"--project C:{root}" in sync
+
+
+@SH_ONLY
+def test_hook_under_git_bash_runs_the_old_environment_while_a_new_one_builds(git_bash):
+    root, data, run, log = git_bash
+    run("--plugin-data", str(data), "why")
+    (root / "uv.lock").write_text("changed\n")
+    assert run("--plugin-data", str(data), "hook", "Stop").stdout.startswith("venv-ctx")
+    deadline = time.time() + 10  # the build runs detached; let it end before the folder goes
+    while time.time() < deadline and (len(log.read_text().splitlines()) < 2 or (data / "lock").exists()):
+        time.sleep(0.05)
+    assert len(log.read_text().splitlines()) == 2
+
+
+def test_cmd_launcher_only_finds_sh_and_hands_over():
+    raw = (ROOT / "bin" / "ctx.cmd").read_bytes()
+    assert raw.count(b"\n") == raw.count(b"\r\n")  # cmd can miss a label in a file with bare LF
+    text = raw.decode("ascii")
+    assert "git --exec-path" in text and r"\usr\bin\sh.exe" in text and "%*" in text
+    assert "uv sync" not in text and "Scripts" not in text
+    assert 'if "%~1"=="hook" exit /b 0' in text and 'if "%~1"=="git-hook" exit /b 0' in text
+
+
+def test_git_checks_the_launchers_out_with_the_line_ends_they_need():
+    lines = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert {"/bin/ctx text eol=lf", "*.sh text eol=lf", "*.cmd text eol=crlf"} <= set(lines)
+
+
+def _locked_for(system: str, machine: str) -> set[str]:
+    """The packages `uv sync --no-dev` installs on a platform, by the markers in uv.lock."""
+    packages = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
+    env = {"sys_platform": system, "platform_machine": machine, "python_full_version": "3.13.7",
+           "python_version": "3.13"}
+    found, queue = set(), ["wscontext"]
+    while queue:
+        name = queue.pop()
+        if name not in found:
+            found.add(name)
+            queue += [d["name"] for d in packages[name].get("dependencies", [])
+                      if "marker" not in d or Marker(d["marker"]).evaluate(env)]
+    return found
+
+
+def test_search_by_meaning_is_locked_where_every_wheel_exists():
+    runtime = {"fastembed", "onnxruntime", "py-rust-stemmers"}
+    for system, machine in (("win32", "ARM64"), ("darwin", "x86_64")):
+        locked = _locked_for(system, machine)
+        assert not runtime & locked and {"tree-sitter", "numpy"} <= locked, (system, machine)
+    for system, machine in (("win32", "AMD64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64")):
+        assert runtime <= _locked_for(system, machine), (system, machine)
 
 
 @SH_ONLY

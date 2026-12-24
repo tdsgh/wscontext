@@ -98,7 +98,7 @@ def idle_sessions(store: StorePaths, config: Config) -> list[tuple[str, str]]:
 def sweep_due(store: StorePaths, config: Config) -> bool:
     """Whether to spawn a `sweep`: the last one is over a day old, or a session is idle."""
     try:
-        if time.time() - float((store.state / "last_sweep").read_text()) < SWEEP_EVERY_SECONDS:
+        if time.time() - float((store.state / "last_sweep").read_text(encoding="utf-8")) < SWEEP_EVERY_SECONDS:
             return bool(idle_sessions(store, config))
     except (OSError, ValueError):
         pass

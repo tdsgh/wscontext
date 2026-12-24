@@ -45,14 +45,14 @@ def _plugin(args) -> list[dict]:
         return [_item("plugin", WARN, "not run through the plugin launcher",
                       "run `ctx doctor` as the plugin's `ctx` command")]
     try:
-        version = json.loads((root / ".claude-plugin" / "plugin.json").read_text())["version"]
+        version = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
         version = "unknown"
     items = [_item("plugin", OK, f"version {version} at {root}")]
     data = Path(args.plugin_data) if args.plugin_data else None
     if data is not None:
         stamp = data / "venv" / ".lock-hash"
-        ready = stamp.exists() and stamp.read_text().startswith(f"{root} ")
+        ready = stamp.exists() and stamp.read_text(encoding="utf-8").startswith(f"{root.as_posix()} ")
         items.append(_item("environment", OK if ready else FAIL,
                            f"uv environment ready in {data / 'venv'}" if ready else
                            f"uv environment in {data / 'venv'} is missing or out of date",
@@ -102,8 +102,9 @@ def _git_hooks(args, store: StorePaths) -> list[dict]:
         else:
             # the stable launcher keeps `plugin-root` beside its `bin/`; a custom launcher has none
             record = Path(path).parent.parent / "plugin-root"
-            if record.exists() and not (Path(record.read_text()) / "bin" / "ctx").exists():
-                problem, fix = (f"names a plugin root that is gone ({record.read_text()})",
+            named = record.read_text(encoding="utf-8") if record.exists() else None
+            if named is not None and not (Path(named) / "bin" / "ctx").exists():
+                problem, fix = (f"names a plugin root that is gone ({named})",
                                 "run any `ctx` command from the plugin, which refreshes it")
         items.append(_item("git hook launcher", FAIL if problem else OK, f"{path} {problem}".strip(), fix))
     if None in found.values():

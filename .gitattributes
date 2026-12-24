@@ -1,0 +1,4 @@
+# Git for Windows checks text out with CRLF by default, and sh cannot run that; cmd needs CRLF.
+/bin/ctx text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
