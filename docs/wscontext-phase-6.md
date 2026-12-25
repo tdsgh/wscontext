@@ -144,6 +144,7 @@ A new settings file holds only these:
 | Extra patterns to mask | The project has its own kind of secret |
 | Remote for sharing | To share history |
 | Days to keep local transcript copies | Disk space |
+| Limit on the size of stored tool results | To store less |
 | First-prompt brief on or off | The user does not want text added automatically |
 | Paths that the code graph leaves out | Generated or copied code |
 
@@ -184,7 +185,8 @@ Every other value is fixed.
 A session took part in a commit when at least one of these is true:
 
 - the session, or a subagent it started, made the commit;
-- the session, or a subagent it started, edited a file that is in the commit.
+- the session, or a subagent it started, edited a file that is in the commit, and
+  that edit was not committed before.
 
 **The operator can see:**
 
@@ -289,7 +291,8 @@ This stage ends with a release, version 0.8.0.
 
 ## 14. Cross-cutting requirements
 
-- Everything that stays works as before on macOS, Linux and Windows 11.
+- Everything that stays works as before on macOS and Linux. Version 0.8.0 is not
+  tested on Windows, and the README says so.
 - Nothing slows down a session or a commit more than in 0.7.0. This includes the
   check of who took part in a commit.
 - wscontext does not mention any other plugin or way of working.
@@ -336,19 +339,18 @@ This stage ends with a release, version 0.8.0.
   - After compaction, Claude no longer gets the list of recent work.
   - A user who changed a setting that is now fixed loses that change.
   - Some acceptance scenarios use Claude and spend API usage.
-- **Blocked.** The Windows check needs the Windows PC to be set up again.
+- **Not checked.** Windows. The way the environment is installed changes, and that
+  part differs there.
 
 ## 17. Open questions
 
-1. **Are the five settings in § 6 the right ones?** The main doubt is the limit
-   on the size of stored tool results. Someone may use it to store less.
-   Recommended: leave it out, and bring it back if a user asks.
-2. **Is Windows checked again in this stage?** The stage removes parts and
-   changes how the environment is installed, and that differs between systems.
-   Recommended: yes, with scripts only, on the install and the main commands.
-3. **Is search by meaning added for the machine or for one repository?** The
-   plugin has one environment for the whole machine. Recommended: for the
-   machine, as § 5 says.
+None. The first two were answered on 2026-12-25; the third follows its
+recommendation:
+
+1. **Settings.** The six in § 6. The limit on the size of stored tool results
+   stays a setting.
+2. **Windows.** Not checked again in this stage.
+3. **Search by meaning.** Added for the whole machine, as § 5 says.
 
 ## 18. Beyond stage 6
 
