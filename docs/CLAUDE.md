@@ -10,7 +10,8 @@ folder is in `.claude/rules/kit-docs-gate.md`.
 |---|---|---|
 | `architecture.md` | What the system is | Edited in place; always describes now |
 | `adr.md` | What was decided | Append-only |
-| `roadmap.md` | The stages, their gates, and the loop to run each one | Edited when a stage is added, reshaped or passes its gate |
+| `roadmap.md` | Stages 1 to 5 and the import stage, their gates and results, and the loop to run a stage | History; left alone |
+| `roadmap_2.md` | The stages after 0.7.0 and their gates | Edited when a stage is added, reshaped or passes its gate |
 | `what-wscontext-does.md` | What wscontext does for a developer | Edited in place; always describes now |
 | `developing.md` | How to set up, test and try a change to wscontext | Edited in place; always describes now |
 | `<area>-phase-N.md` | What one stage of one area will build | Edited until that stage is built, then left alone |
