@@ -29,6 +29,7 @@ COMMANDS = {
     "rebuild": "wscontext.cli.rebuild",
     "eval": "wscontext.cli.eval",
     "import": "wscontext.cli.import_",
+    "meaning": "wscontext.cli.meaning",
 }
 # Read commands that start the throttled background fetch when a sync remote is set (ADR-008).
 # They also spawn the `sweep` worker when a session is idle or the last sweep is a day old.
@@ -36,6 +37,8 @@ FETCHING = {"why", "sessions", "show", "stats", "find", "code", "impact"}
 # Commands that read history refs: an upgraded repository with no write since still has its
 # history under the stage-1 ref until this moves it.
 MIGRATING = {"forget", "sync", "stats", "sessions"}
+# Commands about the machine: they need no repository, get no store and are not logged.
+MACHINE_WIDE = {"meaning"}
 INTERNAL = {"hook", "worker", "git-hook"}
 # Options before the command name: the launcher's (kept for init and doctor), then the shared ones.
 LAUNCHER_OPTIONS = {"--plugin-root", "--plugin-data"}
@@ -130,17 +133,17 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
 
     from wscontext.cli.output import error
-    from wscontext.config import load_config
+    from wscontext.config import Config, load_config
     from wscontext.gitutil import GitError
     from wscontext.redact.account import with_account_ids
     from wscontext.store.paths import StorePaths
     try:
-        store = StorePaths.resolve(Path.cwd())
+        store = None if name in MACHINE_WIDE else StorePaths.resolve(Path.cwd())
     except (GitError, OSError):
         reply = error("not inside a Git repository", args.json)
         store = None
     else:
-        config = with_account_ids(load_config(store.root), store)
+        config = with_account_ids(load_config(store.root), store) if store else Config()
         if name in FETCHING and config.sync.remote:
             _spawn(store, ["fetch", "ctx", "", str(store.root)])
         if name in FETCHING:

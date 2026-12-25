@@ -209,8 +209,7 @@ def test_an_idle_session_does_not_refuse(world, capsys):
 
 @pytest.mark.parametrize("name", ["state/locks/worker-sess-one.lock", "state/locks/githooks.lock",
                                   "state/locks/sweep.lock", "index/index.lock", "index/graph.lock",
-                                  "index/graph.worker", "index/distill.worker",
-                                  "index/embed.worker"])
+                                  "index/graph.worker", "index/distill.worker"])
 def test_a_held_lock_refuses_and_a_stale_one_does_not(world, capsys, name):
     lock = world.store.local.joinpath(*name.split("/"))
     lock.parent.mkdir(parents=True, exist_ok=True)

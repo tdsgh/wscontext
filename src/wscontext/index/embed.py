@@ -1,19 +1,18 @@
-"""Search by meaning: the embedder, the vectors of index rows, and the model download.
+"""Search by meaning: the embedder, the vectors of index rows, and the model download. Its packages
+are the optional group `meaning`, which `ctx meaning add` installs.
 
 One contract sits in front of the embedding runtime: `identity()`, `embed_rows(texts)` and
 `embed_query(text)`. `load_model` gives the fastembed one, from the local model folder only.
 Nothing here imports fastembed, onnxruntime or numpy at module level: the capture worker and the
 hook path import the index package and stay on the standard library (→ ADR-016).
-
-Run as `python -m wscontext.index.embed download <repo-root>` to fetch the model once; `ctx find`
-starts it detached when the model is missing.
 """
 
 import hashlib
 import json
-import logging
+import platform
 import sqlite3
 import sys
+import sysconfig
 import time
 from dataclasses import dataclass
 from importlib import metadata
@@ -28,11 +27,6 @@ from wscontext.store.paths import StorePaths
 if TYPE_CHECKING:
     import numpy as np
 
-log = logging.getLogger(__name__)
-
-WORKER = "wscontext.index.embed"
-# a failed download leaves its claim, so the next try waits until the claim is this old
-DOWNLOAD_RETRY_SECONDS = 900
 LOCK_STALE_SECONDS = 600  # the index lock's, as in build.py
 META_KEY = "embedder"
 # the bge retrieval prefix; fastembed adds none for this model
@@ -58,6 +52,8 @@ PINNED = {
         "aa8f8b060edb00e03bfdd08813a2949946c8ba55", 384, "model_optimized.onnx",
         query_prefix=BGE_QUERY),
 }
+# the systems with a wheel of every package in the `meaning` group, as `platform.machine()` names them
+SUPPORTED = {("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64"), ("win32", "AMD64")}
 # besides the model's own files: what fastembed reads to build its tokenizer
 TOKENIZER_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
                    "special_tokens_map.json", "preprocessor_config.json")
@@ -92,9 +88,14 @@ def spec_for(model: str) -> ModelSpec | None:
     return None
 
 
+def model_folder(spec: ModelSpec) -> Path:
+    """Where the Hugging Face cache keeps the model, downloaded or not."""
+    return model_cache() / f"models--{spec.repo.replace('/', '--')}"
+
+
 def snapshot(spec: ModelSpec) -> Path | None:
     """The local folder of the model at its revision, when its files are all there."""
-    repo = model_cache() / f"models--{spec.repo.replace('/', '--')}"
+    repo = model_folder(spec)
     revision = spec.revision
     if revision is None:
         try:
@@ -148,8 +149,14 @@ def load_model(config: Config) -> Embedder | None:
     return FastembedEmbedder(spec, folder)
 
 
+def runtime_supported() -> bool:
+    """This system can install the embedding runtime. No musl system can: onnxruntime has no wheel."""
+    return ((sys.platform, platform.machine()) in SUPPORTED
+            and "musl" not in str(sysconfig.get_config_var("SOABI")))
+
+
 def runtime_installed() -> bool:
-    """The embedding runtime is installed; some systems have no wheels for it (see pyproject.toml)."""
+    """The packages of the `meaning` group are in this environment."""
     try:
         metadata.version("fastembed")
         metadata.version("onnxruntime")
@@ -272,29 +279,6 @@ def _embed(store, config, embedder, identity, deadline, result) -> None:
         conn.close()
 
 
-def claim_path(store: StorePaths) -> Path:
-    """Present while a download runs, and after one failed until it is old enough to retry."""
-    return store.index / "embed.worker"
-
-
-def start_download(store: StorePaths) -> bool:
-    """Start the detached download unless one is running or failed recently. True when started."""
-    from wscontext.capture import worker  # loads the capture modules only when a worker starts
-
-    claim = FileLock(claim_path(store), stale_after=DOWNLOAD_RETRY_SECONDS, timeout=0)
-    try:
-        claim.__enter__()
-    except LockTimeout:
-        return False
-    try:
-        worker.spawn_worker(["download", str(store.root)], store.root, module=WORKER)
-    except Exception as e:  # words still answer; a later call tries again
-        claim.__exit__(None, None, None)
-        log.warning("embed: starting the model download failed: %s", e)
-        return False
-    return True
-
-
 def download(config: Config) -> Path:
     """Fetch the model `[search]` names into the model cache, at its pinned revision."""
     from huggingface_hub import snapshot_download
@@ -306,41 +290,3 @@ def download(config: Config) -> Path:
                                cache_dir=str(model_cache()),
                                allow_patterns=[spec.model_file, *spec.extra_files, *TOKENIZER_FILES])
     return Path(folder)
-
-
-def run(action: str, root: str) -> None:
-    from wscontext.config import load_config
-    from wscontext.logs import HOOKS_LOG, append_log, now_iso
-    from wscontext.redact.account import with_account_ids
-
-    store = StorePaths.resolve(Path(root))
-    config = with_account_ids(load_config(store.root), store)
-    started = time.monotonic()
-    entry: dict = {"ts": now_iso(), "event": "worker:embed-download", "ok": True}
-    try:
-        if action != "download":
-            raise ValueError(f"unknown worker action {action!r}")
-        entry["model"] = config.search.model
-        download(config)
-        # only a success frees the claim; a failure's claim makes the next try wait
-        claim_path(store).unlink(missing_ok=True)
-    except Exception as e:
-        entry["ok"] = False
-        entry["error"] = f"{type(e).__name__}: {e}"
-    entry["ms"] = round((time.monotonic() - started) * 1000)
-    try:
-        append_log(store, config, HOOKS_LOG, entry)
-    except Exception:
-        pass
-
-
-def main(argv: list[str]) -> int:
-    try:
-        run(*argv[:2])
-    except Exception:
-        pass
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

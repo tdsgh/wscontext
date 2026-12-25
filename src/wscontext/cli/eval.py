@@ -70,8 +70,8 @@ def _meaning_error(config: Config) -> str | None:
         return ("search by meaning is switched off in .wscontext/config.toml "
                 "([retrieval] enabled or [search] semantic); run with --words-only to score words alone")
     if not embed.runtime_installed():
-        return ("search by meaning is not available on this machine (no embedding runtime for this "
-                "system); run with --words-only to score words alone")
+        return ("search by meaning is not installed; `ctx meaning add` installs it, or run with "
+                "--words-only to score words alone")
     return None
 
 
@@ -120,8 +120,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         if why is None:
             embedder = embed.load_model(config)
             if embedder is None:
-                why = ("the embedding model is not on this machine yet; `ctx find` starts its "
-                       "download, or run with --words-only to score words alone")
+                why = ("the embedding model is not on this machine; `ctx meaning add` "
+                       "downloads it, or run with --words-only to score words alone")
         if why:
             return error(f"cannot score with meaning: {why}", args.json)
 

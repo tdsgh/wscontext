@@ -5,13 +5,45 @@ while [ "$1" = --plugin-root ] || [ "$1" = --plugin-data ]; do [ "$1" = --plugin
 d=${d:-$HOME/.claude/plugins/data/wscontext-wscontext}; b=bin/ctx; p=
 # Git Bash on Windows: Python and uv take C:/... paths, not /c/...
 case $(uname -s 2>/dev/null) in *_NT*) r=$(cygpath -m "$r"); d=$(cygpath -m "$d"); b=Scripts/ctx.exe; p=3.13;; esac
-v=$d/venv; s="$r $(cksum < "$r/uv.lock") $(cksum < "$r/.claude-plugin/plugin.json")"; k=$d/lock; hook=; case $1 in hook|git-hook) hook=1;; esac
-fresh() { [ "$(cat "$v/.lock-hash" 2>/dev/null)" = "$s" ]; }
-build() { find "$k" -maxdepth 0 -mmin +15 -exec rmdir {} + 2>/dev/null; mkdir "$k" 2>/dev/null || return 1; UV_PROJECT_ENVIRONMENT=$v uv sync --frozen --no-dev --no-editable --reinstall-package wscontext --python "${p:-$(command -v python3.13 || echo 3.13)}" --project "$r" && printf %s "$s" > "$v/.lock-hash"; e=$?; rmdir "$k"; return $e; }
+v=$d/venv; k=$d/lock; hook=; case $1 in hook|git-hook) hook=1;; esac
+want=; case $#:$1:$2 in 2:meaning:add|2:meaning:remove) want=$2;; esac
+say() { echo "wscontext: $*" >&2; }
+# what the environment must hold: this code, the locked packages and, with the marker file `meaning`, search by meaning
+stamp() { m=; [ -e "$d/meaning" ] && m=' meaning'; s="$r $(cksum < "$r/uv.lock") $(cksum < "$r/.claude-plugin/plugin.json")$m"; }
+fresh() { [ -x "$v/$b" ] && [ "$(cat "$v/.lock-hash" 2>/dev/null)" = "$s" ]; }
+lock() { find "$k" -maxdepth 0 -mmin +15 -exec rmdir {} + 2>/dev/null; mkdir "$k" 2>/dev/null; }
+sync() { UV_PROJECT_ENVIRONMENT=$v uv sync --frozen --no-dev ${m:+--extra meaning} --no-editable --reinstall-package wscontext --python "${p:-$(command -v python3.13 || echo 3.13)}" --project "$r" && printf %s "$s" > "$v/.lock-hash"; }
+# the marker may have changed since the start, so the stamp is read again under the lock
+build() { lock || return 1; stamp; fresh || sync; e=$?; rmdir "$k"; return $e; }
+have_uv() { command -v uv >/dev/null 2>&1 || { [ -n "$hook" ] && exit 0; say "uv is not installed (https://docs.astral.sh/uv/)"; exit 1; }; }
 mkdir -p "$d" && { [ "$(cat "$d/plugin-root" 2>/dev/null)" = "$r" ] || printf %s "$r" > "$d/plugin-root"; }
-if ! fresh; then
-  command -v uv >/dev/null 2>&1 || { [ -n "$hook" ] && exit 0; echo "wscontext: uv is not installed (https://docs.astral.sh/uv/)" >&2; exit 1; }
-  if [ -n "$hook" ]; then (build </dev/null >/dev/null 2>&1 &); [ -x "$v/$b" ] || exit 0
-  else build >&2 || { while [ -d "$k" ]; do sleep 1; done; fresh || { echo "wscontext: environment build failed" >&2; exit 1; }; }; fi
+stamp
+# `meaning remove` builds once, below: it must also work where search by meaning cannot be built
+if [ "$want" != remove ] && ! fresh; then
+  have_uv
+  if [ -n "$hook" ]; then
+    (build </dev/null >/dev/null 2>&1 &)
+    # the build may be replacing this environment, so its exit code and errors do not count
+    [ -x "$v/$b" ] && "$v/$b" --plugin-root "$r" --plugin-data "$d" "$@" 2>/dev/null
+    exit 0
+  fi
+  build >&2 || { while [ -d "$k" ]; do sleep 1; done; stamp; fresh || { say "environment build failed"; exit 1; }; }
+fi
+if [ -n "$want" ]; then
+  have_uv
+  if [ "$want" = add ]; then "$v/$b" --plugin-root "$r" --plugin-data "$d" meaning add --step check || exit; fi
+  if ! lock; then
+    say "waiting for another build to finish"
+    until lock; do [ -w "$d" ] || { say "cannot write to $d"; exit 1; }; sleep 1; done
+  fi
+  had=; [ -e "$d/meaning" ] && had=1
+  # as it was before: the old environment is current again
+  undo() { if [ -n "$had" ]; then printf '' > "$d/meaning"; else rm -f "$d/meaning"; fi; rmdir "$k"; }
+  trap 'undo; exit 130' HUP INT TERM
+  if [ "$want" = add ]; then printf '' > "$d/meaning"; else rm -f "$d/meaning"; fi
+  stamp
+  fresh || sync >&2 || { undo; say "the build failed, so nothing was changed"; exit 1; }
+  rmdir "$k"; trap - HUP INT TERM
+  set -- meaning "$want" --step done
 fi
 exec "$v/$b" --plugin-root "$r" --plugin-data "$d" "$@"

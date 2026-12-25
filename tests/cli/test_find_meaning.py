@@ -1,5 +1,7 @@
 from cli_support import checkpoint, run_json, spawned, world  # noqa: F401
 
+import pytest
+
 from wscontext.index import embed
 from wscontext.index.db import connect
 
@@ -19,36 +21,36 @@ def _config(world, text):
     (world.repo / ".wscontext" / "config.toml").write_text(text)
 
 
-def _downloads(spawned):
-    return [c for c in spawned if c[0] == "download"]
+@pytest.fixture
+def no_download(monkeypatch):
+    """A search never downloads: a call to `embed.download` fails the test."""
+    monkeypatch.setattr(embed, "download", lambda config: pytest.fail("a download was started"))
 
 
-def test_a_missing_model_flags_meaning_off_and_starts_one_download(world, capsys, spawned):
+def test_a_missing_model_flags_meaning_off_and_names_the_command(world, capsys, spawned, no_download):
     checkpoint(world.store, world.c1, ["sess-one"])
     data = run_json(world, capsys, "find", "retry", "fetcher")
     assert data["flags"] == ["meaning-off"] and "Search by meaning is off" in data["note"]
+    assert "`ctx meaning add`" in data["note"]
     assert [r["id"] for r in data["results"]] == ["sess-one"]
-    assert _downloads(spawned) == [["download", str(world.store.root)]]
-    assert embed.claim_path(world.store).exists()
-    run_json(world, capsys, "find", "retry")
-    assert len(_downloads(spawned)) == 1  # the first download still holds its claim
+    assert spawned == [c for c in spawned if c[0] == "sweep"]  # no worker of its own
 
 
-def test_meaning_switched_off_answers_as_word_search_did(world, capsys, spawned, fake_model):
+def test_meaning_switched_off_answers_as_word_search_did(world, capsys, no_download, fake_model):
     checkpoint(world.store, world.c1, ["sess-one"])
     _config(world, "[search]\nsemantic = false\n")
     code, out, _ = world.ctx(capsys, "find", "retry", "fetcher")
     assert code == 0 and out == WORDS_ONLY_GOLDEN
     data = run_json(world, capsys, "find", "retry", "fetcher")
-    assert data["flags"] == [] and _downloads(spawned) == [] and fake_model.queries == []
+    assert data["flags"] == [] and fake_model.queries == []
 
 
-def test_with_the_model_a_hit_found_only_by_meaning_is_marked(world, capsys, spawned, fake_model):
+def test_with_the_model_a_hit_found_only_by_meaning_is_marked(world, capsys, no_download, fake_model):
     checkpoint(world.store, world.c1, ["sess-one"])
     _config(world, "[search]\nmin_similarity = 0.0\n")  # the fake's cosines are not bge's
     fake_model.same = {"downloader": "fetcher", "backoff": "retry"}
     data = run_json(world, capsys, "find", "backoff", "downloader")
-    assert data["flags"] == [] and _downloads(spawned) == []
+    assert data["flags"] == []
     [hit, *rest] = data["results"]
     assert hit["id"] == "sess-one" and hit["by_meaning"] and hit["score"] is None
     assert "by meaning" in hit["body"] and hit["rank"] == 1
@@ -94,11 +96,11 @@ def test_find_says_when_another_process_held_the_index(world, capsys, fake_model
     assert data["flags"] == ["meaning-partial"] and "another process" in data["note"]
 
 
-def test_retrieval_off_neither_searches_nor_downloads(world, capsys, spawned, fake_model):
+def test_retrieval_off_neither_searches_nor_downloads(world, capsys, no_download, fake_model):
     _config(world, "[retrieval]\nenabled = false\n")
     code, out, _ = world.ctx(capsys, "find", "retry")
     assert code == 0 and "switched off" in out
-    assert _downloads(spawned) == [] and fake_model.embedded == [] and fake_model.queries == []
+    assert fake_model.embedded == [] and fake_model.queries == []
 
 
 def test_rebuild_embeds_every_row(world, capsys, fake_model):
@@ -111,11 +113,13 @@ def test_rebuild_embeds_every_row(world, capsys, fake_model):
     assert data["meaning"]["state"] == "done" and data["meaning"]["embedded"] == rows
 
 
-def test_without_the_runtime_find_says_unavailable_and_never_downloads(world, capsys, spawned,
-                                                                       monkeypatch):
+def test_without_the_runtime_find_answers_by_words_with_no_word_about_meaning(
+        world, capsys, spawned, no_download, monkeypatch):
     checkpoint(world.store, world.c1, ["sess-one"])
     monkeypatch.setattr(embed, "runtime_installed", lambda: False)
+    code, out, err = world.ctx(capsys, "find", "retry", "fetcher")
+    assert (code, out, err) == (0, WORDS_ONLY_GOLDEN, "")
     data = run_json(world, capsys, "find", "retry", "fetcher")
-    assert data["flags"] == ["meaning-off"] and "not available on this machine" in data["note"]
+    assert data["flags"] == [] and data["note"] is None
     assert [r["id"] for r in data["results"]] == ["sess-one"]
-    assert _downloads(spawned) == []
+    assert spawned == [c for c in spawned if c[0] == "sweep"]

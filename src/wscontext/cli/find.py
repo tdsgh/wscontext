@@ -20,10 +20,8 @@ FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
 OFF_MESSAGE = ("ctx find: search is switched off for this repository "
                "([retrieval] enabled = false in .wscontext/config.toml).")
-MEANING_OFF = ("Search by meaning is off: the embedding model is not on this machine yet "
-               "(it downloads in the background). These results match words only.")
-MEANING_UNAVAILABLE = ("Search by meaning is not available on this machine (no embedding runtime "
-                       "for this system). These results match words only.")
+MEANING_OFF = ("Search by meaning is off: its model is missing or does not load. "
+               "`ctx meaning add` downloads it. These results match words only.")
 MEANING_BUSY = ("Search by meaning may miss the newest history: another process was updating the "
                 "index. Words match all of it.")
 
@@ -51,15 +49,11 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
 
 def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, str | None]:
     """The embedder for this search, after embedding what the budget allows, and the note when
-    search by meaning is off although the settings ask for it, or misses rows. A missing model starts its
-    download, unless this machine has no runtime to use it."""
-    if not config.search.semantic:
+    search by meaning is installed but has no model, or misses rows. Not installed: neither."""
+    if not (config.search.semantic and embed.runtime_installed()):
         return None, None
-    if not embed.runtime_installed():
-        return None, MEANING_UNAVAILABLE
     embedder = embed.load_model(config)
     if embedder is None:
-        embed.start_download(store)
         return None, MEANING_OFF
     try:
         done = embed.embed_missing(store, config, config.search.embed_budget_ms, embedder)
@@ -147,8 +141,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         flags.append("index-behind")
         notes.append(f"{gap['lag']} commits are not indexed yet (not in this clone); they cannot match.")
     if meaning_note:
-        flags.append("meaning-off" if meaning_note in (MEANING_OFF, MEANING_UNAVAILABLE)
-                     else "meaning-partial")
+        flags.append("meaning-off" if meaning_note == MEANING_OFF else "meaning-partial")
         notes.append(meaning_note)
     blocks = [_block(h, n) for n, h in enumerate(shown, 1)]
     reply = render("ctx find", blocks, full=args.full,

@@ -391,33 +391,21 @@ def test_download_fetches_the_pinned_revision_into_the_named_cache(monkeypatch):
     assert "model_optimized.onnx" in kw["allow_patterns"] and "tokenizer.json" in kw["allow_patterns"]
 
 
-def test_one_download_at_a_time_and_a_retry_after_a_failure_waits(store, no_real_embedding_model):
-    store.index.mkdir(parents=True, exist_ok=True)
-    assert embed.start_download(store) is True
-    assert no_real_embedding_model == [["download", str(store.root)]]
-    assert embed.start_download(store) is False and len(no_real_embedding_model) == 1
-    old = time.time() - embed.DOWNLOAD_RETRY_SECONDS - 5
-    os.utime(embed.claim_path(store), (old, old))
-    assert embed.start_download(store) is True and len(no_real_embedding_model) == 2
-
-
-def test_the_download_worker_logs_and_frees_the_claim_only_on_success(store, monkeypatch):
-    from wscontext.logs import HOOKS_LOG
-    from wscontext.stats.data import read_log
-    store.index.mkdir(parents=True, exist_ok=True)
-    embed.claim_path(store).write_text("1")
-
-    def offline(config):
-        raise OSError("network is unreachable")
-
-    monkeypatch.setattr(embed, "download", offline)
-    assert embed.main(["download", str(store.root)]) == 0
-    [entry] = read_log(store, HOOKS_LOG, None)
-    assert entry["event"] == "worker:embed-download" and entry["ok"] is False
-    assert "unreachable" in entry["error"] and embed.claim_path(store).exists()
-    monkeypatch.setattr(embed, "download", lambda config: Path("x"))
-    embed.main(["download", str(store.root)])
-    assert read_log(store, HOOKS_LOG, None)[-1]["ok"] is True and not embed.claim_path(store).exists()
+def test_the_systems_that_can_install_the_runtime(monkeypatch):
+    import platform
+    import sysconfig
+    real = sysconfig.get_config_var
+    soabi = {"SOABI": "cpython-313-x86_64-linux-gnu"}
+    monkeypatch.setattr(sysconfig, "get_config_var", lambda name: soabi[name] if name in soabi else real(name))
+    for system, machine, supported in (("darwin", "arm64", True), ("darwin", "x86_64", False),
+                                       ("win32", "AMD64", True), ("win32", "ARM64", False),
+                                       ("linux", "x86_64", True), ("linux", "armv7l", False)):
+        monkeypatch.setattr(sys, "platform", system)
+        monkeypatch.setattr(platform, "machine", lambda: machine)
+        assert embed.runtime_supported() is supported, (system, machine)
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    soabi["SOABI"] = "cpython-313-x86_64-linux-musl"
+    assert embed.runtime_supported() is False
 
 
 def test_the_index_modules_and_the_hook_path_load_no_embedding_runtime():

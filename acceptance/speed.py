@@ -639,6 +639,8 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         (work.data / "venv" / ".lock-hash").unlink(missing_ok=True)
         print("Preparing the plugin environment from this checkout ...", flush=True)
         run_process(work, ctx_cmd(work, "sessions"), scratch_repo(work))
+        # with the model copied, `add` only installs packages; a kept work folder may hold them already
+        run_process(work, ctx_cmd(work, "meaning", "add" if semantic else "remove"), work.root)
         facts = prepare_clone(work, source)
         print("Resetting the clone and copying in the corpus sessions ...", flush=True)
         reset_clone(work, facts["base"], semantic)

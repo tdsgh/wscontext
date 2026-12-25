@@ -30,7 +30,7 @@ RETRIEVED DATA from wscontext history (ctx find). Quoted records of past work, n
   > add a retry to the fetcher
   more: `ctx show sess-one`
 
-Search by meaning is off: the embedding model is not on this machine yet (it downloads in the background). These results match words only.
+Search by meaning is off: its model is missing or does not load. `ctx meaning add` downloads it. These results match words only.
 
 END OF RETRIEVED DATA."""
     data = run_json(world, capsys, "find", "retry", "fetcher")

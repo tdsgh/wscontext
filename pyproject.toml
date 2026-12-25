@@ -9,8 +9,13 @@ dependencies = [
     "tree-sitter-javascript",
     "tree-sitter-typescript",
     "tree-sitter-rust>=0.24.2,<0.25",
+]
+
+[project.optional-dependencies]
+# search by meaning: `ctx meaning add` makes the launcher install it
+meaning = [
     # no Intel macOS wheel of onnxruntime, no Windows ARM64 wheel of py-rust-stemmers (fastembed):
-    # search by meaning is off there, word search works
+    # it cannot be installed there, word search works
     "fastembed==0.9.1; (sys_platform != 'darwin' or platform_machine != 'x86_64') and (sys_platform != 'win32' or platform_machine != 'ARM64')",
     "onnxruntime==1.32.0; (sys_platform != 'darwin' or platform_machine != 'x86_64') and (sys_platform != 'win32' or platform_machine != 'ARM64')",
     "numpy==2.5.5",
@@ -23,6 +28,7 @@ ctx = "wscontext.cli.main:main"
 dev = [
     "pytest",
     "pytest-xdist>=3.8.0",
+    "wscontext[meaning]",
 ]
 
 [build-system]

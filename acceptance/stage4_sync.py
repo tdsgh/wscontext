@@ -100,9 +100,9 @@ def start(acc: Acc, repo: Path, sid: str, source: str = "startup") -> str:
     return hook(acc, repo, "SessionStart", sid, source=source)
 
 
-def finish(acc: Acc, repo: Path, sid: str) -> None:
-    hook(acc, repo, "Stop", sid)
-    hook(acc, repo, "SessionEnd", sid)
+def finish(acc: Acc, repo: Path, sid: str, **extra) -> None:
+    hook(acc, repo, "Stop", sid, **extra)
+    hook(acc, repo, "SessionEnd", sid, **extra)
     acc.wait_ended(repo, sid)
 
 
@@ -182,10 +182,12 @@ def push_failure_notice(acc: Acc) -> str:
     check("origin" in message and "ctx sync" in message,
           f"the SessionStart after the failure has no systemMessage naming the remote and ctx sync: {message!r}")
     check(len(message.splitlines()) == 1, f"the notice is not one line: {message!r}")
+    hook(acc, repo, "UserPromptSubmit", first, prompt="hello")  # one without a prompt is not listed
     finish(acc, repo, first)
     second = new_sid("n2")
     again = say(start(acc, repo, second))
     check("systemMessage" not in again, f"the notice came a second time: {again.get('systemMessage')!r}")
+    hook(acc, repo, "UserPromptSubmit", second, prompt="hello")
     finish(acc, repo, second)
     return "a refused history push left one systemMessage line naming origin and ctx sync at the next SessionStart, none at the one after"
 
@@ -221,15 +223,20 @@ def doctor_push(acc: Acc) -> str:
 
 
 def open_session_shared(acc: Acc) -> str:
+    from stage4 import transcript  # stage4 imports this module
+
     bare, a = shared_repo(acc, "open-a")
     sid = new_sid("open")
-    start(acc, a, sid)
-    hook(acc, a, "UserPromptSubmit", sid, prompt="first turn")
+    # the other clone knows from the shared transcript that the session had a prompt
+    path = transcript(acc, a, sid, "first turn")
+    extra = {"transcript_path": str(path)}
+    hook(acc, a, "SessionStart", sid, source="startup", **extra)
+    hook(acc, a, "UserPromptSubmit", sid, prompt="first turn", **extra)
     write(a, "open.py", "one = 1\n")
     sha = commit_all(acc, a, "open one", sid)
     check(acc.trailers(a) == [sid], f"commit trailers {acc.trailers(a)}, wanted {[sid]}")
     acc.checkpoint(a, sha)
-    hook(acc, a, "Stop", sid)  # the turn is over; the session stays open
+    hook(acc, a, "Stop", sid, **extra)  # the turn is over; the session stays open
     acc.git(a, "push", "-q", "origin", "main")
     shared = wait_remote(acc, bare, sid, finished=False)
     b = acc.tmp / "open-b"
@@ -245,12 +252,15 @@ def open_session_shared(acc: Acc) -> str:
     shown = acc.ctx(b, "show", sid).stdout
     check("unfinished" in shown, f"ctx show in B does not mark the session unfinished: {shown[:300]}")
     # the session goes on in A: a second turn and commit, the end, then a push
-    hook(acc, a, "UserPromptSubmit", sid, prompt="second turn")
+    first = path.read_text()
+    second = transcript(acc, a, sid, "second turn").read_text()
+    path.write_text(first + second.replace('"uuid": "u', '"uuid": "v').replace('"id": "m-', '"id": "n-'))
+    hook(acc, a, "UserPromptSubmit", sid, prompt="second turn", **extra)
     write(a, "open.py", "one = 1\ntwo = 2\n")
     sha2 = commit_all(acc, a, "open two", sid)
     check(acc.trailers(a) == [sid], f"second commit trailers {acc.trailers(a)}")
     acc.checkpoint(a, sha2)
-    finish(acc, a, sid)
+    finish(acc, a, sid, **extra)
     wait_history(acc, a, sid, sha2)
     final = acc.session(a, sid)
     check(final["turns"] >= 2 and final["turns"] > seen["turns"], f"A's finished record has {final['turns']} turns, B saw {seen['turns']}")
@@ -404,6 +414,7 @@ def pre_push_reminder(acc: Acc) -> str:
     check("push-failed" not in notices_pending(acc, repo), "the notice is pending after the working pushes")
     sid = new_sid("after")
     check("systemMessage" not in say(start(acc, repo, sid)), "the next session was told of a failed push")
+    hook(acc, repo, "UserPromptSubmit", sid, prompt="hello")
     finish(acc, repo, sid)
     return f"git push printed one reminder line after a failed history push ({reminders[0][:60]}...), none after a working ctx sync, and no notice was pending"
 

@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 import tomllib
@@ -10,6 +11,11 @@ from pathlib import Path
 import pytest
 from conftest import script_command, sh_path
 from packaging.markers import Marker
+from packaging.tags import compatible_tags, cpython_tags, mac_platforms
+from packaging.utils import parse_wheel_filename
+
+from wscontext.cli.meaning import PACKAGES_MB
+from wscontext.index.embed import SUPPORTED
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]
@@ -84,11 +90,18 @@ def test_git_hook_shims_are_in_the_package():
 
 
 FAKE_UV = """#!/bin/sh
-# a stand-in for `uv sync`: records its arguments and creates the environment's `ctx`
+# a stand-in for `uv sync`: records its arguments and creates the environment's `ctx`.
+# A file `uv.fail` makes it fail like a download without a network, before it changes anything.
+# While a file `uv.hold` exists it does not end, and the environment's `ctx` is broken meanwhile.
 echo "$*" >> "$FAKE_UV_LOG"
+[ -e "${FAKE_UV_LOG%.log}.fail" ] && { echo "no network" >&2; exit 2; }
 ctx="$UV_PROJECT_ENVIRONMENT/${FAKE_UV_CTX:-bin/ctx}"
 mkdir -p "${ctx%/*}"
-printf '#!/bin/sh\\necho "venv-ctx $*"\\n' > "$ctx"
+if [ -e "${FAKE_UV_LOG%.log}.hold" ]; then
+  printf '#!/bin/sh\\necho "No module named wscontext" >&2; exit 1\\n' > "$ctx"; chmod +x "$ctx"
+  while [ -e "${FAKE_UV_LOG%.log}.hold" ]; do sleep 0.05; done
+fi
+printf '#!/bin/sh\\necho "venv-ctx $*"\\ncase "$*" in *check) exit ${FAKE_CHECK:-0};; esac\\n' > "$ctx"
 chmod +x "$ctx"
 """
 
@@ -215,9 +228,16 @@ def test_git_checks_the_launchers_out_with_the_line_ends_they_need():
     assert {"/bin/ctx text eol=lf", "*.sh text eol=lf", "*.cmd text eol=crlf"} <= set(lines)
 
 
-def _locked_for(system: str, machine: str) -> set[str]:
-    """The packages `uv sync --no-dev` installs on a platform, by the markers in uv.lock."""
-    packages = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
+def _lock() -> dict[str, dict]:
+    return {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
+
+
+def _locked_for(system: str, machine: str, meaning: bool = False) -> set[str]:
+    """The packages `uv sync --no-dev` installs on a platform, by the markers in uv.lock;
+    with `meaning`, what `--extra meaning` installs too."""
+    packages = _lock()
+    if meaning:
+        packages["wscontext"]["dependencies"] += packages["wscontext"]["optional-dependencies"]["meaning"]
     env = {"sys_platform": system, "platform_machine": machine, "python_full_version": "3.13.7",
            "python_version": "3.13"}
     found, queue = set(), ["wscontext"]
@@ -233,23 +253,243 @@ def _locked_for(system: str, machine: str) -> set[str]:
 def test_search_by_meaning_is_locked_where_every_wheel_exists():
     runtime = {"fastembed", "onnxruntime", "py-rust-stemmers"}
     for system, machine in (("win32", "ARM64"), ("darwin", "x86_64")):
-        locked = _locked_for(system, machine)
+        locked = _locked_for(system, machine, meaning=True)
         assert not runtime & locked and {"tree-sitter", "numpy"} <= locked, (system, machine)
-    for system, machine in (("win32", "AMD64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64")):
-        assert runtime <= _locked_for(system, machine), (system, machine)
+        assert (system, machine) not in SUPPORTED
+    assert SUPPORTED == {("win32", "AMD64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64")}
+    for system, machine in SUPPORTED:
+        assert runtime <= _locked_for(system, machine, meaning=True), (system, machine)
 
 
-def test_missing_uv_is_a_message_for_a_command_and_silence_for_a_hook(launcher, tmp_path):
-    _, data, run, _ = launcher
-    bare = tmp_path / "bare"  # the system tools the launcher needs, but not uv
-    bare.mkdir()
-    for tool in ("cksum", "cat", "mkdir", "dirname", "find", "rmdir", "sleep", "printf"):
+def test_a_normal_install_holds_the_parsers_and_nothing_else():
+    parsers = {"wscontext", "tree-sitter", "tree-sitter-python", "tree-sitter-javascript",
+               "tree-sitter-typescript", "tree-sitter-rust"}
+    for system, machine in (*SUPPORTED, ("win32", "ARM64"), ("darwin", "x86_64")):
+        assert _locked_for(system, machine) == parsers, (system, machine)
+
+
+def test_the_developer_environment_holds_search_by_meaning():
+    dev = _lock()["wscontext"]["dev-dependencies"]["dev"]
+    assert {"name": "wscontext", "extra": ["meaning"]} in dev
+
+
+def test_the_download_size_that_add_prints_covers_every_system():
+    platforms = {("darwin", "arm64"): list(mac_platforms((15, 0), "arm64")), ("win32", "AMD64"): ["win_amd64"]}
+    for machine in ("x86_64", "aarch64"):
+        platforms["linux", machine] = [f"manylinux_2_{n}_{machine}" for n in range(40, 4, -1)] + [f"manylinux2014_{machine}"]
+    packages = _lock()
+    for system in SUPPORTED:
+        tags = [*cpython_tags((3, 13), ["cp313"], platforms[system]),
+                *compatible_tags((3, 13), "cp313", platforms[system])]
+        total = 0
+        for name in _locked_for(*system, meaning=True) - _locked_for(*system):
+            fits = []
+            for wheel in packages[name].get("wheels", []):
+                found = parse_wheel_filename(wheel["url"].rsplit("/", 1)[1])[3]
+                fits += [(tags.index(t), wheel["size"]) for t in found if t in tags]
+            assert fits, f"no wheel of {name} for {system}"
+            total += min(fits)[1]
+        assert PACKAGES_MB / 2 < total / 1e6 <= PACKAGES_MB, (system, total)
+
+
+@pytest.fixture
+def bare(tmp_path) -> Path:
+    """A PATH folder with the system tools the launcher needs, but not uv."""
+    folder = tmp_path / "bare"
+    folder.mkdir()
+    for tool in ("cksum", "cat", "mkdir", "dirname", "find", "rm", "rmdir", "sleep", "printf"):
         if shutil.which(tool) and not WINDOWS:  # Git's `sh` adds its own tools there
-            (bare / tool).symlink_to(shutil.which(tool))
+            (folder / tool).symlink_to(shutil.which(tool))
+    return folder
+
+
+def test_missing_uv_is_a_message_for_a_command_and_silence_for_a_hook(launcher, bare):
+    _, data, run, _ = launcher
     hook = run("--plugin-data", str(data), "hook", "Stop", path=str(bare))
     assert hook.returncode == 0 and hook.stderr == ""
     cmd = run("--plugin-data", str(data), "why", "x", path=str(bare))
     assert cmd.returncode == 1 and "uv is not installed" in cmd.stderr
+
+
+# search by meaning
+
+
+@pytest.fixture
+def meaning(launcher):
+    """The `launcher` world with a built environment, and a `state()` of what `ctx meaning` changes."""
+    _, data, run, log = launcher
+    assert run("--plugin-data", str(data), "why").returncode == 0
+
+    def ctx(*args, **kw):
+        return run("--plugin-data", str(data), *args, **kw)
+
+    def state() -> tuple[bool, bool, bool]:
+        """(marker, the environment was built with the packages, a lock is left)."""
+        return ((data / "meaning").exists(), (data / "venv" / ".lock-hash").read_text().endswith(" meaning"),
+                (data / "lock").exists())
+
+    return ctx, state, lambda: log.read_text().splitlines(), log
+
+
+def _steps(out) -> list[str]:
+    return [line[line.index(" meaning ") + 1:] for line in out.stdout.splitlines()]
+
+
+def _wait(condition) -> None:
+    deadline = time.time() + 10
+    while time.time() < deadline and not condition():
+        time.sleep(0.02)
+    assert condition()
+
+
+def test_the_build_leaves_search_by_meaning_out_by_default(meaning):
+    _, state, builds, _ = meaning
+    assert state() == (False, False, False) and "--extra" not in builds()[0]
+
+
+def test_meaning_add_and_remove_build_between_the_steps(meaning):
+    ctx, state, builds, _ = meaning
+    out = ctx("meaning", "add")
+    assert out.returncode == 0 and _steps(out) == ["meaning add --step check", "meaning add --step done"]
+    assert state() == (True, True, False)
+    assert len(builds()) == 2 and " --extra meaning " in builds()[1]
+    assert ctx("why").returncode == 0 and len(builds()) == 2  # nothing left to build
+    # a second add builds nothing; its last step fetches the model if that failed before
+    assert _steps(ctx("meaning", "add")) == _steps(out) and len(builds()) == 2
+    out = ctx("meaning", "remove")
+    assert out.returncode == 0 and _steps(out) == ["meaning remove --step done"]
+    assert state() == (False, False, False) and len(builds()) == 3 and "--extra" not in builds()[2]
+    assert ctx("meaning", "remove").returncode == 0 and len(builds()) == 3
+
+
+def test_an_update_keeps_search_by_meaning(meaning, launcher):
+    ctx, state, builds, _ = meaning
+    ctx("meaning", "add")
+    manifest = launcher[0] / ".claude-plugin" / "plugin.json"
+    manifest.write_text(manifest.read_text().replace('"version": "', '"version": "9.'))
+    assert ctx("hook", "Stop").returncode == 0
+    _wait(lambda: len(builds()) == 3 and not state()[2])
+    assert " --extra meaning " in builds()[2] and state() == (True, True, False)
+
+
+def test_a_failed_build_changes_nothing(meaning, launcher):
+    ctx, state, builds, log = meaning
+    fail = log.with_suffix(".fail")
+    fail.touch()
+    out = ctx("meaning", "add")
+    assert out.returncode == 1 and "no network" in out.stderr and "nothing was changed" in out.stderr
+    assert _steps(out) == ["meaning add --step check"] and state() == (False, False, False)
+    assert ctx("why").stdout.startswith("venv-ctx") and len(builds()) == 2  # the old environment is current
+    fail.unlink()
+    ctx("meaning", "add")
+    fail.touch()
+    out = ctx("meaning", "remove")
+    assert out.returncode == 1 and "nothing was changed" in out.stderr and state() == (True, True, False)
+    assert ctx("why").returncode == 0 and len(builds()) == 4
+
+
+def test_add_on_an_unsupported_system_writes_nothing(meaning, monkeypatch):
+    ctx, state, builds, _ = meaning
+    monkeypatch.setenv("FAKE_CHECK", "1")
+    out = ctx("meaning", "add")
+    assert out.returncode == 1 and _steps(out) == ["meaning add --step check"]
+    assert state() == (False, False, False) and len(builds()) == 1
+
+
+def test_add_and_remove_without_uv_change_nothing(meaning, bare):
+    ctx, state, _, _ = meaning
+    for action in ("add", "remove"):
+        out = ctx("meaning", action, path=str(bare))
+        assert out.returncode == 1 and "uv is not installed" in out.stderr and out.stdout == ""
+        assert state() == (False, False, False)
+
+
+def test_remove_works_where_the_packages_can_no_longer_be_built(meaning, launcher):
+    """The environment is out of date and search by meaning would fail: `remove` never tries it."""
+    ctx, state, builds, _ = meaning
+    ctx("meaning", "add")
+    (launcher[0] / "uv.lock").write_text("changed\n")
+    assert ctx("meaning", "remove").returncode == 0
+    assert len(builds()) == 3 and "--extra" not in builds()[2] and state() == (False, False, False)
+
+
+def test_other_forms_of_the_command_go_to_python_and_build_nothing(meaning):
+    ctx, state, builds, _ = meaning
+    for args in (["meaning"], ["meaning", "add", "--help"], ["meaning", "add", "--json"], ["--json", "meaning", "add"]):
+        assert ctx(*args).stdout.endswith(" ".join(args) + "\n")
+    assert state() == (False, False, False) and len(builds()) == 1
+
+
+@pytest.fixture
+def adding(meaning, launcher):
+    """`ctx meaning add` while its build runs: the environment's `ctx` is broken until `finish()`."""
+    root, data, _, log = launcher
+    hold = log.with_suffix(".hold")
+    hold.touch()
+    process = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "meaning", "add"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    ctx = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
+    _wait(lambda: len(meaning[2]()) == 2 and "No module" in ctx.read_text())
+
+    def finish():
+        hold.unlink(missing_ok=True)
+        out, err = process.communicate(timeout=30)
+        return process.returncode, out, err
+
+    yield process, finish
+    finish()
+
+
+def test_a_hook_during_add_exits_0_and_does_not_wait(meaning, adding):
+    ctx, state, builds, _ = meaning
+    for hook in ("hook", "git-hook"):
+        out = ctx(hook, "Stop")  # the held build would block this call for ever
+        assert (out.returncode, out.stdout, out.stderr) == (0, "", "")
+    assert adding[1]()[0] == 0
+    assert state() == (True, True, False) and len(builds()) == 2
+
+
+@pytest.mark.parametrize("action", ["add", "remove"])
+def test_a_second_call_waits_for_the_running_build(meaning, adding, launcher, action):
+    root, data, _, _ = launcher
+    second = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "meaning", action],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    with pytest.raises(subprocess.TimeoutExpired):
+        second.wait(0.5)
+    assert meaning[1]()[0]  # the first call's marker is untouched
+    assert adding[1]()[0] == 0
+    out, err = second.communicate(timeout=30)
+    assert second.returncode == 0 and f"meaning {action} --step done" in out, err
+    assert ("waiting for another build" in err) == (action == "remove")
+    assert meaning[1]() == ((True, True, False) if action == "add" else (False, False, False))
+    assert len(meaning[2]()) == (2 if action == "add" else 3)
+
+
+def test_a_command_during_a_failing_add_uses_the_old_environment(meaning, launcher):
+    """It waits for the build, then finds the marker gone and the environment current again."""
+    ctx, state, builds, log = meaning
+    data = launcher[1]
+    (data / "meaning").touch()
+    (data / "lock").mkdir()
+    root = launcher[0]
+    waiting = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "why"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    with pytest.raises(subprocess.TimeoutExpired):
+        waiting.wait(0.5)
+    (data / "meaning").unlink()
+    (data / "lock").rmdir()
+    out, err = waiting.communicate(timeout=30)
+    assert waiting.returncode == 0 and out.startswith("venv-ctx"), err
+    assert len(builds()) == 1 and state() == (False, False, False)
+
+
+@pytest.mark.skipif(WINDOWS, reason="sends a POSIX signal to a process group")
+def test_an_interrupted_add_changes_nothing(meaning, adding):
+    process, _ = adding
+    # not SIGINT: a suite started in the background ignores it, and so do its child processes
+    os.killpg(process.pid, signal.SIGTERM)
+    process.wait(30)
+    assert process.returncode == 130 and meaning[1]() == (False, False, False)
 
 
 def test_skill_text_covers_decisions_and_distilling():

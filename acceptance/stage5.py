@@ -388,7 +388,7 @@ def settle(acc: Box, *repos: Path) -> None:
     def quiet() -> bool:
         if own_processes(acc.tmp):
             return False
-        # a failed model download keeps its claim for 15 minutes with no process behind it
+        # before 0.8.0, a failed model download keeps its claim for 15 minutes with no process behind it
         return not any(p for repo in repos for pattern in ("*.lock", "*.worker")
                        for p in acc.store(repo).rglob(pattern) if p.name != "embed.worker")
 

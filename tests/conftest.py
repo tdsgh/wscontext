@@ -184,21 +184,10 @@ def fake_model(monkeypatch) -> FakeEmbedder:
 
 
 @pytest.fixture(autouse=True)
-def no_real_embedding_model(tmp_path_factory, monkeypatch) -> list[list[str]]:
+def no_real_embedding_model(tmp_path_factory, monkeypatch):
     """Never load or download the real embedding model: the model cache is an empty folder, and
-    a model download worker is recorded here instead of started."""
-    from wscontext.capture import worker
+    the Hugging Face client is offline."""
     from wscontext.index import embed
     empty = tmp_path_factory.mktemp("model-cache")
     monkeypatch.setattr(embed, "model_cache", lambda: empty)
-    downloads: list[list[str]] = []
-    real = worker.spawn_worker
-
-    def guarded(args, cwd, module="wscontext.capture.worker"):
-        if module == embed.WORKER:
-            downloads.append(list(args))
-            return
-        real(args, cwd, module)
-
-    monkeypatch.setattr(worker, "spawn_worker", guarded)
-    return downloads
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")

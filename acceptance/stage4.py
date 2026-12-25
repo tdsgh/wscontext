@@ -14,7 +14,8 @@ repository: it clones it into the temporary directory, copies the store's record
 (not the index) there and builds the index of that copy; the real index is never opened. Search by
 meaning uses the local model only: the throwaway repositories switch it off (`[search] semantic =
 false`) except in the two scenarios about it, and nothing here downloads the model. When it is not
-in the Hugging Face cache, those two report SKIP.
+in the Hugging Face cache, or `ctx meaning add` was not run for the plugin's data folder, those two
+report SKIP.
 
 It reuses the plugin lookup, the headless-session driver and the throwaway-repository helpers of
 `stage1.py` to `stage4_sync.py`, which sit beside it, and runs `ctx` through the plugin's own
@@ -178,12 +179,16 @@ def tag(text: str, why: str = "", files: tuple[str, ...] = (), names: tuple[str,
     return "[[decide: " + " | ".join(parts) + "]]"
 
 
-def model_present() -> bool:
-    """The embedding model is in the local cache and the runtime is installed (nothing is fetched)."""
+NO_MEANING = ("search by meaning is not added to the plugin's data folder (`ctx meaning add`), or its model is "
+              "not in ~/.cache/huggingface/hub; nothing was downloaded")
+
+
+def model_present(acc: Acc) -> bool:
+    """The plugin has search by meaning, and its model is in the local cache (nothing is fetched)."""
     sys.path.insert(0, str(ROOT / "src"))
     from wscontext.index import embed
     spec = embed.spec_for("BAAI/bge-small-en-v1.5")
-    return bool(spec and embed.snapshot(spec) and embed.runtime_installed())
+    return (acc.plugin.data / "meaning").exists() and bool(spec and embed.snapshot(spec))
 
 
 def new_repo(acc: Acc, name: str, *, semantic: bool = False) -> Path:
@@ -269,18 +274,10 @@ def find_doc(acc: Acc, repo: Path, words: str, *flags: str, env: dict[str, str] 
     return json.loads(done.stdout)
 
 
-def hook_log(acc: Acc, repo: Path) -> list[dict]:
-    try:
-        lines = (acc.store(repo) / "logs" / "hooks.jsonl").read_text().splitlines()
-    except OSError:
-        return []
-    return [json.loads(x) for x in lines]
-
-
 # --- scenarios ---------------------------------------------------------------------------------
 
 def retrieval_off(acc: Acc) -> str:
-    meaning = model_present()
+    meaning = model_present(acc)
     repo = new_repo(acc, "off-retrieval", semantic=meaning)
     sid = new_sid("ro")
     run_session(acc, repo, sid, "The retrieval switch hides every session.")
@@ -315,8 +312,8 @@ def retrieval_off(acc: Acc) -> str:
 
 
 def meaning_offline(acc: Acc) -> str:
-    if not model_present():
-        raise Skip("the embedding model is not in ~/.cache/huggingface/hub (or no runtime on this machine); nothing was downloaded")
+    if not model_present(acc):
+        raise Skip(NO_MEANING)
     repo = new_repo(acc, "offline", semantic=True)
     target = new_sid("of")
     run_session(acc, repo, target, "We keep the results of the slow database queries in a cache, so repeated lookups are quick.", "Cached the query results.")
@@ -330,14 +327,12 @@ def meaning_offline(acc: Acc) -> str:
     top = [r for r in doc["results"] if not r.get("block")][:3]
     check(any(r["type"] == "session" and r["id"] == target and r["by_meaning"] for r in top),
           f"the paraphrase did not find the cached-queries session by meaning: {[(r['type'], r['id'][:8], r['by_meaning']) for r in top]}")
-    check(not (acc.store(repo) / "index" / "embed.worker").exists()
-          and not [e for e in hook_log(acc, repo) if e.get("event") == "worker:embed-download"], "a model download was started")
-    return "with every proxy refusing, ctx rebuild and ctx find used the local model: a paraphrase with no shared word found its session by meaning, no download was started"
+    return "with every proxy refusing, ctx rebuild and ctx find used the local model: a paraphrase with no shared word found its session by meaning"
 
 
 def unrelated_meaning_noise(acc: Acc) -> str:
-    if not model_present():
-        raise Skip("the embedding model is not in ~/.cache/huggingface/hub (or no runtime on this machine); nothing was downloaded")
+    if not model_present(acc):
+        raise Skip(NO_MEANING)
     store = ROOT / ".git" / "wscontext"
     if not (store / "records").is_dir():
         raise Skip(f"no store at {store}")
@@ -379,7 +374,7 @@ class Scenario:
 SCENARIOS = [
     Scenario("unrelated_meaning_noise", unrelated_meaning_noise, False, "at vector_weight 2.0, at most 1 of 10 unrelated queries on a copy of this repository's index gets a meaning-only hit in the top 3 (§8)"),
     Scenario("retrieval_off", retrieval_off, False, "[retrieval] enabled = false: find answers nothing, a rebuild leaves no vector (§11)"),
-    Scenario("meaning_offline", meaning_offline, False, "with the network refused, ctx find uses the local model; nothing is downloaded (§8)"),
+    Scenario("meaning_offline", meaning_offline, False, "with the network refused, ctx find uses the local model (§8)"),
 ]
 
 

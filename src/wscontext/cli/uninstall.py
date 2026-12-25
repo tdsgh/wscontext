@@ -25,7 +25,6 @@ from wscontext.gitutil import GitError, git
 from wscontext.graph.build import CLAIM_STALE_SECONDS, LOCK_STALE_SECONDS as GRAPH_STALE_SECONDS
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, ls_blobs, read_blob
 from wscontext.index.build import LOCK_STALE_SECONDS as INDEX_STALE_SECONDS
-from wscontext.index.embed import DOWNLOAD_RETRY_SECONDS
 from wscontext.stats.render import size
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import atomic_write
@@ -242,8 +241,7 @@ def _stale_after(rel: str) -> int | None:
              "index/index.lock": INDEX_STALE_SECONDS,
              "index/graph.lock": GRAPH_STALE_SECONDS,
              "index/graph.worker": CLAIM_STALE_SECONDS,
-             "index/distill.worker": DISTILL_STALE_SECONDS,
-             "index/embed.worker": DOWNLOAD_RETRY_SECONDS}
+             "index/distill.worker": DISTILL_STALE_SECONDS}
     if rel in fixed:
         return fixed[rel]
     if rel.startswith("state/locks/"):

@@ -24,11 +24,9 @@ began=$(date +%s)
 bin/ctx --plugin-root "$PWD" --plugin-data "$data" --help >/dev/null 2>&1 || :
 [ -x "$data/venv/bin/ctx" ] || { echo "FAIL: the plugin environment was not built"; exit 1; }
 echo "plugin environment built in $(($(date +%s) - began))s"
-# the search model, fetched by the plugin's own download worker: two stage-4 scenarios need it
-model=$(mktemp -d)
-git -c init.defaultBranch=main init -q "$model"
-"$data/venv/bin/python" -m wscontext.index.embed download "$model" ||
-  echo "note: the search model was not downloaded"
+# two stage-4 scenarios need search by meaning; without a network they report SKIP
+bin/ctx --plugin-root "$PWD" --plugin-data "$data" meaning add ||
+  echo "note: search by meaning was not added"
 
 # the scripts are independent, each in its own temporary folder, and mostly wait: run them side by side
 logs=$(mktemp -d)

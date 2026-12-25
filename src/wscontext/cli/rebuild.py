@@ -33,7 +33,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         except Exception as e:  # the word index above stands
             vectors = {"state": "failed", "error": str(e)}
         out["meaning"] = vectors
-        # without the model, `ctx find` says search by meaning is off and starts the download
+        # nothing to say when search by meaning is not installed or has no model
         if vectors["state"] == "done":
             lines.append(f"Search by meaning: {vectors['embedded']} rows embedded.")
         elif vectors["state"] in ("busy", "failed"):

@@ -95,8 +95,6 @@ def test_records_from_a_remote_are_kept_and_pushed_on_unchanged(shared_remote, m
 
 def test_accepted_records_in_the_repository_are_never_touched(world, capsys):
     path = reviewed(world.repo)
-    # words only: a search by meaning would claim the model download, which holds the deletion
-    (world.repo / ".wscontext" / "config.toml").write_text("[search]\nsemantic = false\n")
     before = path.read_bytes(), path.stat().st_mtime_ns
     put(world.store, "sess-one")
     for argv in (["find", "quokka"], ["why", "src/app.py:1"], ["show", f"{RUN}-1"], ["rebuild", "--index"],
