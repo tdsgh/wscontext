@@ -223,6 +223,19 @@ def test_a_held_lock_refuses_and_a_stale_one_does_not(world, capsys, name):
     assert delete(world, capsys, token)[0] == 0
 
 
+def test_the_claim_of_a_0_7_0_distill_worker_holds_as_long_as_it_did_there(world, capsys):
+    """Its default timeout of 300 s and the 120 s of slack 0.7.0 gave a run."""
+    claim = world.store.index / "distill.worker"
+    claim.parent.mkdir(parents=True, exist_ok=True)
+    claim.write_text("1 1\n", encoding="utf-8")
+    token = token_of(preview(world, capsys))
+    os.utime(claim, (time.time() - 380,) * 2)
+    code, _, err = delete(world, capsys, token)
+    assert code == 1 and "a worker holds index/distill.worker" in err
+    os.utime(claim, (time.time() - 430,) * 2)
+    assert delete(world, capsys, token)[0] == 0
+
+
 def test_a_lock_taken_while_capture_is_switched_off_still_refuses(world, monkeypatch, capsys):
     token = token_of(preview(world, capsys))
     real = uninstall._switch_off

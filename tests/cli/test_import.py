@@ -194,25 +194,3 @@ def test_a_failed_session_is_reported_with_exit_code_1(past, capsys, monkeypatch
     monkeypatch.setattr(importer, "_import_session", boom)
     code, out, err = ctx(capsys, "import", "--offer", token(text), "--sessions")
     assert code == 1 and err == "" and "error: sess-new: OSError: disk full" in out
-
-
-def test_import_ends_with_the_distillation_line_and_starts_the_worker_when_on(
-        past, capsys, monkeypatch):
-    from wscontext.capture import worker
-    calls = []
-    monkeypatch.setattr(worker, "spawn_worker",
-                        lambda args, cwd, module="wscontext.capture.worker": calls.append(module))
-    store, _ = past
-    _, text, _ = ctx(capsys, "import")
-    code, out, _ = ctx(capsys, "import", "--offer", token(text), "--sessions")
-    assert code == 0 and calls == []
-    assert out.splitlines()[-1] == (
-        "Distillation is off: 2 sessions (2 in the last 30) and 0 document sections not "
-        "distilled. `ctx distill` shows them; set `[distill] enabled = true` in "
-        ".wscontext/config.toml to turn it on.")
-    config = store.root / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace("enabled = false", "enabled = true", 1))
-    _, text, _ = ctx(capsys, "import", "--declined")
-    code, out, _ = ctx(capsys, "--json", "import", "--offer", token(text), "--documents")
-    assert json.loads(out)["distillation"] == "Distillation is on: 5 waiting."  # 2 sessions, 3 sections of the added documents
-    assert calls == ["wscontext.distill.worker"]

@@ -144,7 +144,7 @@ def test_a_changed_model_or_chunk_size_embeds_again_and_leaves_the_rest(store, c
     fake = FakeEmbedder(delay=0.02)
     embed.embed_missing(store, CONFIG, None, fake)
     before = {name: table(store, f"SELECT * FROM {name} ORDER BY 1")
-              for name in ("sessions", "commits", "decisions", "sources")}
+              for name in ("sessions", "commits", "sources")}
     docs = table(store, "SELECT rowid, kind, ref, prompt, reply, message FROM docs_fts ORDER BY rowid")
     words = [(h.kind, h.ref, h.snippet, h.score) for h in find(store, "tags rotate")]
     fake.embedded.clear()
@@ -241,7 +241,7 @@ def test_a_row_below_the_similarity_floor_is_never_found_by_meaning(store):
     # a floor just above the row's cosine leaves it out of the meaning ranking; just below keeps it
     assert "s2" not in [h.ref for h in find(store, "tags", fake, min_similarity=s2 + 0.01)]
     assert "s2" in [h.ref for h in find(store, "tags", fake, min_similarity=s2 - 0.01) if h.by_meaning]
-    # a floor above every row leaves nothing found by meaning; `kind` (sessions, decisions) only picks the rows the floor applies to
+    # a floor above every row leaves nothing found by meaning; `kind` only picks the rows the floor applies to
     assert [h for h in find(store, "tags", fake, min_similarity=0.99) if h.by_meaning] == []
     conn = connect(store, readonly=True)
     try:
@@ -310,7 +310,7 @@ def test_identical_rows_score_equal_and_come_out_by_ref(store):
 def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
     """The golden file holds the committed pre-WP9 code's results for every question and prompt
     of eval/stage2 (all kinds, sessions, commits; 20 deep): refs and a digest of the full hits,
-    scores rounded."""
+    scores rounded. The corpus holds decision records of 0.7.0: they change nothing."""
     repo = Path(__file__).resolve().parents[2]
     root = repo / "eval" / "stage2"
     golden = json.loads((repo / "tests" / "fixtures" / "find_stage2_pre_wp9.json")
@@ -318,8 +318,7 @@ def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
     temp = _temp_store(tmp_path)
     git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
     for name in ("raw", "records"):
-        shutil.copytree(root / "corpus" / name, temp.local / name,
-                        ignore=shutil.ignore_patterns("decisions", "decision-events"))
+        shutil.copytree(root / "corpus" / name, temp.local / name)
     refresh(temp)
     embed.embed_missing(temp, CONFIG, None, FakeEmbedder())  # vectors present, not asked for
     conn = connect(temp, readonly=True)

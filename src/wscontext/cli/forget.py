@@ -23,6 +23,8 @@ TRAILER_NOTE = ("Commits made in this session keep their AI-Session trailer: Git
                 "rewritten. The trailer is only an ID and no longer resolves to anything.")
 IMPORT_NOTE = ("Its transcript is still in Claude Code's folder, so `ctx import` offers it again. "
                "Decline it there if you don't want it back.")
+INDEX_NOTE = ("The search index was busy or not readable, so it may still hold text of this session. "
+              "The next `ctx find` removes it from the results.")
 
 
 def add_arguments(parser) -> None:
@@ -95,11 +97,15 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                           timeout=5), \
                     FileLock(store.state / "locks" / "githooks.lock", stale_after=300, timeout=5):
                 _remove(store, config, sid, paths, links)
-            if any(p.startswith("records/decisions/") for p in paths):
-                _drop_decision_rows(store, config)
         except LockTimeout:
             return error(f"session {sid} is being written by a worker; try again shortly",
                          args.json)
+        try:
+            purged = index_build.purge_removed(store, lock_timeout=5)
+        except (sqlite3.Error, OSError):
+            purged = False
+        if not purged:
+            notes.append(INDEX_NOTE)
     if args.json:
         return Reply(json.dumps(result, indent=2))
     verb = "Would remove" if args.dry_run else "Forgot session " + sid + ". Removed"
@@ -107,15 +113,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     lines += [f"  checkpoint {sha[:12]} (no other session)" for sha in dropped]
     lines += [f"  link to {sid} in checkpoint {sha[:12]}" for sha in trimmed]
     return Reply("\n".join([*lines, "", *notes]))
-
-
-def _drop_decision_rows(store: StorePaths, config: Config) -> None:
-    """Bring the index's decision rows in line with the records left. A failure here is
-    repaired by the next refresh."""
-    try:
-        index_build.refresh(store, config=config)
-    except (sqlite3.Error, OSError):
-        pass
 
 
 def _remove(store: StorePaths, config: Config, sid: str, paths: list[str], links: list) -> None:

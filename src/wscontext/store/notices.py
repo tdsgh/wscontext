@@ -10,6 +10,8 @@ from wscontext.store.locks import FileLock
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import write_json
 
+RETIRED = {"distill-spend", "distill-failed"}  # posted by 0.7.0; dropped, never shown
+
 
 def _read(store: StorePaths) -> dict[str, str]:
     try:
@@ -33,14 +35,14 @@ def take(store: StorePaths, config: Config) -> list[str]:
 
 
 def take_by_kind(store: StorePaths, config: Config) -> dict[str, str]:
-    """Every pending notice by kind, in kind order; they are removed."""
+    """Every pending notice by kind, in kind order, but for the `RETIRED` ones; all are removed."""
     if not (store.state / "notices.json").exists():
         return {}
     with FileLock(store.state / "notices.json.lock", stale_after=10, timeout=1.0):
         notices = _read(store)
         if notices:
             write_json(store.state / "notices.json", {}, config)
-    return {k: notices[k] for k in sorted(notices)}
+    return {k: notices[k] for k in sorted(notices) if k not in RETIRED}
 
 
 def clear(store: StorePaths, config: Config, kind: str) -> None:

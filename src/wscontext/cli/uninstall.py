@@ -20,7 +20,6 @@ from wscontext.capture.worker import SWEEP_STALE_SECONDS
 from wscontext.cli.init import remove_block
 from wscontext.cli.output import Reply, error
 from wscontext.config import Config
-from wscontext.distill.worker import CLAIM_SLACK_SECONDS
 from wscontext.githooks.install import uninstall
 from wscontext.gitutil import GitError, git
 from wscontext.graph.build import CLAIM_STALE_SECONDS, LOCK_STALE_SECONDS as GRAPH_STALE_SECONDS
@@ -45,6 +44,7 @@ STALE = "the captured data changed; run `ctx uninstall --data` again"
 SETTINGS = ".wscontext/config.toml"
 NOTHING = "there is no captured data left to delete in this repository"
 GC = "git gc --prune=now"
+DISTILL_STALE_SECONDS = 420  # the claim of a distill worker 0.7.0 started, at its default timeout
 
 
 def add_arguments(parser) -> None:
@@ -235,14 +235,14 @@ def survey(store: StorePaths) -> Survey:
     return found
 
 
-def _stale_after(rel: str, config: Config) -> int | None:
+def _stale_after(rel: str) -> int | None:
     """How long the lock or claim file `rel` counts as held; None when it is neither."""
     fixed = {"state/locks/sweep.lock": SWEEP_STALE_SECONDS,
              "state/locks/githooks.lock": 300,
              "index/index.lock": INDEX_STALE_SECONDS,
              "index/graph.lock": GRAPH_STALE_SECONDS,
              "index/graph.worker": CLAIM_STALE_SECONDS,
-             "index/distill.worker": config.distill.timeout_s + CLAIM_SLACK_SECONDS,
+             "index/distill.worker": DISTILL_STALE_SECONDS,
              "index/embed.worker": DOWNLOAD_RETRY_SECONDS}
     if rel in fixed:
         return fixed[rel]
@@ -277,7 +277,7 @@ def busy(found: Survey, config: Config) -> list[str]:
                            f"{_count(idle, 'minute')} ago). End it; a session that already ended "
                            f"without being captured stops counting in {_count(window - idle, 'minute')}")
     for rel, status in found.tree.files.items():
-        stale_after = _stale_after(rel, config)
+        stale_after = _stale_after(rel)
         left = None if stale_after is None else stale_after - (now - status.st_mtime)
         if left is not None and left >= 0:
             out.append(f"a worker holds {rel}. Wait for it; a lock left behind stops counting in "

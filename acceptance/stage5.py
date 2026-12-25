@@ -516,28 +516,26 @@ def not_set_up(acc: Box) -> str:
 
 
 def _word_hits(acc: Box, repo: Path, *args: str) -> list[tuple]:
-    """What `ctx find` found by words. Scores, meaning-only hits and the decision block above the list
-    are ranking, which changes between versions; decision records are asked for with `--kind`."""
+    """What `ctx find` found by words. Scores and meaning-only hits are ranking, which changes between
+    versions; decision records are gone since 0.8.0."""
     found = acc.ctx_json(repo, "find", *args)["results"]
-    kind = "decision" if "--kind" in args else None
-    return sorted((r["type"], r.get("sha") or r["id"], r.get("snippet") or r.get("text")) for r in found
-                  if not r.get("by_meaning") and (r["type"] != "decision" or kind))
+    return sorted((r["type"], r.get("sha") or r["id"], r.get("snippet")) for r in found
+                  if not r.get("by_meaning") and r["type"] != "decision")
 
 
 def _answers(acc: Box, repo: Path, sids: list[str]) -> dict:
-    """What the read commands answer about the captured work."""
+    """What the read commands answer about the captured work, without the decision records 0.8.0 removed."""
     listed = sorted(acc.ctx_json(repo, "sessions", "--full")["results"], key=lambda s: s["id"])
     ids = [s["id"] for s in listed]
     check(set(sids) <= set(ids), f"sessions {sorted(set(sids) - set(ids))} are not listed")
     return {
         "sessions": listed,
         "shown": {sid: acc.ctx_json(repo, "--full", "show", sid)["results"] for sid in ids},
-        "why": {rel: acc.ctx_json(repo, "--full", "why", f"{rel}:1")["results"]
+        "why": {rel: [r for r in acc.ctx_json(repo, "--full", "why", f"{rel}:1")["results"]
+                      if r["type"] != "decisions"]
                 for rel in ("first.py", "second.py") if (repo / rel).exists()},
         "find": {query: _word_hits(acc, repo, *query.split())
-                 for query in ("payment retries backoff", "invoice totals", "work",
-                               "--kind decision exponential backoff")},
-        "decisions": decisions(acc, repo),
+                 for query in ("payment retries backoff", "invoice totals", "work")},
     }
 
 
@@ -576,6 +574,7 @@ def update_keeps_data(acc: Box) -> str:
         run_session(acc, repo, second, "Round invoice totals half to even.",
                     files={"second.py": "ROUNDING = 'half-even'\n"})
         distill_now(acc, repo, first)
+        made = decisions(acc, repo)
     # 0.6.0 captured without `ctx init`; such a store must stay readable
     plain = acc.repo("plain")
     plain_sid = new_sid("up")
@@ -584,7 +583,7 @@ def update_keeps_data(acc: Box) -> str:
 
     before = _answers(acc, repo, [first, second])
     plain_before = _answers(acc, plain, [plain_sid])
-    check(before["decisions"], "0.6.0 code made no decision record")
+    check(made, f"{OLD_VERSION} code made no decision record")
     empty = [query for query, hits in before["find"].items() if not hits]
     check(all(before["why"].values()) and not empty, f"{OLD_VERSION} code answered ctx why, or ctx find {empty}, with nothing")
     settle(acc, repo, plain)
@@ -610,7 +609,17 @@ def update_keeps_data(acc: Box) -> str:
 
     # capture goes on without a second `ctx init`, through the Git hooks 0.6.0 installed
     third = new_sid("up")
-    run_session(acc, repo, third, "A session after the update.", files={"third.py": "AFTER = True\n"})
+    with fake_claude(acc, forbid=True) as fake:  # `[distill] enabled` is still true in this repository
+        run_session(acc, repo, third, "A session after the update.", files={"third.py": "AFTER = True\n"})
+        settle(acc, repo)
+        check(not fake.calls(), f"claude ran after the update: {fake.calls()}")
+    # the record stays where 0.6.0 wrote it, and `ctx show` says where
+    told = acc.ctx(repo, "show", made[0]["id"], code=1)
+    # by its run: 0.6.0 may have distilled the session twice, each run in its own file
+    file = acc.store(repo) / "records" / "decisions" / first / f"{made[0]['id'].rpartition('-')[0]}.json"
+    check(file.is_file(), f"no file for the decision record {made[0]['id']}")
+    check("removed in 0.8.0" in told.stdout + told.stderr and file.name in told.stdout + told.stderr,
+          f"ctx show of a decision record: {(told.stdout + told.stderr)[:300]}")
     listed = [s["id"] for s in acc.ctx_json(repo, "sessions", "--full")["results"]]
     check({first, second, third} <= set(listed), f"after the update the sessions are {listed}")
     whole_session(acc, plain, new_sid("up"), "Not set up: not captured after the update.")
@@ -618,8 +627,9 @@ def update_keeps_data(acc: Box) -> str:
     check(listed == [plain_sid], f"the repository without setup was captured after the update: {listed}")
     settle(acc, repo, plain)
     return (f"store made by {OLD_VERSION} ({old_sha[:7]}): records, transcript copies, settings and refs unchanged; "
-            "sessions, show, why, decisions and what ctx find matches by words are the same "
-            f"({'with' if semantic else 'without'} the search model); a new session is captured without a second init")
+            "sessions, show, why and what ctx find matches by words are the same "
+            f"({'with' if semantic else 'without'} the search model); a new session is captured without a second init "
+            "and starts no distiller; ctx show names the file of the old decision record")
 
 
 def _readme_launcher(acc: Box, repo: Path, command: list[str], token: str = "", code: int = 0) -> str:

@@ -213,20 +213,25 @@ def test_set_document_paths_empty_list_keeps_the_line_ends(tmp_path, eol, before
     assert path.read_bytes() == after.replace("\n", eol).encode()
 
 
-def test_distill_and_search_defaults_and_overrides(tmp_path):
+def test_search_defaults_and_overrides(tmp_path):
     from wscontext.cli.init import default_config_toml
 
     cfg = load_config(tmp_path)
-    assert cfg.distill.enabled is False and cfg.distill.model == "sonnet"
-    assert (cfg.distill.backlog_sessions, cfg.distill.item_notice_factor, cfg.distill.max_item_usd,
-            cfg.distill.max_input_chars, cfg.distill.timeout_s) == (30, 5, 0.5, 200000, 300)
-    assert cfg.distill.daily_notice_usd == 1.0
     assert cfg.search.semantic is True and cfg.search.model == "BAAI/bge-small-en-v1.5"
     assert (cfg.search.vector_weight, cfg.search.chunk_chars, cfg.search.embed_budget_ms) == (2.0, 1500, 2000)
     assert cfg.search.min_similarity == 0.60
     parsed = tomllib.loads(default_config_toml())
-    assert parsed["distill"]["enabled"] is False and parsed["search"]["chunk_chars"] == 1500
+    assert parsed["search"]["chunk_chars"] == 1500
     (tmp_path / ".wscontext").mkdir()
-    (tmp_path / ".wscontext" / "config.toml").write_text('[distill]\nenabled = true\nmodel = "haiku"\n')
+    (tmp_path / ".wscontext" / "config.toml").write_text('[search]\nchunk_chars = 900\n')
     cfg = load_config(tmp_path)
-    assert cfg.distill.enabled is True and cfg.distill.model == "haiku" and cfg.search.semantic is True
+    assert cfg.search.chunk_chars == 900 and cfg.search.semantic is True
+
+
+def test_a_distill_table_from_an_earlier_version_changes_nothing_and_warns_of_nothing(tmp_path, caplog):
+    _cfg(tmp_path, '[distill]\nenabled = true\nmodel = "haiku"\n')
+    assert load_config(tmp_path) == Config()
+    assert caplog.records == []
+    _cfg(tmp_path, "[distil]\nenabled = true\n")
+    load_config(tmp_path)
+    assert "unknown config key ignored: distil" in caplog.text

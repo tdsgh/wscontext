@@ -21,7 +21,7 @@ CHUNK_CHARS = 1000  # a longer item is split into parts of about this size, so a
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("session", help="session ID or a unique prefix of it, or a decision ID")
+    parser.add_argument("session", help="session ID or a unique prefix of it")
     parser.add_argument("--page", type=int, default=1, help="page number, from 1")
     parser.add_argument("--turns", action="store_true",
                         help="one preview per turn instead of the full content")
@@ -94,12 +94,20 @@ def _pack(blocks: list[Block], budget: int) -> list[list[Block]]:
 DECISION_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{6}-\d+")
 
 
+def _decision(args, store: StorePaths) -> Reply:
+    """Where a decision record of an earlier version is: the accepted copy in the repository, the
+    file of the run that made it, or both. Nothing reads what they hold."""
+    run = args.session.rpartition("-")[0]
+    files = [str(p) for p in [store.committed / "decisions" / f"{args.session}.md",
+                              *sorted((store.records / "decisions").glob(f"*/{run}.json"))] if p.is_file()]
+    return error("decision records were removed in 0.8.0. "
+                 + (f"{args.session} is in: {', '.join(files)}" if files else
+                    f"No file here holds {args.session}."), args.json, files=files)
+
+
 def run(args, store: StorePaths, config: Config) -> Reply:
     if DECISION_ID.fullmatch(args.session):
-        from wscontext.cli.decisions import show
-        reply = show(args, store, config, args.session)
-        if reply is not None:
-            return reply
+        return _decision(args, store)
     record = find_session(store, args.session)
     if record is None:
         return error(f"no session {args.session!r}", args.json)

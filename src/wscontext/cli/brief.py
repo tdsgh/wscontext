@@ -21,7 +21,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     elif not config.retrieval.brief:
         reason = "the brief is switched off ([retrieval] brief = false)"
     else:
-        build.refresh(store, config=config)
+        build.refresh(store)
         text = brief.build(store, config, "")
         if text is None:
             reason = "no relevant prior work on this branch or in the files you have changed"

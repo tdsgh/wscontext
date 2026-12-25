@@ -5,21 +5,17 @@ import logging
 import sqlite3
 import time
 
-from wscontext.cli import decisions as decisions_cli
-from wscontext.cli import freshness
 from wscontext.cli.data import parse_since, repo_path
 from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
 from wscontext.index import build, embed
 from wscontext.index.db import IndexUnavailable, connect
-from wscontext.index.search import prompt_decisions, search
-from wscontext.store import decisions as store_decisions
+from wscontext.index.search import search
 from wscontext.store.paths import StorePaths
 
 log = logging.getLogger(__name__)
 
 DEFAULT_LIMIT = 10
-DECISION_BLOCK = 2  # decisions shown above the list, when no `--kind` or filter is given
 FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
 OFF_MESSAGE = ("ctx find: search is switched off for this repository "
@@ -30,10 +26,6 @@ MEANING_UNAVAILABLE = ("Search by meaning is not available on this machine (no e
                        "for this system). These results match words only.")
 MEANING_BUSY = ("Search by meaning may miss the newest history: another process was updating the "
                 "index. Words match all of it.")
-FRESHNESS_NOTES = {
-    "code-changed": "A decision record in these results lists a file that changed after the decision was made.",
-    "code-gone": "A decision record in these results lists a file or name that no longer exists.",
-}
 
 
 def add_arguments(parser) -> None:
@@ -42,8 +34,8 @@ def add_arguments(parser) -> None:
     parser.add_argument("--author", help="only work by this author")
     parser.add_argument("--since", help="only work since a date or a duration like 7d")
     parser.add_argument("--file", help="only work that touched this file")
-    parser.add_argument("--kind", choices=["session", "commit", "document", "decision"],
-                        help="only sessions, commits, documents or decision records")
+    parser.add_argument("--kind", choices=["session", "commit", "document"],
+                        help="only sessions, commits or documents")
 
 
 def _fetch_pending(store: StorePaths, config: Config) -> bool:
@@ -79,20 +71,6 @@ def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, 
                           "takes longer than one search may. They match by words; run `ctx find` again "
                           "to go on.")
     return embedder, MEANING_BUSY if done["state"] == "busy" else None
-
-
-def _decision_block(store: StorePaths, config: Config, hit, rank: int, current, stale) -> Block | None:
-    """A decision hit as the whole-record view `ctx decisions` lists, with its freshness flags and
-    the two ways on. None when the record is no longer current (the index is behind)."""
-    c = current.get(hit.ref)
-    if c is None:
-        return None
-    block = decisions_cli.block(c, [f"ctx show {hit.ref}", *decisions_cli.source_links(store, config, c)],
-                                whole=False, flags=stale.get(hit.ref, []))
-    block.extra.update(score=hit.score, rank=rank, by_meaning=hit.by_meaning)
-    if hit.by_meaning:
-        block.body.append("by meaning")
-    return block
 
 
 def _block(hit, rank: int) -> Block:
@@ -134,7 +112,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             since = parse_since(args.since).strftime("%Y-%m-%dT%H:%M:%SZ")
         except ValueError as e:
             return error(str(e), args.json)
-    gap = build.refresh(store, config=config)
+    gap = build.refresh(store)
     docs = build.index_docs(store, config)
     gap["locked"] = gap["locked"] or docs["locked"]
     embedder, meaning_note = _meaning(store, config)
@@ -147,7 +125,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                  file=repo_path(store, args.file) if args.file else None, kind=args.kind,
                  limit=max(limit + 1, COUNT_UP_TO))
     hits = None
-    block_hits = []
     try:
         if embedder is not None:
             try:
@@ -159,9 +136,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                 meaning_note = MEANING_OFF
         if hits is None:
             hits = search(conn, " ".join(args.text), **query)
-        if not (args.kind or args.branch or args.author or args.since or args.file):
-            # picked by words alone, as the prompt brief picks them; meaning does not
-            block_hits = prompt_decisions(conn, " ".join(args.text), DECISION_BLOCK)
     except sqlite3.Error as e:
         return error(f"search failed: {e}", args.json)
     finally:
@@ -184,26 +158,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         flags.append("meaning-off" if meaning_note in (MEANING_OFF, MEANING_UNAVAILABLE)
                      else "meaning-partial")
         notes.append(meaning_note)
-    current = {}
-    if block_hits or any(h.kind == "decision" for h in shown):
-        current = {c.decision.id: c for c in store_decisions.current(store)}
-    stale = freshness.flags(store, [current[h.ref] for h in [*block_hits, *shown] if h.ref in current])
-    for flag, note in FRESHNESS_NOTES.items():
-        if any(flag in f for f in stale.values()):
-            flags.append(flag)
-            notes.append(note)
-    blocks = []
-    for n, h in enumerate(block_hits, 1):  # decisions in their own block, above the list
-        found = _decision_block(store, config, h, n, current, stale)
-        if found:
-            found.extra["block"] = True
-            blocks.append(found)
-    decision_ids = [b.id for b in blocks]
-    for n, h in enumerate(shown, 1):
-        found = _decision_block(store, config, h, n, current, stale) if h.kind == "decision" else None
-        blocks.append(found or _block(h, n))
+    blocks = [_block(h, n) for n, h in enumerate(shown, 1)]
     reply = render("ctx find", blocks, full=args.full,
                    as_json=args.json, omitted=len(hits) - len(shown), hint="Rerun with --limit N or --full.",
-                   note=" ".join(notes), meta={"query": " ".join(args.text), "flags": flags,
-                                                           "decisions": decision_ids})
-    return Reply(reply, results=len(shown) + len(decision_ids), flags=flags)
+                   note=" ".join(notes), meta={"query": " ".join(args.text), "flags": flags})
+    return Reply(reply, results=len(shown), flags=flags)

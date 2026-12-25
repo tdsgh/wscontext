@@ -80,23 +80,6 @@ class DocumentsConfig:
 
 
 @dataclass(frozen=True)
-class DistillConfig:
-    # off here: distillation spends API usage, so each repository turns it on
-    enabled: bool = False
-    # any alias or full model name `claude --model` accepts
-    model: str = "sonnet"
-    # the most recent finished sessions distilled without `ctx distill`
-    backlog_sessions: int = 30
-    # a notice is posted when a day's spending passes this (10 times the median session cost)
-    daily_notice_usd: float = 1.0
-    # a notice is posted when one item costs more than this times the recent median
-    item_notice_factor: int = 5
-    max_item_usd: float = 0.5
-    max_input_chars: int = 200_000
-    timeout_s: int = 300
-
-
-@dataclass(frozen=True)
 class SearchConfig:
     # committed, so every clone ranks with the same model and weight
     semantic: bool = True
@@ -119,7 +102,6 @@ class Config:
     store: StoreConfig = field(default_factory=StoreConfig)
     graph: GraphConfig = field(default_factory=GraphConfig)
     documents: DocumentsConfig = field(default_factory=DocumentsConfig)
-    distill: DistillConfig = field(default_factory=DistillConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
 
 
@@ -147,12 +129,12 @@ def load_config(repo_root: Path) -> Config:
                 "capture": CaptureConfig, "logs": LogsConfig,
                 "retrieval": RetrievalConfig, "store": StoreConfig,
                 "graph": GraphConfig, "documents": DocumentsConfig,
-                "distill": DistillConfig, "search": SearchConfig}
+                "search": SearchConfig}
     kwargs = {}
     for key, value in data.items():
         if key in sections and isinstance(value, dict):
             kwargs[key] = _build(sections[key], value, key)
-        else:
+        elif key != "distill":  # removed in 0.8.0; every settings file `ctx init` wrote before has it
             log.warning("unknown config key ignored: %s", key)
     return Config(**kwargs)
 

@@ -128,22 +128,6 @@ def data_blocks(d: dict) -> list[Block]:
             _block("data-brief", "brief and retrieval", brief, {"retrieval": r})]
 
 
-def decisions_blocks(d: dict) -> list[Block]:
-    body = [f"distillation: {'on' if d['enabled'] else 'off'}",
-            f"records: {d['records']}; active: {d['by_status']['active']}, superseded: "
-            f"{d['by_status']['superseded']}; machine-written: {d['by_origin']['machine-written']}, "
-            f"reviewed: {d['by_origin']['reviewed']}; waiting for review: {d['unreviewed']}",
-            f"runs: {d['runs']} ({d['failures']} failed); sessions distilled: "
-            f"{d['sessions_distilled']}; records made: {d['records_made']}; usage spent: ${d['usd']:.2f}",
-            f"sessions outside the automatic set (older than the backlog limit): {d['outside_backlog']}"]
-    days = table(["day", "runs", "failed", "usd", ""],
-                 [[x["day"], x["runs"], x["failures"], f"{x['usd']:.2f}",
-                   f"above ${d['daily_notice_usd']:.2f}" if x["unusual"] else ""]
-                  for x in d["per_day"]]) if d["per_day"] else ["no distillation runs in the window"]
-    return [_block("decisions", "decision records", body, {k: v for k, v in d.items() if k != "per_day"}),
-            _block("decisions-days", "distillation per day", days, {"per_day": d["per_day"]})]
-
-
 def _top_kinds(kinds: dict[str, int]) -> list[dict]:
     ranked = sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
     return [{"name": k, "bytes": n} for k, n in ranked if n]

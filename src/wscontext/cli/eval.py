@@ -6,8 +6,7 @@ indexed and questions whose answer is a commit can be scored. `[[prompt]]` table
 are scored against the prompt brief instead: the expected session must be among the sessions it
 names, and a prompt without `expect` must get none. `[[paraphrase]]` tables are questions that
 share at most one distinctive word with their answer; they are scored with meaning on and again
-by words alone. `[[superseded]]` tables name a question, the record that is current and the one it
-replaced: the current one must rank above the replaced one, which must be labelled superseded.
+by words alone.
 Search by meaning is on unless `--words-only`; without the model the command fails.
 """
 
@@ -54,15 +53,14 @@ def _temp_store(root: Path) -> StorePaths:
                       logs=local / "logs")
 
 
-def index_corpus(temp: StorePaths, corpus: Path, bundle: Path, decisions: bool = True) -> dict:
+def index_corpus(temp: StorePaths, corpus: Path, bundle: Path) -> dict:
     """Clone the bundle (when there is one) into the temporary store, copy the corpus in and
-    index it, leaving the decision records out when `decisions` is false. Raises GitError when the bundle cannot be cloned."""
+    index it. Raises GitError when the bundle cannot be cloned."""
     if bundle.is_file():
         git("clone", "--quiet", "--no-checkout", str(bundle.resolve()), ".", cwd=temp.root)
     for name in ("raw", "records"):
         if (corpus / name).is_dir():
-            shutil.copytree(corpus / name, temp.local / name, ignore=None if decisions else
-                            shutil.ignore_patterns("decisions", "decision-events"))
+            shutil.copytree(corpus / name, temp.local / name)
     return build.refresh(temp)
 
 
@@ -107,8 +105,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         paraphrases = [(str(q["text"]), str(q["expect"])) for q in tables.get("paraphrase", [])]
         prompts = [(str(p["text"]), str(p["expect"]) if "expect" in p else None)
                    for p in tables.get("prompt", [])]
-        superseded = [(str(q["text"]), str(q["current"]), str(q["replaced"]))
-                      for q in tables.get("superseded", [])]
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as e:
         return error(f"cannot read questions from {questions_file}: {e}", args.json)
     if not pairs:
@@ -153,17 +149,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             ranks = ranked(conn, pairs, embedder is not None)
             para_ranks = ranked(conn, paraphrases, embedder is not None)
             para_words = ranked(conn, paraphrases, False) if embedder is not None else para_ranks
-            checks = []
-            for text, current, replaced in superseded:
-                hits = search(conn, text, kind="decision", limit=50, embedder=embedder,
-                              vector_weight=weight, min_similarity=floor) if embedder is not None else \
-                    search(conn, text, kind="decision", limit=50)
-                at = {h.ref: n for n, h in enumerate(hits, 1)}
-                old = next((h for h in hits if h.ref == replaced), None)
-                checks.append({"current": at.get(current), "replaced": at.get(replaced),
-                               "labelled": old is not None and old.status == "superseded",
-                               "ok": current in at and old is not None and old.status == "superseded"
-                               and at[current] < at[replaced]})
         finally:
             conn.close()
         briefs = [[h.ref for h in prompt_hits(temp, text)] for text, _ in prompts]
@@ -184,8 +169,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     if paraphrases:
         body.append(f"paraphrase set: {para} of {len(paraphrases)} in the top {TOP}"
                     + (f"; words only {para_base}; gain {gain}" if embedder is not None else ""))
-    if superseded:
-        body.append(f"superseded checks: {sum(c['ok'] for c in checks)} of {len(checks)} pass")
     related = [(expect, named) for (_, expect), named in zip(prompts, briefs) if expect]
     found = sum(1 for expect, named in related if expect in named)
     unrelated = [named for (_, expect), named in zip(prompts, briefs) if not expect]
@@ -202,8 +185,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                            "paraphrase_gain": gain if embedder is not None else None,
                            "min_paraphrase": args.min_paraphrase,
                            "min_paraphrase_gain": args.min_paraphrase_gain,
-                           "superseded_passed": sum(c["ok"] for c in checks),
-                           "superseded": len(checks),
                            "stored_bytes": stored, "source_bytes": source, "share_percent": share,
                            "commits_indexed": counts["commits_indexed"],
                            "prompts_found": found, "prompts_related": len(related),
@@ -223,13 +204,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         blocks.append(Block("paraphrase", f"x{n}", text, body=body,
                             extra={"expected": expect, "rank": rank,
                                    "words_rank": words if embedder is not None else None}))
-    for n, ((text, current, replaced), check) in enumerate(zip(superseded, checks), 1):
-        blocks.append(Block("superseded", f"s{n}", text,
-                            body=[f"current: {current} at {check['current'] or 'no rank'}",
-                                  f"replaced: {replaced} at {check['replaced'] or 'no rank'}"
-                                  + ("" if check["labelled"] else ", not labelled superseded"),
-                                  "pass" if check["ok"] else "fail"],
-                            extra={"current": current, "replaced": replaced, **check}))
     for n, ((text, expect), named) in enumerate(zip(prompts, briefs), 1):
         rank = named.index(expect) + 1 if expect in named else None
         body = [f"expected: {expect or 'none'}",
@@ -247,8 +221,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     if args.min_paraphrase_gain is not None and gain < args.min_paraphrase_gain:
         failed.append(f"meaning adds {gain} paraphrase questions over words alone, "
                       f"need {args.min_paraphrase_gain}")
-    if not all(c["ok"] for c in checks):
-        failed.append(f"{sum(not c['ok'] for c in checks)} superseded checks fail")
     note = "Below the minimum: " + "; ".join(failed) + "." if failed else ""
     text = render("ctx eval", blocks, full=True, as_json=args.json, note=note,
                   meta={"corpus": str(corpus), "questions_file": str(questions_file)})

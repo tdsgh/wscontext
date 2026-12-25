@@ -226,3 +226,14 @@ def test_local_store_warning_can_name_snapshots(world, capsys):
     assert warning["largest_sessions"][0]["name"] == "sess-one"
     _, out, _ = world.ctx(capsys, "stats", "data", "--full")
     assert "largest: raw/snapshots 48.8 KB" in out and "by kind: snapshot 48.8 KB" in out
+
+
+def test_index_block_reports_embeddings_per_kind_and_counts_documents_only(world, capsys):
+    build.refresh(world.store)
+    ix = run_json(world, capsys, "stats", "data")["results"]
+    block = next(b for b in ix if b["id"] == "data-index")
+    assert block["index"]["documents"] == 0
+    assert block["embeddings"]["session"]["rows"] >= 1 and block["embeddings"]["session"]["embedded"] == 0
+    assert set(block["embeddings"]) == {"session", "commit", "document"}
+    _, out, _ = world.ctx(capsys, "stats", "data", "--full")
+    assert "embeddings: session 0 of" in out and "(0%)" in out

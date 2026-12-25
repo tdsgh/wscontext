@@ -16,7 +16,7 @@ process runs with its own HOME, Claude Code folder and Git configuration under `
 Hooks run the command lines of `hooks/hooks.json`, commits run the Git hooks `ctx init` installed,
 and commands run `bin/ctx`: separate processes through the launcher, against the code of this
 checkout. A detached worker a timed call starts is waited for, outside the timer, before the next
-call, so nothing of wscontext runs beside a measurement. Distillation is off.
+call, so nothing of wscontext runs beside a measurement.
 """
 
 import argparse
@@ -471,7 +471,7 @@ def unembedded(work: Work) -> int:
     with closing(sqlite3.connect(index_file(work))) as conn:
         return conn.execute(
             "SELECT count(*) FROM docs_fts WHERE rowid NOT IN (SELECT docid FROM vectors "
-            "WHERE docid IS NOT NULL AND kind != 'decision')").fetchone()[0]
+            "WHERE docid IS NOT NULL)").fetchone()[0]
 
 
 def measure_commands(work: Work, targets: list[Target], semantic: bool,
@@ -682,7 +682,6 @@ Store        {size_before} with {sessions} sessions, before the measurements
 Machine      {sys.platform}, {os.cpu_count()} CPUs
 First graph build   {facts['seconds']:.1f} s (`ctx rebuild --graph`, built {facts['built_at']})
 Search by meaning   {'on' if semantic else 'OFF (no embedding model on this machine): `ctx find` matches words only'}
-Distillation        off
 
 Claude Code hooks (whole process: sh, the hooks.json command, launcher, Python; inside: the hook's
 own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude Code does not wait for PostToolUse.""")

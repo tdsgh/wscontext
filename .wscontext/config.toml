@@ -40,16 +40,6 @@ cochange_commits = 2000
 [documents]
 paths = []
 
-[distill]
-enabled = false
-model = "sonnet"
-backlog_sessions = 30
-daily_notice_usd = 1.0
-item_notice_factor = 5
-max_item_usd = 0.5
-max_input_chars = 200000
-timeout_s = 300
-
 [search]
 semantic = true
 model = "BAAI/bge-small-en-v1.5"

@@ -62,7 +62,7 @@ def test_default_config_template_is_the_defaults():
     text = ctx_init.default_config_toml()
     parsed = tomllib.loads(text)
     assert set(parsed) == {"redaction", "retention", "sync", "hooks", "capture", "logs",
-                           "retrieval", "store", "graph", "documents", "distill", "search"}
+                           "retrieval", "store", "graph", "documents", "search"}
     assert "remote" not in parsed["sync"]
     assert parsed["documents"] == {"paths": []}
     # the committed file and the template agree with the dataclasses, and so with each other
@@ -672,7 +672,7 @@ def test_init_reports_past_work_when_found(repo, opts, tmp_path, capsys):
     transcript("sess-past", repo, "add a retry to the fetcher")
     code, out, _ = ctx(capsys, *opts, "init")
     assert code == 0
-    assert out.splitlines()[-2] == "Past work found: 1 session, 3 documents. Run `ctx import` to see it."
+    assert out.splitlines()[-1] == "Past work found: 1 session, 3 documents. Run `ctx import` to see it."
 
 
 def test_init_without_past_work_adds_no_line(repo, opts, capsys):
@@ -689,8 +689,7 @@ def test_init_ignores_a_failing_past_work_search(repo, opts, monkeypatch, capsys
     monkeypatch.setattr(ctx_init.importer, "find", boom)
     code, out, _ = ctx(capsys, *opts, "init")
     assert code == 0 and "Past work" not in out
-    assert out.splitlines()[-2].startswith("Run `ctx doctor`")
-    assert out.splitlines()[-1].startswith("Distillation is off")
+    assert out.splitlines()[-1].startswith("Run `ctx doctor`")
 
 
 def test_ctx_skill_covers_import():
@@ -777,15 +776,3 @@ def test_sync_dry_run_fetches_only_the_tracking_ref_and_status_shows_the_last_ru
     _, out, _ = ctx(capsys, "sync", "--status")
     assert "last fetch: " in out and " ok" in out
     assert "last push: " in out and "failed (fatal: rejected)" in out
-
-
-def test_init_ends_with_the_distillation_line(repo, opts, capsys):
-    code, out, _ = ctx(capsys, *opts, "init")
-    assert code == 0
-    assert out.splitlines()[-1] == (
-        "Distillation is off: 0 sessions (0 in the last 30) and 0 document sections not "
-        "distilled. `ctx distill` shows them; set `[distill] enabled = true` in "
-        ".wscontext/config.toml to turn it on.")
-    config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace("enabled = false", "enabled = true", 1))
-    assert ctx(capsys, *opts, "init")[1].splitlines()[-1] == "Distillation is on: 0 waiting."

@@ -11,12 +11,12 @@ from wscontext.store import notices
 def test_notice_comes_out_as_system_message_once(hook, monkeypatch):
     monkeypatch.setattr(brief, "build", lambda *a: "THE BRIEF")
     notices.post(hook.store, Config(), "push-failed", "push failed")
-    notices.post(hook.store, Config(), "distill-spend", "spent a lot")
+    notices.post(hook.store, Config(), "another-kind", "something happened")
     first = hook("SessionStart", "session_start")
     assert json.loads(first["output"]) == {
-        "systemMessage": "spent a lot\npush failed",
+        "systemMessage": "something happened\npush failed",
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
-            f"THE BRIEF\n\nspent a lot {REPEAT_NOTICE}\n\npush failed {FOR_AGENT}")}}
+            f"THE BRIEF\n\nsomething happened {REPEAT_NOTICE}\n\npush failed {FOR_AGENT}")}}
     assert "ctx sync" not in REPEAT_NOTICE  # only a failed push asks for ctx sync
     second = hook("SessionStart", "session_start")
     assert second["output"] == json.dumps({"hookSpecificOutput": {
@@ -62,3 +62,12 @@ def test_first_prompt_with_a_prompt_brief_and_a_notice_carries_both(hook, monkey
     assert out["systemMessage"] == "push failed"
     assert out["hookSpecificOutput"]["additionalContext"] == (
         f"PROMPT BRIEF\n\npush failed {FOR_AGENT}")
+
+
+def test_a_notice_of_the_removed_distiller_is_not_shown(hook, monkeypatch):
+    monkeypatch.setattr(brief, "build", lambda *a: None)
+    notices.post(hook.store, Config(), "distill-spend", "distillation spent $5.00")
+    notices.post(hook.store, Config(), "distill-failed", "distillation failed")
+    entry = hook("SessionStart", "session_start")
+    assert entry["ok"] and "output" not in entry
+    assert "output" not in hook("UserPromptSubmit", "user_prompt_submit")

@@ -49,8 +49,8 @@ _SNIPPET_WORDS = 24
 
 @dataclass
 class Hit:
-    kind: str  # "session", "commit", "document" or "decision"
-    ref: str  # session id, commit sha, `path:line` of a document section, or decision id
+    kind: str  # "session", "commit" or "document"
+    ref: str  # session id, commit sha, or `path:line` of a document section
     session_id: str | None
     turn: int | None  # best exchange of a session; None for a commit or a subagent exchange
     snippet: str
@@ -61,9 +61,6 @@ class Hit:
     title: str  # a document's heading
     active: bool  # session not finalized yet
     imported: bool = False  # session made by `ctx import`
-    status: str | None = None  # decision: "active" or "superseded"
-    origin: str | None = None  # decision: "machine-written" or "reviewed"
-    superseded_by: str | None = None  # decision: the record that replaced it
     by_meaning: bool = False  # found by the vector ranking alone, not by words
 
 
@@ -84,23 +81,18 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
     query by cosine (a row whose best chunk's cosine is below `min_similarity` is left out),
     under the same filters and one per session or commit:
     1/(60 + word rank) + vector_weight/(60 + vector rank); kind, then ref, break ties. A hit only
-    the vectors found has `by_meaning` set and no score. Linked commits are placed after that.
-
-    Without `kind`, decision rows are left out: they rank only with `kind="decision"` (all
-    statuses, a superseded record never above its replacement), and `ctx find` shows up to two of
-    them in their own block (`prompt_decisions`)."""
+    the vectors found has `by_meaning` set and no score. Linked commits are placed after that."""
     tokens = re.findall(r"\w+", text)
     tokens = [t for t in tokens if t.lower() not in _STOPWORDS] or tokens
     if not tokens or limit < 1:
         return []
     depth = max(limit, _VECTOR_DEPTH) if embedder is not None else limit
     # bm25 weighs a term found in half the rows or more as zero
-    table = _table(kind)
     only = " AND kind=?" if kind else ""
     extra = [kind] if kind else []
-    rows = conn.execute(f"SELECT count(*) FROM {table} WHERE 1{only}", extra).fetchone()[0]
+    rows = conn.execute(f"SELECT count(*) FROM docs_fts WHERE 1{only}", extra).fetchone()[0]
     weighted = [t for t in tokens if 2 * conn.execute(
-        f"SELECT count(*) FROM {table} WHERE {table} MATCH ?{only}",
+        f"SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ?{only}",
         [_match([t], "OR"), *extra]).fetchone()[0] < rows] or tokens
     hits = _run(conn, _match(weighted, "AND"), branch, author, since, file, kind, depth)
     if len(hits) < depth and len(tokens) > 1:
@@ -112,8 +104,8 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         near = _nearest(conn, embedder.embed_query(text), branch, author, since, file, kind,
                         min_similarity)
         hits = _fuse(hits, near, vector_weight)
-    if kind in ("session", "document", "decision"):
-        return _order_decisions(hits)[:limit]
+    if kind in ("session", "document"):
+        return hits[:limit]
     # a commit matching a weighted term ranks no lower than right after its best-ranked session
     sessions = [h.ref for h in hits if h.kind == "session"]
     linked = {sid: [c for c in shas.split("\n") if c] for sid, shas in conn.execute(
@@ -128,7 +120,7 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         for c in sorted((found[c] for c in linked.get(h.ref, ()) if c in found),
                         key=lambda c: c.score):
             out.setdefault(("commit", c.ref), c)
-    return _order_decisions(list(out.values()))[:limit]
+    return list(out.values())[:limit]
 
 
 def _fuse(words: list[Hit], vectors: list[Hit], weight: float) -> list[Hit]:
@@ -146,8 +138,8 @@ def _fuse(words: list[Hit], vectors: list[Hit], weight: float) -> list[Hit]:
 
 
 def _nearest(conn, query, branch, author, since, file, kind, min_similarity) -> list[Hit]:
-    """The rows nearest `query`, best first, that pass the filters: one per session, commit,
-    section or record, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
+    """The rows nearest `query`, best first, that pass the filters: one per session, commit
+    or section, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
     from wscontext.index import embed
 
     ranked = embed.nearest(conn, query, kind, min_similarity)
@@ -168,31 +160,21 @@ def _nearest(conn, query, branch, author, since, file, kind, min_similarity) -> 
             words = pieces[min(chunk, len(pieces) - 1)].split() if pieces else []
             snippet = " ".join(words[:_SNIPPET_WORDS]) + ("..." if len(words) > _SNIPPET_WORDS else "")
             out.append(Hit(row[1], row[2], row[3] or None, row[4] if row[1] == "session" else None,
-                           snippet, None, *row[8:12], bool(row[12]), bool(row[13]), *row[14:17]))
+                           snippet, None, *row[8:12], bool(row[12]), bool(row[13])))
             if len(out) == _VECTOR_DEPTH:
                 return out
     return out
 
 
-def _table(kind: str | None) -> str:
-    """Decision rows live in their own table, so the bm25 statistics of every other ranking
-    never count them."""
-    return "decisions_fts" if kind == "decision" else "docs_fts"
-
-
 # what every hit shows besides its snippet and score, and where it comes from
 _HIT_COLUMNS = """
-               COALESCE(s.started_at, c.created_at, NULLIF(dec.created_at, ''), ds.started_at),
-               COALESCE(s.branch, c.branch, ds.branch), COALESCE(s.author, c.author, ds.author),
-               CASE WHEN d.kind IN ('document', 'decision') THEN d.prompt
-                    ELSE COALESCE(s.title, '') END,
-               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0),
-               dec.status, dec.origin, dec.superseded_by
-        FROM {table} d
+               COALESCE(s.started_at, c.created_at),
+               COALESCE(s.branch, c.branch), COALESCE(s.author, c.author),
+               CASE WHEN d.kind = 'document' THEN d.prompt ELSE COALESCE(s.title, '') END,
+               s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0)
+        FROM docs_fts d
         LEFT JOIN sessions s ON d.kind = 'session' AND s.session_id = d.ref
-        LEFT JOIN commits c ON d.kind = 'commit' AND c.sha = d.ref
-        LEFT JOIN decisions dec ON d.kind = 'decision' AND dec.id = d.ref
-        LEFT JOIN sessions ds ON d.kind = 'decision' AND ds.session_id = d.session_id"""
+        LEFT JOIN commits c ON d.kind = 'commit' AND c.sha = d.ref"""
 
 
 def _filters(branch, author, since, file, kind) -> tuple[list[str], list]:
@@ -203,18 +185,17 @@ def _filters(branch, author, since, file, kind) -> tuple[list[str], list]:
         params.append(kind)
     if branch or author or since:  # a section has no branch, author or date
         where.append("d.kind != 'document'")
-    if branch:  # a decision has the branch of its source session
-        where.append("COALESCE(s.branch, c.branch, ds.branch) = ?")
+    if branch:
+        where.append("COALESCE(s.branch, c.branch) = ?")
         params.append(branch)
     if author:
-        where.append("COALESCE(s.author, c.author, ds.author) = ?")
+        where.append("COALESCE(s.author, c.author) = ?")
         params.append(author)
     if since:
-        where.append("COALESCE(s.ended_at, s.started_at, c.created_at, "
-                     "NULLIF(dec.created_at, ''), ds.started_at) >= ?")
+        where.append("COALESCE(s.ended_at, s.started_at, c.created_at) >= ?")
         params.append(since)
     if file:
-        where.append("(instr(COALESCE(s.files, c.files, dec.files), ?) > 0 "
+        where.append("(instr(COALESCE(s.files, c.files), ?) > 0 "
                      "OR (d.kind = 'document' AND instr(d.ref, ?) > 0))")
         params.extend([file, file])
     return where, params
@@ -226,25 +207,8 @@ def _rows(conn, docids, branch, author, since, file, kind) -> list[tuple]:
     where, params = _filters(branch, author, since, file, kind)
     where.insert(0, f"d.rowid IN ({','.join('?' * len(docids))})")
     sql = (f"SELECT d.rowid, d.kind, d.ref, d.session_id, d.turn, d.prompt, d.reply, d.message,"
-           f"{_HIT_COLUMNS.format(table=_table(kind))}\n        WHERE {' AND '.join(where)}")
+           f"{_HIT_COLUMNS}\n        WHERE {' AND '.join(where)}")
     return conn.execute(sql, [*docids, *params]).fetchall()
-
-
-def _order_decisions(hits: list[Hit]) -> list[Hit]:
-    """A superseded decision moves after the record that replaced it, when both are listed."""
-    out = list(hits)
-    for _ in range(len(out)):  # a chain of replacements settles in at most one pass per link
-        moved = False
-        for h in [h for h in out if h.kind == "decision" and h.superseded_by]:
-            i = out.index(h)
-            at = next((n for n, o in enumerate(out) if o.kind == "decision"
-                       and o.ref == h.superseded_by), None)
-            if at is not None and at > i:
-                out.insert(at, out.pop(i))
-                moved = True
-        if not moved:
-            break
-    return out
 
 
 def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> list[Hit]:
@@ -252,12 +216,11 @@ def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> li
     if refs is not None:
         where.insert(0, f"d.ref IN ({','.join('?' * len(refs))})")
         params[:0] = refs
-    table = _table(kind)
-    where.insert(0, f"{table} MATCH ?")
+    where.insert(0, "docs_fts MATCH ?")
     params.insert(0, match)
     sql = f"""
-        SELECT d.kind, d.ref, d.session_id, d.turn, snippet({table}, -1, '', '', '...', 24),
-               bm25({table}, {_WEIGHTS}) AS score,{_HIT_COLUMNS.format(table=table)}
+        SELECT d.kind, d.ref, d.session_id, d.turn, snippet(docs_fts, -1, '', '', '...', 24),
+               bm25(docs_fts, {_WEIGHTS}) AS score,{_HIT_COLUMNS}
         WHERE {' AND '.join(where)}
         ORDER BY score LIMIT ?"""
     params.append(limit * _FETCH_FACTOR)
@@ -270,8 +233,7 @@ def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> li
         seen.add(key)
         turn = row[3] if row[0] == "session" else None
         out.append(Hit(row[0], row[1], row[2] or None, turn, row[4], row[5], row[6], row[7],
-                       row[8], row[9], bool(row[10]), bool(row[11]), row[12], row[13],
-                       row[14]))
+                       row[8], row[9], bool(row[10]), bool(row[11])))
         if len(out) == limit:
             break
     return out
@@ -353,24 +315,8 @@ def _distinctive(text: str) -> list[str]:
     return words
 
 
-def prompt_decisions(conn: sqlite3.Connection, prompt: str, limit: int = 2) -> list[Hit]:
-    """Up to `limit` active decision rows for a prompt, in `search` order. The same floor as
-    `prompt_hits`, computed over the decision rows: a prompt must share at least two distinctive
-    words with one record, unlikely by chance. A superseded record is never returned. The caller
-    gives a read-only connection that does not wait."""
-    words = _distinctive(prompt)
-    if len(words) < 2 or limit < 1:
-        return []
-    found = _floor(conn, words, "decision", None)
-    if found is None:
-        return []
-    rows, passed = found
-    return [h for h in search(conn, " ".join(rows), kind="decision", limit=_SEARCH_DEPTH)
-            if h.ref in passed and h.status == "active"][:limit]
-
-
 def _prompt_hits(conn, words, exclude, limit, budget) -> list[Hit]:
-    found = _floor(conn, words, "session", exclude)
+    found = _floor(conn, words, exclude)
     if found is None:
         return []
     rows, passed = found
@@ -393,32 +339,27 @@ def _prompt_hits(conn, words, exclude, limit, budget) -> list[Hit]:
     return out
 
 
-def _floor(conn, words, kind, exclude) -> tuple[dict[str, set[int]], set[str]] | None:
-    """The distinctive words among `words` (each with the rows of `kind` that say it) and the
-    refs of the rows that clear the floor; None when there are none."""
-    if kind == "session":
-        stats = dict(conn.execute(f"SELECT key, value FROM meta WHERE key IN "
-                                  f"({','.join('?' * len(EXCHANGE_KEYS))})", EXCHANGE_KEYS))
-        if len(stats) == len(EXCHANGE_KEYS):
-            n, chars = (int(stats[k]) for k in EXCHANGE_KEYS)
-        else:  # an index built before refresh kept them
-            n, chars = conn.execute(EXCHANGE_STATS).fetchone()
-    else:
-        n, chars = conn.execute("SELECT count(*), COALESCE(sum(length(prompt) + length(reply)), 0) "
-                                f"FROM {_table(kind)} WHERE kind=?", (kind,)).fetchone()
+def _floor(conn, words, exclude) -> tuple[dict[str, set[int]], set[str]] | None:
+    """The distinctive words among `words` (each with the exchanges that say it) and the sessions
+    of the exchanges that clear the floor; None when there are none."""
+    stats = dict(conn.execute(f"SELECT key, value FROM meta WHERE key IN "
+                              f"({','.join('?' * len(EXCHANGE_KEYS))})", EXCHANGE_KEYS))
+    if len(stats) == len(EXCHANGE_KEYS):
+        n, chars = (int(stats[k]) for k in EXCHANGE_KEYS)
+    else:  # an index built before refresh kept them
+        n, chars = conn.execute(EXCHANGE_STATS).fetchone()
     if n < 2 or not chars:
         return None
     average = chars / n
-    table = _table(kind)
-    rows: dict[str, set[int]] = {}  # distinctive word -> the rows that said it
+    rows: dict[str, set[int]] = {}  # distinctive word -> the exchanges that said it
     for w in words:
         match = _SAID + _match([w], "OR")
-        df = conn.execute(f"SELECT count(*) FROM {table} WHERE {table} MATCH ? AND kind=?",
-                          (match, kind)).fetchone()[0]
+        df = conn.execute("SELECT count(*) FROM docs_fts WHERE docs_fts MATCH ? AND kind='session'",
+                          (match,)).fetchone()[0]
         if not 0 < df <= _COMMON_SHARE * n:
             continue
         said = {r for r, in conn.execute(
-            f"SELECT rowid FROM {table} WHERE {table} MATCH ? AND kind=?", (match, kind))}
+            "SELECT rowid FROM docs_fts WHERE docs_fts MATCH ? AND kind='session'", (match,))}
         # the index stems words: "warn" and "warning" are one term, counted once
         if not any(said == seen and (w.startswith(o) or o.startswith(w))
                    for o, seen in rows.items()):
@@ -444,7 +385,7 @@ def _floor(conn, words, kind, exclude) -> tuple[dict[str, set[int]], set[str]] |
         return None
     passed: set[str] = set()
     for r, ref, length in conn.execute(
-            f"SELECT rowid, ref, length(prompt) + length(reply) FROM {table} "
+            f"SELECT rowid, ref, length(prompt) + length(reply) FROM docs_fts "
             f"WHERE rowid IN ({','.join('?' * len(candidates))})", candidates):
         if ref != exclude and evidence(shared[r], max(0.0, math.log(length / average))) >= _FLOOR:
             passed.add(ref)

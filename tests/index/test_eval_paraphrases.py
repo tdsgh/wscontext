@@ -36,7 +36,7 @@ def test_each_paraphrase_shares_at_most_one_distinctive_word_with_its_session():
     assert len(paraphrases) == 15
     with tempfile.TemporaryDirectory() as tmp:
         temp = _temp_store(Path(tmp))
-        index_corpus(temp, STAGE2 / "corpus", STAGE2 / BUNDLE, decisions=False)
+        index_corpus(temp, STAGE2 / "corpus", STAGE2 / BUNDLE)
         conn = connect(temp, readonly=True)
         try:
             over = {q["text"]: distinctive_overlap(conn, q["text"], q["expect"]) for q in paraphrases}

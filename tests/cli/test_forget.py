@@ -1,13 +1,25 @@
 import json
+import sqlite3
+import sys
+import time
+from pathlib import Path
 
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "index"))
+import index_support
+import test_prompt_hits as topics
 from cli_support import add_session, checkpoint, run_json, spawned, world  # noqa: F401
-from conftest import run_git
+from conftest import FakeEmbedder, run_git
 
+from wscontext.capture.brief import build_prompt
 from wscontext.capture.state import active_path, edits_path, update_json, worktree_key
 from wscontext.cli.main import main
 from wscontext.config import Config, SyncConfig
 from wscontext.history import sync
 from wscontext.history.branch import commit_paths, ls_blobs, read_tip
+from wscontext.index import build, embed
+from wscontext.index.db import db_path
 from wscontext.store.paths import StorePaths
 
 ON = Config(sync=SyncConfig(remote="origin", fetch_throttle_seconds=0))
@@ -209,3 +221,103 @@ def test_forget_takes_the_session_off_the_uncommitted_edits(world, capsys):
     assert "sess-one" in path.read_text()
     run_json(world, capsys, "forget", "sess-one")
     assert json.loads(path.read_text()) == {"/w/one": {"a.py": {"sess-two": at}}}
+
+
+QUAGGA = "The signing keys rotation broke on the quagga cluster again, can you look?"
+
+
+@pytest.fixture
+def indexed(git_repo, monkeypatch):
+    """Sessions without decision records, indexed with vectors; only `quagga` has that word."""
+    monkeypatch.chdir(git_repo)
+    store = StorePaths.resolve(git_repo)
+    index_support.add_session(store, "quagga", [
+        ("rotate the signing keys on the quagga cluster", "The quagga cluster has new signing keys.", "")])
+    index_support.add_commit(store, "rotate keys", ["quagga"])
+    topics.build(store)
+    embed.embed_missing(store, Config(), None, FakeEmbedder())
+    return store
+
+
+def _index_bytes(store) -> bytes:
+    return b"".join(p.read_bytes() for p in store.index.glob("history.db*"))
+
+
+def _rows(store, sql: str) -> list[tuple]:
+    conn = sqlite3.connect(db_path(store))
+    try:
+        return conn.execute(sql).fetchall()
+    finally:
+        conn.close()
+
+
+def test_a_forgotten_session_is_not_in_the_next_prompt_brief(indexed, capsys):
+    text, named = build_prompt(indexed, Config(), "new", QUAGGA)
+    assert "quagga" in named and "on the quagga cluster" in text
+    assert main(["forget", "quagga"]) == 0
+    after = build_prompt(indexed, Config(), "new", QUAGGA)
+    assert after is None or ("quagga" not in after[1] and "quagga" not in after[0])
+    # the other sessions are still found
+    assert "keys" in build_prompt(indexed, Config(), "new", topics.PROMPT)[1]
+
+
+def test_forget_leaves_nothing_of_the_session_in_the_index_file(indexed, capsys):
+    others = _rows(indexed, "SELECT count(*) FROM vectors WHERE kind='session' AND ref!='quagga'")
+    # "uagga": the word index may store a word without the letters it shares with the one before
+    assert b"uagga" in _index_bytes(indexed)
+    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE ref='quagga'") != [(0,)]
+    assert main(["forget", "quagga"]) == 0
+    assert b"uagga" not in _index_bytes(indexed)
+    for table, column in (("docs_fts", "ref"), ("docs_fts", "session_id"), ("vectors", "ref"),
+                          ("sessions", "session_id"), ("commits", "session_ids")):
+        assert _rows(indexed, f"SELECT count(*) FROM {table} WHERE {column}='quagga'") == [(0,)]
+    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE kind='session'") == others
+    # the rewrite of the file keeps every other vector on its own row
+    assert _rows(indexed, "SELECT count(*) FROM vectors v LEFT JOIN docs_fts d ON d.rowid = v.docid "
+                          "WHERE v.kind='session' AND d.ref IS NOT v.ref") == [(0,)]
+
+
+def test_a_dry_run_does_not_touch_the_index(indexed, capsys):
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in indexed.index.iterdir()}
+    assert main(["forget", "quagga", "--dry-run"]) == 0
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in indexed.index.iterdir()} == before
+
+
+def test_a_locked_index_does_not_fail_forget_and_the_next_refresh_repairs_it(indexed, capsys):
+    lock = indexed.index / "index.lock"
+    lock.write_text("1 1\n", encoding="utf-8")
+    started = time.monotonic()
+    assert main(["forget", "quagga"]) == 0
+    assert time.monotonic() - started < 15
+    assert "may still hold text of this session" in capsys.readouterr().out
+    assert not (indexed.records / "sessions" / "quagga.json").exists() and lock.exists()
+    lock.unlink()
+    build.refresh(indexed)
+    assert _rows(indexed, "SELECT count(*) FROM docs_fts WHERE ref='quagga'") == [(0,)]
+    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE ref='quagga'") == [(0,)]
+
+
+def test_a_damaged_index_file_does_not_fail_forget(indexed, capsys):
+    for path in indexed.index.glob("history.db*"):
+        path.unlink()
+    db_path(indexed).write_bytes(b"not a database" * 100)
+    assert main(["forget", "quagga"]) == 0  # the file is built again
+    assert _rows(indexed, "SELECT count(*) FROM sessions WHERE session_id='quagga'") == [(0,)]
+
+
+def test_a_failing_index_refresh_does_not_fail_forget(indexed, monkeypatch, capsys):
+    def boom(*_a, **_k):
+        # the worker's locks are free again by now
+        assert not list((indexed.state / "locks").glob("*.lock"))
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(build, "refresh", boom)
+    assert main(["forget", "quagga"]) == 0
+    assert "may still hold text of this session" in capsys.readouterr().out
+    assert not (indexed.records / "sessions" / "quagga.json").exists()
+
+
+def test_forget_creates_no_index(world, capsys):
+    assert not db_path(world.store).exists()
+    assert world.ctx(capsys, "forget", "sess-one")[0] == 0
+    assert not world.store.index.exists()

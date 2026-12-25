@@ -494,14 +494,12 @@ def init_line(acc: ImportAcc) -> str:
     line = "Past work found: 1 session, 1 document. Run `ctx import` to see it."  # README.md is the document
     check(line in out, f"init prints no singular found line for one session and one document: {out[-400:]}")
     last = out.rstrip().splitlines()
-    # since stage 4 the distillation line closes init, right after the found line
-    check(last[-2] == line and last[-1].startswith("Distillation is "),
-          f"the found line is not followed by the closing distillation line: {last[-2:]}")
+    check(last[-1] == line, f"the found line does not close init: {last[-2:]}")
     check(not records(acc, repo), "init wrote a session record")
     check(not (acc.store(repo) / "raw" / "sessions").exists() or not list((acc.store(repo) / "raw" / "sessions").iterdir()),
           "init copied a transcript")
     check(offered_ids(preview(acc, repo)) == [sid], "the session is not offered after init")
-    return f"init printed {line!r} just before its closing distillation line and imported nothing; none when nothing is found"
+    return f"init printed {line!r} as its last line and imported nothing; none when nothing is found"
 
 
 def agent_asks(acc: ImportAcc) -> str:

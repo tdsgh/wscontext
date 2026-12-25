@@ -6,14 +6,12 @@ from pathlib import Path
 
 from wscontext.adapters.claude_code import is_clear
 from wscontext.capture.state import read_json, turn_state_path
-from wscontext.cli import freshness
 from wscontext.cli.data import (GraphError, find_session, graph_caveats, open_graph, parse_time,
                                 transcript_turns)
 from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
 from wscontext.graph import query
 from wscontext.history import trace
-from wscontext.store import decisions as store_decisions
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, read_checkpoint
 
@@ -166,24 +164,6 @@ def _graph_sessions(symbol: query.Symbol, links: list[query.SessionLink],
                                 for sid, rows in by_session.items()]})]
 
 
-def _decisions(store: StorePaths, rel: str) -> list[Block]:
-    """The active decision records that list `rel`, with their freshness flags."""
-    records = [c for c in store_decisions.current(store)
-               if c.status == "active" and rel in c.decision.files]
-    if not records:
-        return []
-    stale = freshness.flags(store, records)
-    body = []
-    for c in records:
-        body += [f"{c.decision.id} ({c.origin}" + "".join(f", {f}" for f in stale[c.decision.id]) + ")",
-                 *quote(c.decision.text).split("\n")]
-    return [Block("decisions", rel, "decisions recorded for this file", None, body,
-                  [f"ctx show {c.decision.id}" for c in records],
-                  {"decisions": [{"id": c.decision.id, "text": c.decision.text, "origin": c.origin,
-                                  "source": c.decision.source, "flags": stale[c.decision.id]}
-                                 for c in records]})]
-
-
 def _flags(blocks: list[Block]) -> list[str]:
     """Freshness caveats of an answer, for the call log."""
     flags = set()
@@ -285,8 +265,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         seen = {x["id"] for b in blocks if b.type == "commit"
                 for x in b.extra["sessions"]}
         blocks += _graph_sessions(graph_symbol, sessions, seen)
-    if config.retrieval.enabled:
-        blocks += _decisions(store, rel)
     left = len(ordered) - len(shown)
     return Reply(render(f"ctx why {where}", blocks, full=args.full, as_json=args.json,
                         omitted=left, hint="Rerun with --limit N or --full.",

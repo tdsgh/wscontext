@@ -15,9 +15,6 @@
 # with it, so word search alone is expected to struggle. `ctx eval` scores them with search by
 # meaning on and again by words only; tests/index/test_eval_paraphrases.py enforces the word
 # limit. Fields as [[question]]; every expected answer is a session.
-#
-# Each [[superseded]] names a question, the decision record that is current for it (`current`)
-# and the record it replaced (`replaced`), both full decision IDs.
 
 # reject-pickle, session
 [[question]]
@@ -245,36 +242,3 @@ expect = "eb590b90-ee7f-471c-9cb1-ec0ee12e95a7"
 [[paraphrase]]
 text = "where are naming restrictions for groupings enforced, and is the complaint identical everywhere?"
 expect = "facfdf30-11e2-4ec6-963c-92b955bbc51d"
-
-# Superseded decision pairs. The first two were found by the distiller (origin machine-written),
-# the other three were marked by the operator (origin reviewed).
-
-# add: UTC timestamp instead of a local date, machine-written
-[[superseded]]
-text = "what does the add command store with each entry, just the date or a full timestamp?"
-current = "20261201T114532Z-5aad93-1"
-replaced = "20261201T114434Z-e67b7b-2"
-
-# argparse instead of hand parsing, machine-written
-[[superseded]]
-text = "does tally parse its command line by hand or with argparse?"
-current = "20261201T114558Z-fffdce-1"
-replaced = "20261201T114434Z-e67b7b-1"
-
-# total: dollars, then the TALLY_CURRENCY symbol, reviewed
-[[superseded]]
-text = "what currency symbol does the total command print?"
-current = "20261201T114620Z-14b301-1"
-replaced = "20261201T114443Z-e43de7-1"
-
-# budget status: percentage, then 'no limit' for a budget of 0, reviewed
-[[superseded]]
-text = "what does budget status show for a category, and what if its limit is 0?"
-current = "20261201T114548Z-89f0b0-1"
-replaced = "20261201T114456Z-c01d14-2"
-
-# import: a bad file imports nothing, then exit 2 on a negative amount, reviewed
-[[superseded]]
-text = "what happens when I import a csv file that has a bad row?"
-current = "20261201T114609Z-92ad48-1"
-replaced = "20261201T114604Z-e168cd-1"

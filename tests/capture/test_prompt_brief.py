@@ -1,6 +1,8 @@
 import io
 import json
+import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -12,7 +14,11 @@ from test_prompt_hits import PROMPT, build as build_index
 
 from wscontext.capture import brief, dispatch, worker
 from wscontext.capture.state import read_json, turn_state_path
+from wscontext.cli.eval import BUNDLE, _temp_store
 from wscontext.cli.output import FOOTER, estimate_tokens
+from wscontext.config import Config
+from wscontext.gitutil import git
+from wscontext.index.build import refresh
 from wscontext.store.records import read_session
 
 pytestmark = pytest.mark.usefixtures("capture_on")
@@ -125,3 +131,23 @@ def test_record_carries_the_prompt_brief_fields(hook, monkeypatch):
     record = read_session(store, "sess-cap1")
     assert record.prompt_brief_tokens == estimate_tokens("text")
     assert record.prompt_brief_sessions == ["abc", "def"]
+
+
+def test_prompt_brief_on_the_eval_corpus_is_what_the_code_before_decisions_made(tmp_path):
+    """The golden file holds the output of the committed pre-decision code (briefs for every
+    [[prompt]] of eval/stage2, and the session IDs each names). The corpus holds decision records
+    of 0.7.0; today's code must give the same bytes."""
+    repo = Path(__file__).resolve().parents[2]
+    root = repo / "eval" / "stage2"
+    golden = json.loads((repo / "tests" / "fixtures" / "prompt_brief_stage2_pre_wp8.json")
+                        .read_text(encoding="utf-8"))
+    prompts = tomllib.loads((root / "questions.toml").read_text(encoding="utf-8"))["prompt"]
+    (tmp_path / "corpus").mkdir()
+    temp = _temp_store(tmp_path / "corpus")
+    git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
+    for name in ("raw", "records"):
+        shutil.copytree(root / "corpus" / name, temp.local / name)
+    refresh(temp)
+    got = [brief.build_prompt(temp, Config(), "none", p["text"]) for p in prompts]
+    assert [list(g) if g else None for g in got] == golden
+    assert any(golden)

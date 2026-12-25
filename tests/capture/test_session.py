@@ -542,3 +542,33 @@ def test_edits_of_many_sessions_at_once_are_all_listed(hook, git_repo):
     assert [p.wait(timeout=60) for p in procs] == [0] * len(sids)
     [paths] = _edits(hook.store).values()
     assert sorted(paths["a.txt"]) == sids
+
+
+def test_a_session_end_with_distillation_still_on_in_the_settings_starts_and_writes_nothing(
+        hook, git_repo, transcript, monkeypatch):
+    """Settings of 0.7.0 with `[distill] enabled = true`: a session end, and a sweep that finalizes
+    another session, start no process but Git and write no file of the removed distiller."""
+    store = hook.store
+    (git_repo / ".wscontext").mkdir()
+    (git_repo / ".wscontext" / "config.toml").write_text("[distill]\nenabled = true\n")
+    run_session(hook, end=False)
+    start_other(store)
+    make_idle(store, "sess-other")
+    programs, spawns = set(), []
+    popen = subprocess.Popen.__init__
+
+    def recording(self, args, *a, **k):
+        programs.add(Path(args if isinstance(args, str) else args[0]).stem)
+        popen(self, args, *a, **k)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", recording)
+    monkeypatch.setattr(worker, "spawn_worker", lambda *a, **k: spawns.append((a, k)))
+    worker.run("final", "sess-cap1", str(transcript), str(store.root))
+    worker.run("sweep", "", "", str(store.root))
+
+    assert read_session(store, "sess-cap1").ended_by == "session-end"
+    assert worker_lines(store, "worker:sweep")[-1]["finalized"] == ["sess-other"]
+    assert all(line["ok"] for event in ("worker:final", "worker:sweep")
+               for line in worker_lines(store, event))
+    assert spawns == [] and programs == {"git"}
+    assert not [p for p in store.local.rglob("*") if "distill" in p.name or "decision" in p.name]
