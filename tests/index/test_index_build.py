@@ -12,7 +12,7 @@ from wscontext.history import branch as history
 from wscontext.index import build
 from wscontext.index.build import index_session, rebuild, refresh
 from wscontext.index.db import SCHEMA_VERSION, IndexUnavailable, connect, db_path
-from wscontext.index.search import brief_rows, search
+from wscontext.index.search import search
 
 import pytest
 
@@ -245,27 +245,6 @@ def test_lock_held_reports_lag_unknown(store):
     assert res["locked"] and res["lag"] == -1
 
 
-def test_brief_rows(store):
-    add_session(store, "s1", TURNS, branch="feat", files=["a.py", "b.py"], date="2026-02-01")
-    add_session(store, "s2", TURNS, branch="feat", date="2026-02-02")
-    add_session(store, "s3", TURNS, branch="main", files=["a.py"], date="2026-02-03")
-    add_session(store, "s4", TURNS, branch="main", files=["a.py", "b.py"], date="2026-02-04")
-    add_session(store, "s5", TURNS, branch="main", files=["zzz.py"], date="2026-02-05")
-    sha = add_commit(store, "Work on feat", ["s2"])
-    refresh(store)
-    conn = connect(store, readonly=True)
-    out = brief_rows(conn, "feat", ["a.py", "b.py"], exclude=["s2"])
-    assert [r["session_id"] for r in out["recent"]] == ["s1"]
-    assert [r["session_id"] for r in out["files"]] == ["s4", "s3"]
-    assert out["recent"][0]["title"].startswith("how do we")
-    full = brief_rows(conn, "feat", [], exclude=[])
-    assert [r["session_id"] for r in full["recent"]] == ["s2", "s1"]
-    assert full["recent"][0]["commits"] == [sha]
-    assert full["files"] == []
-    assert brief_rows(conn, None, [], exclude="s1") == {"recent": [], "files": []}
-    conn.close()
-
-
 IDE = "<ide_opened_file>The user opened the file /w/src/uploader.py in the IDE.</ide_opened_file>"
 COMMAND = ("<command-message>kit:run-build-plan</command-message>\n"
            "<command-name>/kit:run-build-plan</command-name>\n"
@@ -296,6 +275,15 @@ def test_title_is_the_request_after_clear(store):
     add_session(store, "s3", [(clear, "", "")])
     refresh(store)
     assert titles(store) == ["add a greeting", "why does /clear show up?", ""]
+    assert rows(store, "SELECT ref, turn, prompt FROM docs_fts ORDER BY ref") == [
+        ("s1", 1, "add a greeting"), ("s2", 0, "why does <command-name>/clear</command-name> show up?")]
+
+
+def test_a_reply_after_clear_without_prompt_text_stays_searchable(store):
+    """A prompt that is only an image has no text: its reply stands on the `/clear` turn."""
+    add_session(store, "s1", [("<command-name>/clear</command-name>", "the zebra diagram shows", "")])
+    refresh(store)
+    assert rows(store, "SELECT ref, prompt, reply FROM docs_fts") == [("s1", "", "the zebra diagram shows")]
 
 
 def test_indexed_text_keeps_removed_tag_text(store):
@@ -318,3 +306,35 @@ def test_index_from_before_the_change_gets_new_titles(store):
     conn.close()
     refresh(store)
     assert titles(store) == ["fix the uploader retry"]
+
+
+def test_schema_3_index_is_recreated(store):
+    add_session(store, "s1", [("hello there", "reply", "")])
+    refresh(store)
+    conn = sqlite3.connect(db_path(store))
+    conn.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
+    conn.commit()
+    conn.close()
+    with pytest.raises(IndexUnavailable):
+        connect(store, readonly=True)
+    refresh(store)
+    conn = connect(store, readonly=True)
+    assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == str(
+        SCHEMA_VERSION)
+    assert conn.execute("SELECT imported FROM sessions").fetchone() == (0,)
+    conn.close()
+
+
+def test_an_index_of_0_7_0_is_rebuilt_without_its_document_rows(store):
+    add_session(store, "s1", TURNS)
+    refresh(store)
+    conn = sqlite3.connect(db_path(store))
+    conn.execute("INSERT INTO docs_fts VALUES('document', 'docs/adr.md:1', '', NULL, 'Decisions', "
+                 "'the quokka protocol', '', '')")
+    conn.execute("INSERT INTO sources VALUES('worktree:docs/adr.md', 1, 1, 'd')")
+    conn.execute("UPDATE meta SET value='7' WHERE key='schema_version'")
+    conn.commit()
+    conn.close()
+    refresh(store)
+    assert {k for k, in rows(store, "SELECT kind FROM docs_fts")} == {"session"}
+    assert not [p for p, in rows(store, "SELECT path FROM sources") if p.startswith("worktree:")]

@@ -2,19 +2,18 @@
 
     .venv/bin/python acceptance/import_past.py [--only NAME ...] [--no-claude] [--list] [--keep]
 
-Not part of the offline suite (pytest never collects `acceptance/`). One scenario drives a real
-session through headless Claude Code (`claude -p`) and spends API usage; `--no-claude` runs only
-the ones that do not. The others drive the real `ctx` commands, real Git and the real hook
-entrypoint with hand-written hook inputs and transcripts, as stages 1 to 3 do. Every repository,
-bare remote, clone and worktree lives under one temporary directory; `ctx init`, `ctx import` and
-`ctx sync` only ever target paths inside it.
+Not part of the offline suite (pytest never collects `acceptance/`). No scenario runs headless
+Claude Code, so none spends API usage; `--no-claude` is accepted for the same shape as the other
+scripts. They drive the real `ctx` commands, real Git and the real hook entrypoint with
+hand-written hook inputs and transcripts, as stages 1 to 3 do. Every repository, bare remote, clone
+and worktree lives under one temporary directory; `ctx init`, `ctx import` and `ctx sync` only ever
+target paths inside it.
 
 Every `ctx`, Git and hook call runs with `CLAUDE_CONFIG_DIR=<tmp>/claude-home`, so the operator's
 real Claude Code folder is never read and the transcripts a scenario writes are the only ones
-`ctx import` can see. The `claude -p` call itself does not get that variable (it would lose its
-login); see `agent_asks`.
+`ctx import` can see.
 
-It reuses the plugin lookup, the headless-session driver and the throwaway-repository helpers of
+It reuses the plugin lookup and the throwaway-repository helpers of
 `stage1.py`, `stage2.py` and `stage3.py`, which sit beside it, and runs `ctx` through the installed
 plugin's own launcher. It does not run those scripts; the stage gate runs them separately, unchanged.
 """
@@ -28,7 +27,6 @@ import shutil
 import sys
 import tempfile
 import time
-import tomllib
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -37,7 +35,7 @@ from pathlib import Path
 
 from record_corpus import isolation
 from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin, wait_for
-from stage2 import (HISTORY_REF, hook, remote_refs, set_config, shared_repo, stats_data,
+from stage2 import (HISTORY_REF, hook, remote_refs, shared_repo, stats_data,
                     synthetic_session, unique_word)
 from stage3 import commit_all, write
 
@@ -47,10 +45,7 @@ CLAUDE_VERSION = "2.1.0"  # a transcript version the adapter supports
 
 
 class ImportAcc(Acc):
-    """Acc whose every subprocess sees a throwaway Claude Code folder (D1).
-
-    Acc.run serves git, ctx and the hook entrypoint; the headless `claude` call is started by
-    Popen with `self.env` and so keeps the operator's own folder, which it needs to log in."""
+    """Acc whose every subprocess sees a throwaway Claude Code folder (D1)."""
 
     @property
     def home(self) -> Path:
@@ -70,12 +65,13 @@ def iso(moment: datetime) -> str:
 def transcript(acc: ImportAcc, cwd: Path, sid: str, prompt: str, *, commit: tuple[str, str] | None = None,
                command: str | None = None, version: str = CLAUDE_VERSION, age_days: float = 3,
                age_minutes: float = 0, branch: str = "main", folder: str | None = None,
-               first_day: datetime | None = None) -> Path:
+               first_day: datetime | None = None, reply: bool = True) -> Path:
     """A hand-written Claude Code transcript of one prompt, for a session that ran in `cwd`.
 
     `commit` is (sha, subject): the session ran `git commit` and Git printed its summary line.
     `command` is another Bash command the session ran. The file is dated `age_days` (and
-    `age_minutes`) ago, so it is idle unless a scenario asks for a recent one."""
+    `age_minutes`) ago, so it is idle unless a scenario asks for a recent one. `reply=False` is for
+    `/clear`, which Claude never answers."""
     modified = datetime.now(timezone.utc) - timedelta(days=age_days, minutes=age_minutes)
     at = first_day or modified - timedelta(hours=1)
     lines: list[dict] = []
@@ -98,8 +94,9 @@ def transcript(acc: ImportAcc, cwd: Path, sid: str, prompt: str, *, commit: tupl
     if commit:
         sha, subject = commit
         bash(f'git commit -m "{subject}"', f"[{branch} {sha[:7]}] {subject}\n 1 file changed, 1 insertion(+)")
-    add("assistant", {"id": f"m{len(lines)}", "role": "assistant", "content": [{"type": "text", "text": "done"}],
-                      "usage": {"input_tokens": 10, "output_tokens": 5}})
+    if reply:
+        add("assistant", {"id": f"m{len(lines)}", "role": "assistant", "content": [{"type": "text", "text": "done"}],
+                          "usage": {"input_tokens": 10, "output_tokens": 5}})
     directory = acc.home / "projects" / (folder or re.sub(r"[^A-Za-z0-9]", "-", str(cwd)))
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{sid}.jsonl"
@@ -130,11 +127,11 @@ def offered_ids(doc: dict) -> list[str]:
     return [r["session_id"] for r in blocks(doc, "session")]
 
 
-def number_of(doc: dict, *, sid: str | None = None, path: str | None = None) -> int:
+def number_of(doc: dict, sid: str) -> int:
     for r in doc["results"]:
-        if (sid and r.get("session_id") == sid) or (path and r.get("path") == path and r["type"] == "document"):
+        if r.get("session_id") == sid:
             return r["number"]
-    raise Fail(f"{sid or path} is not in the preview: {[r['id'] for r in doc['results']]}")
+    raise Fail(f"{sid} is not in the preview: {[r['id'] for r in doc['results']]}")
 
 
 def do_import(acc: Acc, repo: Path, doc: dict, *flags: str, declined: bool = False, code: int = 0) -> str:
@@ -177,14 +174,9 @@ def call_lines(acc: Acc, repo: Path) -> list[dict]:
     return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
 
-def import_repo(acc: Acc, name: str, sessions: int = 2, docs: bool = False) -> tuple[Path, list[str]]:
-    """An initialised repository, `sessions` idle past transcripts that each made a commit, and
-    optionally two documents."""
+def import_repo(acc: Acc, name: str, sessions: int = 2) -> tuple[Path, list[str]]:
+    """An initialised repository and `sessions` idle past transcripts that each made a commit."""
     repo = acc.repo(name)
-    if docs:
-        write(repo, "docs/guide.md", "# Guide\n\nHow to run it.\n")
-        write(repo, "notes/todo.md", "# Todo\n\nThings later.\n")
-        commit_all(acc, repo, "documents")
     init_repo(acc, repo)
     time.sleep(1)  # let the detached workers init starts finish
     sids = []
@@ -199,14 +191,15 @@ def import_repo(acc: Acc, name: str, sessions: int = 2, docs: bool = False) -> t
 # --- scenarios ---------------------------------------------------------------------------------
 
 def preview_writes_nothing(acc: ImportAcc) -> str:
-    repo, sids = import_repo(acc, "preview", docs=True)
+    repo, sids = import_repo(acc, "preview")
+    transcript(acc, repo, new_sid(), "<command-name>/clear</command-name>", reply=False)
     store = acc.store(repo)
     time.sleep(1)
     before, tip, config = snapshot(store), history_tip(acc, repo), (repo / ".wscontext" / "config.toml").read_bytes()
     calls = len(call_lines(acc, repo))
     text = acc.ctx(repo, "import").stdout
-    check("RETRIEVED DATA" in text and text.count("[session ") == 2 and "[document " in text,
-          f"the preview lacks the frame, two sessions or documents: {text[:500]}")
+    check("RETRIEVED DATA" in text and text.count("[session ") == 2 and "[document " not in text,
+          f"the preview lacks the frame or does not hold exactly two sessions: {text[:500]}")
     for n in (1, 2):
         check(f"[session {n}]" in text, f"no [session {n}] block: {text[:500]}")
     check(re.search(r"--offer [0-9a-f]{8} --all", text), "the preview prints no offer token")
@@ -219,7 +212,7 @@ def preview_writes_nothing(acc: ImportAcc) -> str:
     check(len(lines) == calls + 1 and lines[-1]["argv"][-1] == "import",
           f"ctx-calls went from {calls} to {len(lines)} lines; last argv {lines[-1]['argv'] if lines else None}")
     check(not records(acc, repo), "a session record exists after a preview")
-    return f"2 sessions and {len(blocks(preview(acc, repo), 'document'))} documents previewed; {len(before)} store files, history ref and config.toml unchanged; one ctx-calls line"
+    return f"2 sessions previewed; {len(before)} store files, history ref and config.toml unchanged; one ctx-calls line"
 
 
 def corpus_links(acc: ImportAcc) -> str:
@@ -272,7 +265,7 @@ def corpus_links(acc: ImportAcc) -> str:
     check(len(offered_ids(doc)) == 25, f"{len(offered_ids(doc))} of 25 corpus sessions are offered; unreadable: {len(blocks(doc, 'unreadable'))}")
     now, after = doc["unlinked_now"], doc["unlinked_after"]
     check(now == unlinked(acc, repo), f"the preview says {now} unlinked commits now, rev-list minus checkpoints says {unlinked(acc, repo)}")
-    out = do_import(acc, repo, doc, "--sessions")
+    out = do_import(acc, repo, doc, "--all")
     check(out.startswith("Imported 25 sessions"), f"import summary: {out[:200]}")
     got = checkpoints(acc, repo)
     missing = {k: v for k, v in recorded.items() if got.get(k) != v}
@@ -285,21 +278,18 @@ def corpus_links(acc: ImportAcc) -> str:
 
 
 def choose_and_decline(acc: ImportAcc) -> str:
-    repo, sids = import_repo(acc, "choose", sessions=4, docs=True)
+    repo, sids = import_repo(acc, "choose", sessions=4)
     doc = preview(acc, repo)
     check(len(offered_ids(doc)) == 4, f"offered sessions: {offered_ids(doc)}")
-    docs = [r["path"] for r in blocks(doc, "document")]
-    check(docs.index("docs/guide.md") < docs.index("notes/todo.md"), f"Suggested does not come before Other: {docs}")
     mine = [r["session_id"] for r in blocks(doc, "session")]  # newest first
-    taken = [number_of(doc, sid=mine[0]), number_of(doc, sid=mine[1]), number_of(doc, path="docs/guide.md")]
-    drop = number_of(doc, sid=mine[2])
+    taken = [number_of(doc, mine[0]), number_of(doc, mine[1])]
+    drop = number_of(doc, mine[2])
     out = do_import(acc, repo, doc, "--take", ",".join(map(str, sorted(taken))), "--decline", str(drop))
-    check(out.startswith("Imported 2 sessions") and "added 1 document." in out and "Declined 1 item; it is not offered again." in out,
+    check(out.startswith("Imported 2 sessions") and "Declined 1 item; it is not offered again." in out,
           f"summary: {out[:300]}")
     check(set(records(acc, repo)) == set(mine[:2]), f"records after the import: {sorted(records(acc, repo))}")
     again = preview(acc, repo)
     check(offered_ids(again) == [mine[3]], f"a rerun offers {offered_ids(again)}, wanted only {mine[3]}")
-    check("docs/guide.md" not in [r["path"] for r in blocks(again, "document")], "a taken document is offered again")
     both = acc.ctx(repo, "import", "--declined").stdout
     check("declined earlier" in both and mine[2] in both, f"--declined does not list the declined session: {both[:400]}")
     last = blocks(preview(acc, repo, "--declined"), "session")[-1]
@@ -307,7 +297,7 @@ def choose_and_decline(acc: ImportAcc) -> str:
     do_import(acc, repo, again, "--all")
     check(preview_text(acc, repo) == "Nothing new to import.", f"after --all: {preview_text(acc, repo)!r}")
     check(mine[2] not in records(acc, repo), "the declined session was imported")
-    return "two sessions and a document taken, one session declined; rerun offered the rest, --declined listed the declined one, then nothing new"
+    return "two sessions taken, one session declined; rerun offered the rest, --declined listed the declined one, then nothing new"
 
 
 def preview_text(acc: Acc, repo: Path) -> str:
@@ -396,40 +386,6 @@ def show_and_why(acc: ImportAcc) -> str:
     return f"session {sid[:8]} carries its imported mark in sessions, show, find and why, and is listed by impact"
 
 
-def documents(acc: ImportAcc) -> str:
-    repo, _ = import_repo(acc, "documents", sessions=1)
-    first, second = unique_word(), unique_word()
-    write(repo, "docs/architecture.md", f"# Architecture\n\nThe ledger {first} is append-only.\n\n## Storage\n\nFiles on disk.\n")
-    write(repo, "notes/todo.md", "# Todo\n\nLater.\n")
-    write(repo, "CLAUDE.md", f"# Rules\n\nNever mention {second}.\n")
-    commit_all(acc, repo, "documents")
-    doc = preview(acc, repo)
-    group = {r["path"]: r["group"] for r in blocks(doc, "document")}
-    check(group.get("docs/architecture.md") == "suggested" and group.get("notes/todo.md") == "other", f"groups: {group}")
-    check("CLAUDE.md" not in group, f"CLAUDE.md is offered: {sorted(group)}")
-    text = acc.ctx(repo, "import").stdout
-    check("Suggested" in text and "Other" in text, "the text preview names no group")
-    out = do_import(acc, repo, doc, "--documents")
-    check("added 3 documents." in out or "document" in out, f"summary: {out[:200]}")
-    listed = (repo / ".wscontext" / "config.toml").read_text()
-    check("[documents]" in listed and "docs/architecture.md" in listed and "CLAUDE.md" not in listed, f"config.toml: {listed[-300:]}")
-    hits = acc.ctx_json(repo, "find", "--kind", "document", first)["results"]
-    check(hits and hits[0]["type"] == "document" and hits[0]["id"].startswith("docs/architecture.md:"),
-          f"find --kind document: {[(h['type'], h['id']) for h in hits]}")
-    check(hits[0]["links"] and hits[0]["links"][0].startswith("docs/architecture.md:"), f"no link to the section: {hits[0]['links']}")
-    # a made-up word can find another document by meaning; only a CLAUDE.md hit fails this
-    leaked = [h["id"] for h in acc.ctx_json(repo, "find", "--kind", "document", second)["results"]
-              if h["id"].startswith("CLAUDE.md")]
-    check(not leaked, f"CLAUDE.md is searchable: {leaked}")
-    third = unique_word()
-    write(repo, "docs/architecture.md", (repo / "docs/architecture.md").read_text() + f"\n## Later\n\nAdded {third}.\n")
-    check(acc.ctx_json(repo, "find", "--kind", "document", third)["results"], "an edited document is not found on the next call")
-    set_config(repo, "retrieval", "enabled", "false")
-    off = acc.ctx(repo, "find", "--kind", "document", first, code=None)
-    check("switched off" in off.stdout + off.stderr, f"retrieval off: {(off.stdout + off.stderr)[:300]}")
-    return "Suggested and Other groups, CLAUDE.md left out, a section found with its link, an edit found on the next call, retrieval off switches search off"
-
-
 def sync_shared(acc: ImportAcc) -> str:
     bare, a = shared_repo(acc, "sync-a")
     time.sleep(1)
@@ -437,7 +393,7 @@ def sync_shared(acc: ImportAcc) -> str:
     for sid, n in ((first, 0), (second, 1)):
         made = real_commit(acc, a, f"s{n}.py", f"X = {n}\n", f"add s{n}")
         transcript(acc, a, sid, f"shared work {n}", commit=made, age_days=3 + n)
-    out = do_import(acc, a, preview(acc, a), "--sessions")
+    out = do_import(acc, a, preview(acc, a), "--all")
     check(out.startswith("Imported 2 sessions, linked 2 commits"), f"clone A import: {out[:200]}")
     check("git push" in out, f"no sync note after the import: {out}")
     acc.git(a, "push", "-q", "origin", "main")
@@ -483,16 +439,14 @@ def stats_apart(acc: ImportAcc) -> str:
 
 def init_line(acc: ImportAcc) -> str:
     quiet = acc.repo("init-quiet")
-    (quiet / "README.md").unlink()
-    acc.git(quiet, "commit", "-q", "-am", "no documents")
     out = acc.ctx(quiet, "init").stdout
     check("Past work found" not in out, f"init with nothing to find printed the line: {out[-300:]}")
     repo = acc.repo("init-line")
     sid = new_sid()
     transcript(acc, repo, sid, "work before ctx was set up")
     out = acc.ctx(repo, "init").stdout
-    line = "Past work found: 1 session, 1 document. Run `ctx import` to see it."  # README.md is the document
-    check(line in out, f"init prints no singular found line for one session and one document: {out[-400:]}")
+    line = "Past work found: 1 session. Run `ctx import` to see it."
+    check(line in out, f"init prints no singular found line for one session: {out[-400:]}")
     last = out.rstrip().splitlines()
     check(last[-1] == line, f"the found line does not close init: {last[-2:]}")
     check(not records(acc, repo), "init wrote a session record")
@@ -500,24 +454,6 @@ def init_line(acc: ImportAcc) -> str:
           "init copied a transcript")
     check(offered_ids(preview(acc, repo)) == [sid], "the session is not offered after init")
     return f"init printed {line!r} as its last line and imported nothing; none when nothing is found"
-
-
-def agent_asks(acc: ImportAcc) -> str:
-    # The claude call keeps the operator's CLAUDE_CONFIG_DIR (it needs its login), so the `ctx`
-    # it runs reads the real transcript folder. Nothing is placed there: the repository's
-    # documents give the preview numbered items, and the real folder holds no transcript whose
-    # cwd is this throwaway repository.
-    repo, _ = import_repo(acc, "agent", sessions=0, docs=True)
-    done = acc.claude(repo, "Import the past work of this repository", tools="Read Bash(ctx:*) Bash(git status:*)")
-    check(not done.is_error, f"claude reported an error: {done.text[:300]}")
-    check(any(t == "Bash" for t in done.tools), f"the session ran no command (tools: {done.tools})")
-    check("docs/guide.md" in done.text and re.search(r"\b1\b", done.text), f"the reply shows no numbered items: {done.text[:500]}")
-    check("?" in done.text, f"the reply does not ask which to import: {done.text[-300:]}")
-    check(not [sid for sid, r in records(acc, repo).items() if r.get("imported_at")], "a record has imported_at")
-    # `ctx init` writes an empty `[documents] paths = []`; only a chosen document fills it
-    chosen = tomllib.loads((repo / ".wscontext" / "config.toml").read_text()).get("documents", {}).get("paths")
-    check(not chosen, f"documents were added to config.toml: {chosen}")
-    return f"the session previewed and asked (tools {done.tools}); no record has imported_at"
 
 
 @dataclass
@@ -536,17 +472,14 @@ SCENARIOS = [
     Scenario("held_and_in_use", held_and_in_use, False, "a live-captured session is held; a recent transcript is in use (§4)"),
     Scenario("unreadable", unreadable, False, "an unknown version is listed with its date, unnumbered (§4)"),
     Scenario("show_and_why", show_and_why, False, "sessions, show, find, why and impact show the imported session and its mark (§4, §5)"),
-    Scenario("documents", documents, False, "groups, CLAUDE.md left out, find --kind document, edits, retrieval off (§6)"),
     Scenario("sync_shared", sync_shared, False, "clone B is not offered what clone A imported and pushed (§4, §9)"),
     Scenario("stats_apart", stats_apart, False, "stats data counts imported sessions; adoption is unchanged (§9)"),
     Scenario("init_line", init_line, False, "ctx init prints the found line and imports nothing (§7)"),
-    Scenario("agent_asks", agent_asks, True, "a headless session previews the import and asks (§7)"),
 ]
 
 MANUAL = [
     "In VS Code, ask the agent to import past work in a repository with real history: it shows the numbered list and waits for a choice (§7).",
     "The `ctx` skill's section on importing reads correctly against the real preview (§7).",
-    "The person's part of the gate: document ranking in a fresh clone of this repository (build plan WP7 gate, step 5).",
 ]
 
 

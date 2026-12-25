@@ -244,7 +244,7 @@ def test_hook_row_with_a_redirection_joins_its_cli_row(world, capsys):
         ("a b", "sess-one", 3), ("c", "sess-one", 1)]
 
 
-def test_sessions_without_a_transcript_are_never_prompted(world, capsys):
+def test_a_session_without_a_prompt_is_in_no_count(world, capsys):
     write_session(world.store, SessionRecord(
         session_id="sess-empty", author="t@example.com", started_at="2026-01-01T10:00:00Z"),
         Config())
@@ -252,10 +252,9 @@ def test_sessions_without_a_transcript_are_never_prompted(world, capsys):
         session_id="sess-calls", author="t@example.com", started_at="2026-01-01T10:00:00Z",
         tool_calls={"read": 1}), Config())  # no turns, no stored bytes, but tool calls
     q = stats(world, capsys, "queries")[0]
-    assert q["adoption"]["sessions"] == 2 and q["adoption"]["never_prompted"] == 1
+    assert q["adoption"]["sessions"] == 2 and stats(world, capsys, "data")[0]["sessions"] == 2
     assert [w["sessions"] for w in q["adoption"]["by_week"]] == [2]
-    _, out, _ = world.ctx(capsys, "stats", "queries")
-    assert "sessions never prompted: 1" in out
+    assert "sess-empty" not in json.dumps([stats(world, capsys, v) for v in ("data", "turns")])
 
 
 def _prompted(world, sid, tokens=None, named=None, ctx=None, calls=None):
@@ -271,11 +270,11 @@ def test_data_view_reports_the_prompt_brief(world, capsys):
     write_session(world.store, SessionRecord(  # never prompted: not in the denominator
         session_id="p-empty", author="t@example.com", started_at=stamp()), Config())
     r = stats(world, capsys, "data")[-1]["retrieval"]
-    # sess-one, from the fixture, has turns, so 4 sessions have a transcript
+    # sess-one, from the fixture, has turns, so 4 sessions have a prompt
     assert (r["sessions_with_prompt_brief"], r["prompt_brief_tokens"]) == (2, 200)
     assert r["prompt_brief_share"] == 0.5
     _, out, _ = world.ctx(capsys, "stats", "data")
-    assert "prompt brief: on; sessions given one: 2 (50% of sessions with a transcript); " \
+    assert "prompt brief: on; sessions given one: 2 (50% of sessions); " \
            "prompt brief tokens given: 200" in out
 
 

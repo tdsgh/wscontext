@@ -8,31 +8,19 @@ from wscontext.config import Config
 from wscontext.store import notices
 
 
-def test_notice_comes_out_as_system_message_once(hook, monkeypatch):
-    monkeypatch.setattr(brief, "build", lambda *a: "THE BRIEF")
+def test_notice_comes_out_as_system_message_once(hook):
     notices.post(hook.store, Config(), "push-failed", "push failed")
     notices.post(hook.store, Config(), "another-kind", "something happened")
     first = hook("SessionStart", "session_start")
     assert json.loads(first["output"]) == {
         "systemMessage": "something happened\npush failed",
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
-            f"THE BRIEF\n\nsomething happened {REPEAT_NOTICE}\n\npush failed {FOR_AGENT}")}}
+            f"something happened {REPEAT_NOTICE}\n\npush failed {FOR_AGENT}")}}
     assert "ctx sync" not in REPEAT_NOTICE  # only a failed push asks for ctx sync
-    second = hook("SessionStart", "session_start")
-    assert second["output"] == json.dumps({"hookSpecificOutput": {
-        "hookEventName": "SessionStart", "additionalContext": "THE BRIEF"}})
-
-
-def test_without_notice_output_is_unchanged(hook, monkeypatch):
-    monkeypatch.setattr(brief, "build", lambda *a: "THE BRIEF")
-    assert hook("SessionStart", "session_start")["output"] == json.dumps({"hookSpecificOutput": {
-        "hookEventName": "SessionStart", "additionalContext": "THE BRIEF"}})
-    monkeypatch.setattr(brief, "build", lambda *a: None)
     assert "output" not in hook("SessionStart", "session_start")
 
 
-def test_notice_on_resume_without_a_brief(hook, monkeypatch):
-    monkeypatch.setattr(brief, "build", lambda *a: "THE BRIEF")
+def test_notice_on_resume(hook):
     notices.post(hook.store, Config(), "push-failed", "push failed")
     entry = hook("SessionStart", "session_start_resume")
     assert entry["ok"] and json.loads(entry["output"]) == {
@@ -64,8 +52,7 @@ def test_first_prompt_with_a_prompt_brief_and_a_notice_carries_both(hook, monkey
         f"PROMPT BRIEF\n\npush failed {FOR_AGENT}")
 
 
-def test_a_notice_of_the_removed_distiller_is_not_shown(hook, monkeypatch):
-    monkeypatch.setattr(brief, "build", lambda *a: None)
+def test_a_notice_of_the_removed_distiller_is_not_shown(hook):
     notices.post(hook.store, Config(), "distill-spend", "distillation spent $5.00")
     notices.post(hook.store, Config(), "distill-failed", "distillation failed")
     entry = hook("SessionStart", "session_start")

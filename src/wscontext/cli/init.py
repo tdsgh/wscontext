@@ -172,7 +172,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     except Exception:  # a failed read-only search adds nothing and keeps the exit code
         offer = None
     if offer and offer.items:
-        s, d = len(offer.sessions), len(offer.documents)
-        lines.append(f"Past work found: {s} session{'s' * (s != 1)}, "
-                     f"{d} document{'s' * (d != 1)}. Run `ctx import` to see it.")
+        n = len(offer.sessions)
+        lines.append(f"Past work found: {n} session{'s' * (n != 1)}. Run `ctx import` to see it.")
     return Reply("\n".join(lines), code, report=True)

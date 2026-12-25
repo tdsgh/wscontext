@@ -133,21 +133,22 @@ def test_record_carries_the_prompt_brief_fields(hook, monkeypatch):
     assert record.prompt_brief_sessions == ["abc", "def"]
 
 
-def test_prompt_brief_on_the_eval_corpus_is_what_the_code_before_decisions_made(tmp_path):
-    """The golden file holds the output of the committed pre-decision code (briefs for every
-    [[prompt]] of eval/stage2, and the session IDs each names). The corpus holds decision records
-    of 0.7.0; today's code must give the same bytes."""
+def test_the_prompt_brief_is_the_one_of_0_7_0(tmp_path):
+    """The golden file holds what the code of tag v0.7.0 gives for every [[prompt]], [[question]]
+    and [[paraphrase]] of eval/stage2: the text and the session IDs it names. It was made without
+    the decision records of the corpus, so that none could match; here they are present."""
     repo = Path(__file__).resolve().parents[2]
     root = repo / "eval" / "stage2"
-    golden = json.loads((repo / "tests" / "fixtures" / "prompt_brief_stage2_pre_wp8.json")
+    golden = json.loads((repo / "tests" / "fixtures" / "prompt_brief_0_7_0.json")
                         .read_text(encoding="utf-8"))
-    prompts = tomllib.loads((root / "questions.toml").read_text(encoding="utf-8"))["prompt"]
+    tables = tomllib.loads((root / "questions.toml").read_text(encoding="utf-8"))
+    texts = [t["text"] for kind in ("prompt", "question", "paraphrase") for t in tables[kind]]
     (tmp_path / "corpus").mkdir()
     temp = _temp_store(tmp_path / "corpus")
     git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
     for name in ("raw", "records"):
         shutil.copytree(root / "corpus" / name, temp.local / name)
     refresh(temp)
-    got = [brief.build_prompt(temp, Config(), "none", p["text"]) for p in prompts]
+    got = [brief.build_prompt(temp, Config(), "none", text) for text in texts]
     assert [list(g) if g else None for g in got] == golden
-    assert any(golden)
+    assert sum(bool(g) for g in golden) == 20

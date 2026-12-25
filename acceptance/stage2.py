@@ -33,7 +33,6 @@ HISTORY_REF = "refs/wscontext/history"
 LEGACY_REF = "refs/heads/wscontext/history"
 EMAIL = "acceptance@example.invalid"  # the identity Acc.repo configures
 IDLE_WINDOW_MINUTES = 1
-BRIEF_BUDGET_TOKENS = 500
 SHARE_GATE = 0.30  # stored-to-source share the stage gate allows (WP1 gate outcome)
 
 
@@ -47,13 +46,6 @@ def hook(acc: Acc, repo: Path, event: str, sid: str, **extra) -> str:
     """Run the real hook entrypoint with a hand-written input; returns what it printed."""
     payload = {"session_id": sid, "cwd": str(repo), "transcript_path": "", "hook_event_name": event, **extra}
     return acc.run([*acc.plugin.ctx, "hook", event], repo, stdin=json.dumps(payload), timeout=60).stdout
-
-
-def brief_given(out: str) -> str | None:
-    """The brief a SessionStart hook run handed to the agent, or None when it printed nothing."""
-    if not out.strip():
-        return None
-    return json.loads(out)["hookSpecificOutput"]["additionalContext"]
 
 
 def ctx_tool(acc: Acc, repo: Path, sid: str, command: str) -> None:
@@ -193,40 +185,6 @@ def find_teammate(acc: Acc) -> str:
     check(found[0]["branch"] == "main" and found[0]["author"] == EMAIL, f"hit lacks branch or author: {found[0]}")
     check(word in acc.ctx(second, "show", sid).stdout, "ctx show in the second clone lacks the prompt")
     return f"clone 2 found session {sid[:8]} synced from clone 1, with branch and author"
-
-
-def brief(acc: Acc) -> str:
-    empty = acc.repo("brief-empty")
-    init_repo(acc, empty)
-    check(brief_given(hook(acc, empty, "SessionStart", "empty-" + uuid.uuid4().hex[:8], source="startup")) is None,
-          "a repository with no history got a brief")
-    repo = acc.repo("brief")
-    init_repo(acc, repo)
-    word = unique_word()
-    first = acc.commit_session(repo, "widget.py", "def widget(): return 1", f"add {word} widget",
-                               marker=f"Brief note {word}.").session_id
-    acc.wait_ended(repo, first)
-    acc.checkpoint(repo, acc.git(repo, "rev-parse", "HEAD"))
-    shown = wait_for(lambda: (t := acc.ctx(repo, "brief").stdout) and "RETRIEVED DATA" in t and t,
-                     "ctx brief to show the first session")
-    check(first[:8] in shown and "Recent sessions on branch main" in shown, f"ctx brief lacks the session: {shown[:400]}")
-    sid = "brief-" + uuid.uuid4().hex[:8]
-    for source in ("startup", "clear", "compact"):
-        text = brief_given(hook(acc, repo, "SessionStart", sid, source=source))
-        check(text and first[:8] in text, f"no brief at source {source}: {text!r}")
-        check(-(-len(text) // 4) <= BRIEF_BUDGET_TOKENS, f"the brief at {source} is over {BRIEF_BUDGET_TOKENS} tokens")
-    for source in ("resume", "fork"):
-        check(brief_given(hook(acc, repo, "SessionStart", sid, source=source)) is None, f"a brief was given at {source}")
-    set_config(repo, "retrieval", "brief", "false")
-    check(brief_given(hook(acc, repo, "SessionStart", sid, source="startup")) is None, "a brief was given with the brief off")
-    check("switched off" in acc.ctx(repo, "brief").stdout, "ctx brief does not say the brief is off")
-    check(hits(acc, repo, word), "ctx find stopped working when only the brief was switched off")
-    set_config(repo, "retrieval", "brief", "true")
-    hook(acc, repo, "SessionEnd", sid)
-    done = wait_for(lambda: (d := stats_session(acc, repo, sid)) and d["ended_by"] and d, f"session {sid} to end")
-    check(done["retrieval"] is True and done["brief_tokens"] > 0,
-          f"session record: retrieval {done['retrieval']}, brief_tokens {done['brief_tokens']}")
-    return f"brief at startup, clear and compact within budget; none at resume, fork, empty repo or brief off ({done['brief_tokens']} tokens recorded)"
 
 
 def triggers(acc: Acc) -> str:
@@ -394,15 +352,15 @@ def switch_off(acc: Acc) -> str:
     out = acc.ctx(repo, "find", "hello", code=0).stdout
     check("switched off" in out, f"find with retrieval off: {out[:200]}")
     check(acc.ctx_json(repo, "find", "hello")["enabled"] is False, "find --json does not report the switch")
-    check("switched off" in acc.ctx(repo, "brief").stdout, "ctx brief does not say retrieval is off")
     sid = "switch-" + uuid.uuid4().hex[:8]
-    check(brief_given(hook(acc, repo, "SessionStart", sid, source="startup")) is None, "a brief was given with retrieval off")
-    hook(acc, repo, "UserPromptSubmit", sid, prompt="work")
+    hook(acc, repo, "SessionStart", sid, source="startup")
+    given = hook(acc, repo, "UserPromptSubmit", sid, prompt="hello")
+    check(not given.strip(), f"the first prompt got a brief with retrieval off: {given[:200]}")
     hook(acc, repo, "Stop", sid)
     hook(acc, repo, "SessionEnd", sid)
     acc.wait_ended(repo, sid)
     done = wait_for(lambda: (d := stats_session(acc, repo, sid)) and d["ended_by"] and d, "the session record")
-    check(done["retrieval"] is False and not done["brief_tokens"], f"record: retrieval {done['retrieval']}, brief {done['brief_tokens']}")
+    check(done["retrieval"] is False, f"record: retrieval {done['retrieval']}")
     data = stats_data(acc, repo)
     check(data["sessions"] == 2 and data["retrieval"]["enabled"] is False, f"stats data: {data['retrieval']}")
     check(len(acc.ctx_json(repo, "sessions")["results"]) == 2 and acc.ctx(repo, "why", "README.md:1").returncode == 0,
@@ -415,7 +373,7 @@ def switch_off(acc: Acc) -> str:
     set_config(repo, "retrieval", "enabled", "true")
     acc.ctx(repo, "init")
     check("ctx find" in (repo / "CLAUDE.md").read_text(), "init did not restore the search trigger")
-    return "find and brief off, record says retrieval off, capture and stats unchanged, block follows the switch both ways"
+    return "find and first-prompt brief off, record says retrieval off, capture and stats unchanged, block follows the switch both ways"
 
 
 def stats(acc: Acc) -> str:
@@ -430,9 +388,9 @@ def stats(acc: Acc) -> str:
     hook(acc, repo, "SessionEnd", caller)
     acc.wait_ended(repo, caller)
     wait_for(lambda: stats_data(acc, repo)["index"]["sessions"] >= 1, "the worker to index the first session")
-    # the second session starts with history behind it: it gets a brief, the first did not
-    text = brief_given(hook(acc, repo, "SessionStart", quiet, source="startup"))
-    check(text and caller[:8] in text, f"no brief naming the first session: {text!r}")
+    # the second session starts with history behind it, and still gets no text at its start
+    given = hook(acc, repo, "SessionStart", quiet, source="startup")
+    check(not given.strip(), f"text at session start: {given[:200]}")
     hook(acc, repo, "UserPromptSubmit", quiet, prompt="plain")
     hook(acc, repo, "Stop", quiet)
     hook(acc, repo, "SessionEnd", quiet)
@@ -441,17 +399,15 @@ def stats(acc: Acc) -> str:
     first = stats_session(acc, repo, caller)
     check(first["ctx_calls"] == {"find": 2, "why": 1} and first["tool_calls"] == {"ctx": 3},
           f"session ctx calls {first['ctx_calls']}, tool calls {first['tool_calls']}")
-    check(not first["brief_tokens"], f"the first session records a brief of {first['brief_tokens']} tokens")
-    check(stats_session(acc, repo, quiet)["brief_tokens"] == -(-len(text) // 4), "recorded brief size differs from the brief given")
     adoption = acc.ctx_json(repo, "stats", "queries")["results"][0]["adoption"]
     check((adoption["sessions"], adoption["with_ctx"], adoption["with_find"]) == (2, 1, 1), f"adoption: {adoption}")
     acc.ctx(repo, "find", "hello")
     data = stats_data(acc, repo)
     index, retrieval = data["index"], data["retrieval"]
     check(index["present"] and index["lag"] == 0 and index["sessions"] == data["sessions"] == 2, f"index figures: {index}")
-    check(retrieval["sessions_with_brief"] == 1 and retrieval["sessions_with_switch"] == 2
-          and retrieval["sessions_retrieval_on"] == 2, f"brief figures: {retrieval}")
-    return "ctx calls, adoption, brief share and index size/lag agree with the two sessions that ran"
+    check(retrieval["sessions_with_switch"] == 2 and retrieval["sessions_retrieval_on"] == 2,
+          f"retrieval figures: {retrieval}")
+    return "no text at session start; ctx calls, adoption, retrieval and index size/lag agree with the two sessions that ran"
 
 
 @dataclass
@@ -465,18 +421,16 @@ class Scenario:
 SCENARIOS = [
     Scenario("find-own", find_own, True, "find over the session just captured and its commit; filters; limit; forget (§4)"),
     Scenario("find-teammate", find_teammate, True, "find over a session synced from another clone (§4)"),
-    Scenario("brief", brief, True, "brief at startup, clear, compact; none at resume or off; budget (§5)"),
     Scenario("triggers", triggers, False, "re-init upgrades the CLAUDE.md block, keeps the user's text (§6)"),
     Scenario("idle", idle, False, "a session with no SessionEnd is finalized after the window, then resumed (§7)"),
     Scenario("volume", volume, True, "stored share, by-kind figures, size warning, pruning with sync off (§8)"),
     Scenario("prune-shared", prune_shared, True, "pruning with sync on waits for the remote (§8)"),
     Scenario("ref-move", ref_move, False, "a stage-1-layout remote migrates; a plain clone has no history (§8)"),
-    Scenario("switch-off", switch_off, False, "retrieval off: no brief, find says so, capture goes on (§9)"),
+    Scenario("switch-off", switch_off, False, "retrieval off: no first-prompt brief, find says so, capture goes on (§9)"),
     Scenario("stats", stats, False, "ctx stats agrees with what the sessions did (§11)"),
 ]
 
 MANUAL = [
-    "A brief appears at the start of a session in the VS Code extension, in a repository with earlier sessions on the branch (§5).",
     "A VS Code conversation closed without ending is listed as finalized after the idle window, on the next ctx call or commit (§7).",
     "The agent runs `ctx find` before starting on a topic, prompted by the CLAUDE.md block and the ctx skill (§6).",
 ]

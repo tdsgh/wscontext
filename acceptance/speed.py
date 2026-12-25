@@ -584,7 +584,7 @@ def measure_hooks(work: Work, targets: list[Target], transcript: Path, runs: int
     """`runs` sessions, each firing every hook once, in the order a session does."""
     figures = {e: Figure(f"{e} hook" + (" (async)" if e == "PostToolUse" else ""))
                for e in HOOK_EVENTS}
-    briefs = {"SessionStart": 0, "UserPromptSubmit": 0}
+    briefs = 0
     start = len(hooks_log(work))
     for i in range(runs):
         target = targets[i % len(targets)]
@@ -601,17 +601,17 @@ def measure_hooks(work: Work, targets: list[Target], transcript: Path, runs: int
         for event in HOOK_EVENTS:
             ms, out = hook_call(work, event, {**base, **extra[event]})
             figures[event].walls.append(ms)
-            if event in briefs:
-                briefs[event] += "RETRIEVED DATA" in out
+            if event == "UserPromptSubmit":
+                briefs += "RETRIEVED DATA" in out
     entries = hooks_log(work)[start:]
     budget = Config().hooks.time_budget_ms
     for event, figure in figures.items():
         mine = [e for e in entries if e.get("event") == event]
         figure.inner = [e.get("ms", 0) for e in mine]
         failures += hook_failures(f"{event} hook", mine, runs, budget)
-        if event in briefs:
-            figure.note = f"(a brief in {briefs[event]} of {runs})"
-            if not briefs[event]:
+        if event == "UserPromptSubmit":
+            figure.note = f"(a brief in {briefs} of {runs})"
+            if not briefs:
                 failures.append(f"{event} hook: never gave a brief, so its brief was not timed")
         if max(figure.walls) >= budget:
             figure.note += f" WARNING: longest whole process {max(figure.walls):.0f} ms"

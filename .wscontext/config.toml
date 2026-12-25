@@ -22,7 +22,6 @@ max_bytes = 1048576
 
 [retrieval]
 enabled = true
-brief = true
 prompt_brief = true
 
 [store]
@@ -36,9 +35,6 @@ exclude = []
 query_budget_ms = 5000
 # how many recent non-merge commits count toward co-change
 cochange_commits = 2000
-
-[documents]
-paths = []
 
 [search]
 semantic = true

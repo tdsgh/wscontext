@@ -29,7 +29,7 @@ def set_config(world, text: str) -> None:
 
 def schema2(world, sid: str, **fields) -> None:
     write_session(world.store, SessionRecord(
-        session_id=sid, author="t@example.com", started_at="2026-01-08T10:00:00Z", **fields),
+        session_id=sid, author="t@example.com", started_at="2026-01-08T10:00:00Z", prompts=1, **fields),
         Config())
 
 
@@ -92,12 +92,12 @@ def test_growth_per_week(world, capsys):
 
 def test_index_figures_and_lag_without_a_refresh(world, capsys):
     assert stats(world, capsys, "data")[0]["index"] == {
-        "present": False, "bytes": 0, "sessions": 0, "commits": 0, "documents": 0, "lag": None}
+        "present": False, "bytes": 0, "sessions": 0, "commits": 0, "lag": None}
     checkpoint(world.store, world.c1, ["sess-one"])
     build.refresh(world.store)
     ix = stats(world, capsys, "data")[0]["index"]
     assert ix["present"] and ix["bytes"] > 0 and ix["sessions"] == 1 and ix["commits"] == 1
-    assert ix["documents"] == 0 and ix["lag"] == 0  # session and commit rows are no documents
+    assert ix["lag"] == 0
     add_session(world.store, "sess-late")
     checkpoint(world.store, world.c2, ["sess-late"])
     assert stats(world, capsys, "data")[0]["index"]["lag"] == 2
@@ -106,17 +106,15 @@ def test_index_figures_and_lag_without_a_refresh(world, capsys):
     assert "lag: 2 sources behind captured history" in out
 
 
-def test_brief_share_and_retrieval_state(world, capsys):
-    schema2(world, "sess-brief", retrieval=True, brief_tokens=300)
-    schema2(world, "sess-quiet", retrieval=False, brief_tokens=0)
+def test_retrieval_state(world, capsys):
+    schema2(world, "sess-brief", retrieval=True)
+    schema2(world, "sess-quiet", retrieval=False)
     set_config(world, "[retrieval]\nenabled = false\n")
     r = stats(world, capsys, "data")[0]["retrieval"]
     assert r["enabled"] is False and r["sessions_with_switch"] == 2
-    assert r["sessions_with_brief"] == 1 and r["brief_share"] == 0.5
-    assert r["sessions_retrieval_on"] == 1 and r["brief_tokens"] == 300
+    assert r["sessions_retrieval_on"] == 1
     _, out, _ = world.ctx(capsys, "stats", "data", "--full")
-    assert "retrieval switch: off; brief: off" in out
-    assert "sessions with a brief: 1 of 2 (50%); brief tokens given: 300" in out
+    assert "retrieval switch: off; sessions captured with retrieval on: 1 of 2" in out
 
 
 def test_adoption_over_the_window(world, capsys):
@@ -137,12 +135,12 @@ def test_session_view_shows_brief_retrieval_ended_by_and_bytes(world, capsys):
     assert (d["ended_by"], d["retrieval"], d["brief_tokens"]) == ("idle", True, 210)
     assert d["volume"]["kinds"] == {"prompt": 40, "reply": 60} and d["volume"]["source"] == 400
     _, out, _ = world.ctx(capsys, "stats", "session", "sess-new")
-    assert "ended by: idle; retrieval: on; brief: 210 tokens" in out
+    assert "ended by: idle; retrieval: on; session-start brief (before 0.8.0): 210 tokens" in out
     assert "stored: 100 B (source 400 B); by kind: reply 60 B, prompt 40 B" in out
     old = stats(world, capsys, "session", "sess-one")[0]
     assert old["ended_by"] is None and old["volume"]["measured"] is True
     _, out, _ = world.ctx(capsys, "stats", "session", "sess-one")
-    assert "ended by: not recorded; retrieval: not recorded; brief: not recorded" in out
+    assert "ended by: not recorded; retrieval: not recorded\n" in out and "session-start brief" not in out
     assert "measured on the stored copy" in out
 
 
@@ -228,12 +226,11 @@ def test_local_store_warning_can_name_snapshots(world, capsys):
     assert "largest: raw/snapshots 48.8 KB" in out and "by kind: snapshot 48.8 KB" in out
 
 
-def test_index_block_reports_embeddings_per_kind_and_counts_documents_only(world, capsys):
+def test_index_block_reports_embeddings_per_kind(world, capsys):
     build.refresh(world.store)
     ix = run_json(world, capsys, "stats", "data")["results"]
     block = next(b for b in ix if b["id"] == "data-index")
-    assert block["index"]["documents"] == 0
     assert block["embeddings"]["session"]["rows"] >= 1 and block["embeddings"]["session"]["embedded"] == 0
-    assert set(block["embeddings"]) == {"session", "commit", "document"}
+    assert set(block["embeddings"]) == {"session", "commit"}
     _, out, _ = world.ctx(capsys, "stats", "data", "--full")
     assert "embeddings: session 0 of" in out and "(0%)" in out

@@ -6,7 +6,6 @@ from import_support import add_docs, commit_file, transcript
 
 from wscontext.capture import importer
 from wscontext.cli.init import default_config_toml
-from wscontext.config import load_config
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import read_checkpoint, read_session
 
@@ -16,7 +15,7 @@ TOKEN_LINE = "ctx import --offer "
 @pytest.fixture
 def past(git_repo, monkeypatch, tmp_path):
     """A set-up repository with two importable sessions (the older one made a commit), one
-    unreadable transcript and documents in both groups."""
+    unreadable transcript and Markdown files, which nothing offers."""
     monkeypatch.chdir(git_repo)
     (git_repo / ".wscontext").mkdir()
     (git_repo / ".wscontext" / "config.toml").write_text(default_config_toml())
@@ -47,15 +46,12 @@ def test_preview_text(past, capsys):
     assert code == 0
     lines = out.splitlines()
     assert lines[0].startswith("RETRIEVED DATA from wscontext history (ctx import)")
-    # sessions newest first, then documents by group, then unreadable without a number
+    # sessions newest first, then unreadable without a number
     assert "[session 1] 2026-02-01 rename the helper" in out
     assert "[session 2] 2026-01-01 add a retry to the fetcher" in out
     assert f"  commit {sha[:7]} add b" in out
     assert "  2 prompts" not in out and "  1 prompt\n" in out
-    assert out.index("[document 3] docs/adr.md") < out.index("[document 4] notes/Design-notes.MD")
-    assert out.index("[document 4]") < out.index("[document 5] README.md")
-    assert "  Suggested" in out and "  Other" in out
-    assert "CLAUDE.md" not in out
+    assert ".md" not in out.lower() and "document" not in out
     assert out.index("[session 2]") < out.index("[unreadable sess-future.jsonl]")
     assert "Commits on main with no session: 3 now, 2 after importing every session above." in out
     assert "Claude Code deletes transcripts after 30 days (the default)." in out
@@ -69,11 +65,9 @@ def test_preview_json_has_the_same_content(past, capsys):
     data = json.loads(raw)
     assert code == 0 and data["token"] == token(text)
     kinds = [(r["type"], r.get("number")) for r in data["results"]]
-    assert kinds == [("session", 1), ("session", 2), ("document", 3), ("document", 4),
-                     ("document", 5), ("unreadable", None)]
+    assert kinds == [("session", 1), ("session", 2), ("unreadable", None)]
     old = data["results"][1]
     assert old["session_id"] == "sess-old" and old["commits"][0]["sha"] == sha
-    assert data["results"][2]["group"] == "suggested" and data["results"][4]["group"] == "other"
     assert (data["unlinked_now"], data["unlinked_after"]) == (3, 2)
     assert data["cleanup"]["days"] == 30
 
@@ -87,17 +81,17 @@ def test_preview_writes_nothing_and_logs_one_ctx_call(past, capsys):
     assert [row["argv"] for row in log] == [["import"]]
 
 
-def test_all_imports_sessions_documents_and_links(past, capsys, git_repo):
+def test_all_imports_sessions_and_links_and_leaves_the_settings(past, capsys, git_repo):
     store, sha = past
+    config = (git_repo / ".wscontext" / "config.toml").read_bytes()
     _, text, _ = ctx(capsys, "import")
     code, out, _ = ctx(capsys, "import", "--offer", token(text), "--all")
     assert code == 0
-    assert out.splitlines()[0] == "Imported 2 sessions, linked 1 commit, added 3 documents."
-    assert ".wscontext/config.toml changed; commit it" in out
+    assert out.splitlines()[0] == "Imported 2 sessions, linked 1 commit."
     assert "git push" not in out
     assert read_checkpoint(store, sha).session_ids == ["sess-old"]
     assert read_session(store, "sess-new").imported_at
-    assert load_config(git_repo).documents.paths == ("docs/adr.md", "notes/Design-notes.MD", "README.md")
+    assert (git_repo / ".wscontext" / "config.toml").read_bytes() == config
     code, out, _ = ctx(capsys, "import")
     # the unreadable transcript is left, but nothing can be taken
     assert code == 0 and out == "Nothing new to import. 1 transcript cannot be read by this version."
@@ -108,28 +102,27 @@ def test_all_imports_sessions_documents_and_links(past, capsys, git_repo):
 def test_take_and_decline_in_one_call(past, capsys):
     store, _ = past
     _, text, _ = ctx(capsys, "import")
-    code, out, _ = ctx(capsys, "import", "--offer", token(text), "--take", "1,3-4", "--decline", "5")
+    code, out, _ = ctx(capsys, "import", "--offer", token(text), "--take", "1", "--decline", "2")
     assert code == 0
-    assert out.splitlines()[0] == "Imported 1 session, linked 0 commits, added 2 documents."
+    assert out.splitlines()[0] == "Imported 1 session, linked 0 commits."
     assert "Declined 1 item; it is not offered again." in out
     assert read_session(store, "sess-new")
     state = json.loads((store.state / "import.json").read_text())
-    assert list(state["declined_documents"]) == ["README.md"]
+    assert list(state["declined_sessions"]) == ["sess-old"]
     _, shown, _ = ctx(capsys, "import")
-    assert "README.md" not in shown and "[session 1] 2026-01-01" in shown
+    assert shown.startswith("Nothing new to import.")
     _, shown, _ = ctx(capsys, "import", "--declined")
-    assert "README.md" in shown and "declined earlier" in shown
+    assert "[session 1] 2026-01-01" in shown and "declined earlier" in shown
 
 
-def test_sessions_only_and_documents_only(past, capsys, git_repo):
+@pytest.mark.parametrize("option", ["--sessions", "--documents"])
+def test_the_options_that_told_sessions_from_documents_are_gone(past, capsys, option):
     store, _ = past
     _, text, _ = ctx(capsys, "import")
-    _, out, _ = ctx(capsys, "import", "--offer", token(text), "--sessions")
-    assert out.splitlines()[0] == "Imported 2 sessions, linked 1 commit, added 0 documents."
-    assert load_config(git_repo).documents.paths == ()
-    _, text, _ = ctx(capsys, "import")
-    _, out, _ = ctx(capsys, "import", "--offer", token(text), "--documents")
-    assert out.splitlines()[0] == "Imported 0 sessions, linked 0 commits, added 3 documents."
+    assert option not in text
+    with pytest.raises(SystemExit) as stop:
+        ctx(capsys, "import", "--offer", token(text), option)
+    assert stop.value.code == 2 and not (store.records / "sessions").exists()
 
 
 def test_a_stale_token_is_refused_and_nothing_is_written(past, capsys, git_repo):
@@ -146,7 +139,7 @@ def test_a_stale_token_is_refused_and_nothing_is_written(past, capsys, git_repo)
 @pytest.mark.parametrize("flags, message", [
     (["--take", "9"], "no item 9"),
     (["--take", "1,1"], "listed twice"),
-    (["--take", "2-3,3"], "listed twice"),
+    (["--take", "1-2,2"], "listed twice"),
     (["--take", "1", "--decline", "1"], "both taken and declined"),
     (["--take", "x"], "not a number"),
 ])
@@ -181,7 +174,7 @@ def test_summary_names_the_sync_hint_when_sharing(past, capsys, git_repo):
     (git_repo / ".wscontext" / "config.toml").write_text(
         default_config_toml().replace("[sync]\n", '[sync]\nremote = "origin"\n'))
     _, text, _ = ctx(capsys, "import")
-    _, out, _ = ctx(capsys, "import", "--offer", token(text), "--sessions")
+    _, out, _ = ctx(capsys, "import", "--offer", token(text), "--all")
     assert "Sessions and links go out with the next `git push` or `ctx sync`." in out
 
 
@@ -192,5 +185,5 @@ def test_a_failed_session_is_reported_with_exit_code_1(past, capsys, monkeypatch
         raise OSError("disk full")
 
     monkeypatch.setattr(importer, "_import_session", boom)
-    code, out, err = ctx(capsys, "import", "--offer", token(text), "--sessions")
+    code, out, err = ctx(capsys, "import", "--offer", token(text), "--all")
     assert code == 1 and err == "" and "error: sess-new: OSError: disk full" in out

@@ -2,6 +2,8 @@ from index_support import add_commit, add_session, store  # noqa: F401
 from wscontext.index.build import refresh
 from wscontext.index.db import connect
 from wscontext.index.search import search
+from wscontext.config import Config
+from wscontext.store.records import SessionRecord, write_session
 
 
 def run(store, text, **kw):
@@ -137,3 +139,15 @@ def test_a_tool_name_alone_does_not_match_a_session(store):
     refresh(store)
     refs = {h.ref for h in run(store, "bash", kind="session", limit=10)}
     assert refs == {"in-command", "in-prompt"}
+
+
+def test_imported_flag_reaches_hit(store):
+    add_session(store, "s1", [("rotate signing keys", "done", "")])
+    add_session(store, "s2", [("rotate signing keys again", "done", "")])
+    write_session(store, SessionRecord(session_id="s2", author="ann", branch="main",
+                                       started_at="2026-02-01T09:00:00Z",
+                                       ended_at="2026-02-01T10:00:00Z",
+                                       imported_at="2026-03-01T00:00:00Z"), Config())
+    refresh(store)
+    assert {h.ref: h.imported for h in run(store, "rotate signing keys")} == {
+        "s1": False, "s2": True}

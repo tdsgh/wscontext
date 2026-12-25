@@ -1,4 +1,4 @@
-"""`ctx import`: preview past Claude Code sessions and Markdown documents, then import a choice.
+"""`ctx import`: preview past Claude Code sessions, then import a choice.
 
 The preview writes nothing. Every form that writes needs `--offer TOKEN` from a preview, so the
 numbers cannot shift between looking and choosing (D12).
@@ -7,7 +7,6 @@ numbers cannot shift between looking and choosing (D12).
 import json
 
 from wscontext.capture import importer
-from wscontext.capture.importer import OfferedDocument, OfferedSession
 from wscontext.capture.state import git_value
 from wscontext.cli.output import Block, Reply, error, render
 from wscontext.config import Config
@@ -15,19 +14,15 @@ from wscontext.store.paths import StorePaths
 
 NOT_SET_UP = "wscontext is not set up here; run `ctx init` first"
 STALE = "the list changed; run `ctx import` again"
-COMMIT_REMINDER = (".wscontext/config.toml changed; commit it so every clone searches the "
-                   "same documents.")
 SYNC_NOTE = "Sessions and links go out with the next `git push` or `ctx sync`."
 
 
 def add_arguments(parser) -> None:
     parser.add_argument("--declined", action="store_true",
-                        help="also list items declined earlier, marked, at the end")
+                        help="also list sessions declined earlier, marked, at the end")
     parser.add_argument("--offer", metavar="TOKEN", help="the token a preview printed")
     chosen = parser.add_mutually_exclusive_group()
-    chosen.add_argument("--all", action="store_true", help="import everything offered")
-    chosen.add_argument("--sessions", action="store_true", help="import every offered session")
-    chosen.add_argument("--documents", action="store_true", help="import every offered document")
+    chosen.add_argument("--all", action="store_true", help="import every offered session")
     chosen.add_argument("--take", metavar="N,N-N", help="import these item numbers")
     parser.add_argument("--decline", metavar="N,N-N",
                         help="never offer these item numbers again")
@@ -56,27 +51,19 @@ def numbers(text: str, size: int, option: str) -> list[int]:
 
 def _blocks(offer: importer.Offer) -> list[Block]:
     blocks: list[Block] = []
-    number = 0
-    for item in offer.items:
-        number += 1
+    for number, item in enumerate(offer.items, 1):
         mark = ["declined earlier"] if item in offer.declined else []
-        if isinstance(item, OfferedSession):
-            sid = item.transcript.session_id
-            body = [*mark, f"session {sid}", _count(item.prompts, "prompt")]
-            if item.folder:
-                body.append(f"folder: {item.folder}")
-            body += [f"commit {sha[:7]} {subject}".rstrip() for sha, subject in item.commits]
-            blocks.append(Block("session", str(number), item.title,
-                                (item.started_at or "")[:10] or None, body,
-                                extra={"number": number, "session_id": sid, "prompts": item.prompts,
-                                       "folder": item.folder, "declined": bool(mark),
-                                       "commits": [{"sha": sha, "subject": subject}
-                                                   for sha, subject in item.commits]}))
-        else:
-            group = "Suggested" if item.group == "suggested" else "Other"
-            blocks.append(Block("document", str(number), item.path, None, [*mark, group],
-                                extra={"number": number, "path": item.path, "group": item.group,
-                                       "declined": bool(mark)}))
+        sid = item.transcript.session_id
+        body = [*mark, f"session {sid}", _count(item.prompts, "prompt")]
+        if item.folder:
+            body.append(f"folder: {item.folder}")
+        body += [f"commit {sha[:7]} {subject}".rstrip() for sha, subject in item.commits]
+        blocks.append(Block("session", str(number), item.title,
+                            (item.started_at or "")[:10] or None, body,
+                            extra={"number": number, "session_id": sid, "prompts": item.prompts,
+                                   "folder": item.folder, "declined": bool(mark),
+                                   "commits": [{"sha": sha, "subject": subject}
+                                               for sha, subject in item.commits]}))
     for u in offer.unreadable:
         blocks.append(Block("unreadable", u.path.name, "cannot be imported", u.date or None,
                             [f"file: {u.path}"], extra={"path": str(u.path)}))
@@ -100,7 +87,6 @@ def _note(store: StorePaths, offer: importer.Offer, command: str) -> str:
     t = offer.token
     lines += ["To import:",
               f"  {command}{flag} --offer {t} --all",
-              f"  {command}{flag} --offer {t} --sessions   (or --documents)",
               f"  {command}{flag} --offer {t} --take 1,3,5-7",
               f"  {command}{flag} --offer {t} --decline 2,4"]
     return "\n".join(lines)
@@ -111,32 +97,27 @@ def _summary(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
     if as_json:
         return Reply(json.dumps({
             "command": "ctx import", "sessions": summary.sessions, "commits": summary.commits,
-            "documents": summary.documents, "declined": summary.declined,
-            "errors": summary.errors, "sync_note": SYNC_NOTE if config.sync.remote else None,
-            "config_changed": bool(summary.documents)}, indent=2), int(failed), report=True)
+            "declined": summary.declined, "errors": summary.errors,
+            "sync_note": SYNC_NOTE if config.sync.remote else None}, indent=2), int(failed), report=True)
     lines = [f"Imported {_count(len(summary.sessions), 'session')}, linked "
-             f"{_count(len(summary.commits), 'commit')}, added "
-             f"{_count(len(summary.documents), 'document')}."]
+             f"{_count(len(summary.commits), 'commit')}."]
     if summary.declined:
         lines.append(f"Declined {_count(len(summary.declined), 'item')}; "
                      f"{'it is' if len(summary.declined) == 1 else 'they are'} not offered again.")
     lines += [f"error: {key}: {text}" for key, text in summary.errors.items()]
     if summary.sessions and config.sync.remote:
         lines.append(SYNC_NOTE)
-    if summary.documents:
-        lines.append(COMMIT_REMINDER)
     return Reply("\n".join(lines), int(failed), report=True)
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
     if not (store.root / ".wscontext" / "config.toml").is_file():
         return error(NOT_SET_UP, args.json)
-    writes = args.all or args.sessions or args.documents or args.take or args.decline
+    writes = args.all or args.take or args.decline
     if writes and not args.offer:
         return error("choosing items needs --offer TOKEN from a preview", args.json)
     if args.offer and not writes:
-        return error("--offer needs --all, --sessions, --documents, --take or --decline",
-                     args.json)
+        return error("--offer needs --all, --take or --decline", args.json)
     offer = importer.find(store, config, include_declined=args.declined)
     if not writes:
         if not offer.items:
@@ -164,10 +145,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         if args.take:
             taken = [items[n - 1] for n in numbers(args.take, len(items), "--take")]
         else:
-            taken = [i for i in offer.sessions + offer.documents
-                     if (args.all or args.sessions and isinstance(i, OfferedSession)
-                         or args.documents and isinstance(i, OfferedDocument))
-                     and i not in declined]
+            taken = [i for i in offer.sessions if args.all and i not in declined]
         if {i.key for i in taken} & {i.key for i in declined}:
             raise ValueError("an item cannot be both taken and declined")
     except ValueError as e:

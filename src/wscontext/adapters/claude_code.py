@@ -92,6 +92,19 @@ def is_clear(text: str) -> bool:
             and prompt_without_wrappers(text).startswith("/clear"))
 
 
+def count_prompts(turns: Iterable[Turn]) -> int:
+    """How many turns a person asked for. Claude Code's own `/clear` line does not count, nor does a
+    line of wrapper blocks alone, such as a command's output. A reply proves a prompt all the
+    same: one that is only an image has no text and leaves its reply on the turn before."""
+    count = 0
+    for turn in turns:
+        text = next((i.text for i in turn.items if i.kind == "prompt"), "")
+        if (prompt_without_wrappers(text) and not is_clear(text)
+                or any(i.kind in ("text", "tool_call") and i.text for i in turn.items)):
+            count += 1
+    return count
+
+
 def _result_text(content: object) -> str:
     if isinstance(content, str):
         return content

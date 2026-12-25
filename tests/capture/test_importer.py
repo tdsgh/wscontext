@@ -19,8 +19,6 @@ from wscontext.config import Config, RetentionConfig, SyncConfig, load_config
 from wscontext.githooks import worker as githooks_worker
 from wscontext.history import sync
 from wscontext.history.branch import HISTORY_REF, commit_paths, ls_blobs, read_tip
-from wscontext.index.db import connect
-from wscontext.index.search import search
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import (CheckpointRecord, SessionRecord, read_checkpoint,
                                      read_session, write_checkpoint, write_session)
@@ -152,7 +150,7 @@ def test_preview_writes_nothing(store, git_repo, tmp_path):
     find(store, Config(), include_declined=True)
     after = snapshot(store), {str(p): p.read_bytes() for p in home.rglob("*") if p.is_file()}
     assert ids(offer) == ["sess-new"] and offer.sessions[0].commits == [(sha, "add b")]
-    assert [d.path for d in offer.documents] == ["docs/adr.md"]
+    assert [i.key for i in offer.items] == ["session:sess-new"]  # and no Markdown file
     assert before == after
 
 
@@ -538,44 +536,23 @@ def test_import_runs_beside_git_hooks_and_live_capture(store, git_repo, capture_
     assert sorted(results["summary"].commits) == sorted(outputs)
 
 
-# --- documents ---
+# --- declined ---
 
-def _docs(git_repo: Path) -> None:
-    files = {"docs/adr.md": "# Decisions\n\nWe chose the quokka protocol.\n",
-             "notes/Design-notes.MD": "# Notes\n\ntext\n", "README.md": "# Readme\n",
-             "CLAUDE.md": "rules\n", "src/CLAUDE.md": "more rules\n", "other.txt": "no\n"}
-    for path, text in files.items():
-        (git_repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (git_repo / path).write_text(text)
+def test_markdown_files_and_documents_declined_in_0_7_0_change_nothing(store, git_repo):
+    (git_repo / "docs").mkdir()
+    (git_repo / "docs" / "adr.md").write_text("# Decisions\n")
     run_git(git_repo, "add", ".")
     run_git(git_repo, "commit", "-q", "-m", "docs")
-
-
-def test_documents_taken_declined_and_listed_again_on_request(store, git_repo):
-    _docs(git_repo)
-    offer = find(store, load_config(git_repo))
-    assert [(d.path, d.group) for d in offer.documents] == [
-        ("docs/adr.md", "suggested"), ("notes/Design-notes.MD", "suggested"),
-        ("README.md", "other")]
-    adr, _, readme = offer.documents
-    summary = run(store, Config(), offer, [adr], [readme])
-    assert summary.documents == ["docs/adr.md"] and summary.declined == ["document:README.md"]
-    assert load_config(git_repo).documents.paths == ("docs/adr.md",)
-    conn = connect(store, readonly=True)
-    try:
-        [hit] = search(conn, "quokka", kind="document")
-    finally:
-        conn.close()
-    assert hit.ref == "docs/adr.md:1"
-    offer = find(store, load_config(git_repo))
-    assert [d.path for d in offer.documents] == ["notes/Design-notes.MD"]
-    assert offer.declined == []
-    offer = find(store, load_config(git_repo), include_declined=True)
-    assert [i.key for i in offer.items] == ["document:notes/Design-notes.MD", "document:README.md"]
-    run(store, Config(), offer, [offer.declined[0]], [])
-    data = json.loads((store.state / "import.json").read_text())
-    assert "declined_documents" not in data
-    assert load_config(git_repo).documents.paths == ("docs/adr.md", "README.md")
+    state = store.state / "import.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    old = {"README.md": "2026-01-01T00:00:00Z"}
+    state.write_text(json.dumps({"declined_documents": old}))
+    assert find(store, Config(), include_declined=True).items == []
+    session("sess-no", git_repo).write()
+    offer = find(store, Config())
+    assert run(store, Config(), offer, [], offer.items).declined == ["session:sess-no"]
+    data = json.loads(state.read_text())
+    assert data["declined_documents"] == old and list(data["declined_sessions"]) == ["sess-no"]
 
 
 def test_declined_sessions_are_remembered_and_taking_one_clears_it(store, git_repo):
@@ -601,12 +578,11 @@ def test_an_item_both_taken_and_declined_is_refused(store, git_repo):
 # --- later runs, token, retention, forget ---
 
 def test_a_second_run_offers_nothing(store, git_repo):
-    _docs(git_repo)
     _, out = git_commit(git_repo, "b.txt", "work")
     session("sess-1", git_repo, commits=(out,)).write("-1")
     session("sess-2", git_repo).write("-2")
     summary = take_all(store)
-    assert sorted(summary.sessions) == ["sess-1", "sess-2"] and len(summary.documents) == 3
+    assert sorted(summary.sessions) == ["sess-1", "sess-2"]
     offer = find(store, load_config(git_repo))
     assert offer.items == [] and offer.unreadable == [] and offer.in_use == 0
 
@@ -669,7 +645,24 @@ def test_the_history_ref_is_the_only_ref_the_import_moves(store, git_repo):
     assert [line.split()[0] for line in moved] == [HISTORY_REF]
 
 
+def test_a_transcript_without_a_prompt_is_not_offered_counted_or_called_unreadable(store, git_repo):
+    Script("sess-opened", git_repo).add("system", subtype="x").write()
+    clear = Script("sess-cleared", git_repo).prompt(CLEAR).prompt(
+        "<local-command-stdout></local-command-stdout>")
+    clear.write("-cleared")
+    clear.sid = "sess-now"
+    clear.write("-now", age_days=0)
+    for declined in (False, True):
+        offer = find(store, Config(), include_declined=declined)
+        assert (offer.items, offer.unreadable, offer.in_use) == ([], [], 0)
+
+
 def test_the_offered_title_is_the_request_after_clear(store, git_repo):
     s = Script("sess-clear", git_repo).prompt(CLEAR).prompt("add a greeting").reply("ok")
     s.write()
     assert [x.title for x in find(store, Config()).sessions] == ["add a greeting"]
+    [offered] = find(store, Config()).sessions
+    assert offered.prompts == 1  # `/clear` is a turn and no prompt
+    take_all(store)
+    record = read_session(store, "sess-clear")
+    assert record.prompts == 1 and len(record.turns) == 2

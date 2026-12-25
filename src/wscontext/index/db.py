@@ -5,7 +5,7 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 7  # 7: no decision rows (5: vectors; 4: documents, imported sessions; 3: session titles skip wrapper tags)
+SCHEMA_VERSION = 8  # 8: no documents, no `/clear` rows (7: no decision rows; 5: vectors; 4: imported sessions; 3: session titles skip wrapper tags)
 
 # exchanges indexed and the characters their prompts and replies hold; kept in `meta` under
 # EXCHANGE_KEYS by every refresh that changes a session, read by the prompt brief
@@ -98,15 +98,7 @@ def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
     return conn
 
 
-def detach_vectors(conn: sqlite3.Connection, kind: str, ref: str | None = None,
-                   docids: list[int] | None = None) -> None:
-    """Before `docs_fts` rows are deleted: their vectors (every row of `kind`, the rows of `ref`,
-    or the rows `docids`) stop pointing at them, so a rowid SQLite hands out again never carries
-    an old vector. Runs inside the caller's transaction."""
-    if docids is not None:
-        conn.executemany("UPDATE vectors SET docid = NULL WHERE docid = ?",
-                         [(d,) for d in docids])
-    elif ref is None:
-        conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ?", (kind,))
-    else:
-        conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ? AND ref = ?", (kind, ref))
+def detach_vectors(conn: sqlite3.Connection, kind: str, ref: str) -> None:
+    """Before `docs_fts` rows are deleted: the vectors of the rows of `ref` stop pointing at them,
+    so a rowid SQLite hands out again never carries an old vector. Runs inside the caller's transaction."""
+    conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ? AND ref = ?", (kind, ref))

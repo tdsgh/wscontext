@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from wscontext.adapters.base import SubagentRef, Turn
-from wscontext.adapters.claude_code import ClaudeCodeAdapter, measure, owner_ids, reduce
+from wscontext.adapters.claude_code import ClaudeCodeAdapter, count_prompts, measure, owner_ids, reduce
 from wscontext.capture.kinds import tool_kind
 from wscontext.capture.state import (active_path, git_author, git_value, idle_sessions,
                                      last_activity, parse_time, read_json, setup_state,
@@ -169,6 +169,9 @@ def _final(store: StorePaths, config: Config, session_id: str, source: Path | No
         for key, value in (t.tokens or {}).items():
             token_totals[key] = token_totals.get(key, 0) + value
     record.turns = turns
+    # the hooks also see a prompt the parsed transcript has no text for
+    record.prompts = max(count_prompts(parsed.turns) if parsed and parsed.supported else len(turns),
+                         len(state.get("turns", [])))
     record.tokens = token_totals or None
     for name in ("tool_calls", "ctx_calls"):
         old, new = getattr(record, name), state.get(name, {})
@@ -178,8 +181,6 @@ def _final(store: StorePaths, config: Config, session_id: str, source: Path | No
     record.ended_by = ended_by
     if "retrieval" in state:
         record.retrieval = state["retrieval"]
-    if "brief_tokens" in state:
-        record.brief_tokens = (record.brief_tokens or 0) + state["brief_tokens"]
     if "prompt_brief_tokens" in state:
         record.prompt_brief_tokens = (record.prompt_brief_tokens or 0) + state["prompt_brief_tokens"]
         record.prompt_brief_sessions = list(dict.fromkeys(

@@ -34,8 +34,8 @@ def add_arguments(parser) -> None:
     parser.add_argument("--author", help="only work by this author")
     parser.add_argument("--since", help="only work since a date or a duration like 7d")
     parser.add_argument("--file", help="only work that touched this file")
-    parser.add_argument("--kind", choices=["session", "commit", "document"],
-                        help="only sessions, commits or documents")
+    parser.add_argument("--kind", choices=["session", "commit"],
+                        help="only sessions or commits")
 
 
 def _fetch_pending(store: StorePaths, config: Config) -> bool:
@@ -74,12 +74,6 @@ def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, 
 
 
 def _block(hit, rank: int) -> Block:
-    if hit.kind == "document":
-        path, _, line = hit.ref.rpartition(":")
-        body = quote(hit.snippet).split("\n") + (["by meaning"] if hit.by_meaning else [])
-        return Block("document", hit.ref, hit.title, None, body, [hit.ref],
-                     {"path": path, "line": int(line), "snippet": hit.snippet, "score": hit.score,
-                      "rank": rank, "by_meaning": hit.by_meaning})
     commit = hit.kind == "commit"
     who = f"{hit.branch or 'unknown branch'} by {hit.author or 'unknown'}"
     body = [who, *quote(hit.snippet).split("\n")]
@@ -113,8 +107,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         except ValueError as e:
             return error(str(e), args.json)
     gap = build.refresh(store)
-    docs = build.index_docs(store, config)
-    gap["locked"] = gap["locked"] or docs["locked"]
     embedder, meaning_note = _meaning(store, config)
     try:
         conn = connect(store, readonly=True)

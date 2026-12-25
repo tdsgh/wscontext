@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from wscontext.adapters.base import Item
-from wscontext.adapters.claude_code import ClaudeCodeAdapter
-from wscontext.capture.state import active_path, read_json
+from wscontext.adapters.claude_code import ClaudeCodeAdapter, count_prompts
+from wscontext.capture.state import active_path, read_json, turn_state_path
 from wscontext.gitutil import GitError
 from wscontext.history.branch import ls_blobs, read_blob, read_tip
 from wscontext.store.paths import StorePaths, is_safe_name
@@ -130,6 +130,27 @@ def transcript_turns(store: StorePaths, record: SessionRecord, whole: bool = Fal
                 for t in parsed.turns]
     return [TurnView(t.index, t.started_at or None, None, t.tool_calls, t.tokens)
             for t in record.turns]
+
+
+def had_prompt(store: StorePaths, record: SessionRecord) -> bool:
+    """Whether a person asked anything in the session; `/clear` alone does not count. A session
+    without a prompt is left out of lists, search and counts, and is still stored and shared.
+
+    A finished record says so. A running session's turn state does, from its first prompt on. Else,
+    as for a record from before 0.8.0, the stored transcript decides, or without one the record's
+    own turns."""
+    state = read_json(turn_state_path(store, record.session_id))
+    if record.prompts or state.get("turns") or record.tool_calls or record.ctx_calls:
+        return True
+    if record.prompts is not None:
+        return False
+    if state and record.ended_at is None and not any(
+            (store.raw / "sessions").glob(f"????-??-??-{record.session_id}.jsonl")):
+        return False
+    if record.ended_by and not record.turns and record.transcript_bytes is None:
+        return False  # its final step found no transcript: spares a look at the history ref
+    turns = transcript_turns(store, record)
+    return bool(count_prompts(turns)) or any(t.prompt is None for t in turns)
 
 
 class GraphError(Exception):

@@ -1,5 +1,5 @@
-"""Past work for `ctx import`: Claude Code sessions still on this machine, the commits they
-made, and the repository's Markdown documents.
+"""Past work for `ctx import`: Claude Code sessions still on this machine and the commits
+they made.
 
 `find` reads only and writes nothing. `run` is the only writer on behalf of `ctx import`: each
 session lands whole, as live capture stores one, and nothing is pushed.
@@ -17,13 +17,14 @@ from pathlib import Path, PurePath
 
 from wscontext.adapters import claude_home
 from wscontext.adapters.base import ToolUse
-from wscontext.adapters.claude_code import ClaudeCodeAdapter, is_clear, owner_ids, prompt_without_wrappers
+from wscontext.adapters.claude_code import (ClaudeCodeAdapter, count_prompts, is_clear, owner_ids,
+                                            prompt_without_wrappers)
 from wscontext.adapters.claude_home import Transcript
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
 from wscontext.capture.state import git_author, parse_time, read_json, update_json
 from wscontext.capture.worker import (_raw_name, _read_record, _session_lock, copy_reduced,
                                       copy_subagents, stored_sizes, turn_records)
-from wscontext.config import Config, load_config, set_document_paths
+from wscontext.config import Config
 from wscontext.githooks.handlers import commit_links
 from wscontext.githooks.worker import _diff_stats
 from wscontext.gitutil import GitError, git
@@ -44,8 +45,6 @@ GIT_COMMIT = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b")
 SUMMARY = re.compile(r"^\[(?:detached HEAD|[^\s\]]+)(?: \(root-commit\))? ([0-9a-f]{7,64})\] ",
                      re.M)
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
-SUGGESTED_FOLDERS = {"docs", "doc"}
-SUGGESTED_WORDS = ("adr", "architecture", "design", "decision", "rfc")
 
 
 @dataclass
@@ -63,16 +62,6 @@ class OfferedSession:
     @property
     def key(self) -> str:
         return f"session:{self.transcript.session_id}"
-
-
-@dataclass
-class OfferedDocument:
-    path: str
-    group: str  # "suggested" or "other"
-
-    @property
-    def key(self) -> str:
-        return f"document:{self.path}"
 
 
 @dataclass
@@ -94,8 +83,7 @@ class Offer:
     sessions: list[OfferedSession]
     unreadable: list[Unreadable]
     in_use: int
-    documents: list[OfferedDocument]
-    declined: list  # OfferedSession and OfferedDocument items, filled only when asked
+    declined: list[OfferedSession]  # filled only when asked
     unlinked_now: int
     unlinked_after: int
     cleanup: Cleanup
@@ -104,29 +92,26 @@ class Offer:
     held_named: dict[str, list[tuple[str, float]]] = field(default_factory=dict, repr=False)
 
     @property
-    def items(self) -> list:
+    def items(self) -> list[OfferedSession]:
         """Everything numbered, in preview order: item n is `items[n - 1]`."""
-        return [*self.sessions, *self.documents, *self.declined]
+        return [*self.sessions, *self.declined]
 
 
 @dataclass
 class Summary:
     sessions: list[str] = field(default_factory=list)
     commits: list[str] = field(default_factory=list)
-    documents: list[str] = field(default_factory=list)
     declined: list[str] = field(default_factory=list)  # item keys
-    errors: dict[str, str] = field(default_factory=dict)  # session ID, "documents" or "index"
+    errors: dict[str, str] = field(default_factory=dict)  # session ID or "index"
 
 
 def state_path(store: StorePaths) -> Path:
     return store.state / "import.json"
 
 
-def _declined(store: StorePaths) -> tuple[dict, dict]:
-    data = read_json(state_path(store))
-    sessions, documents = data.get("declined_sessions"), data.get("declined_documents")
-    return (sessions if isinstance(sessions, dict) else {},
-            documents if isinstance(documents, dict) else {})
+def _declined(store: StorePaths) -> dict:
+    sessions = read_json(state_path(store)).get("declined_sessions")
+    return sessions if isinstance(sessions, dict) else {}
 
 
 def _norm(path) -> PurePath:
@@ -261,33 +246,6 @@ def _subjects(store: StorePaths, shas: list[str]) -> dict[str, tuple[str, str]]:
             if len(f) == 3}
 
 
-def _documents(store: StorePaths, chosen: set[str], declined: dict
-               ) -> tuple[list[OfferedDocument], list[OfferedDocument]]:
-    """D10: tracked Markdown files not chosen yet, Suggested before Other, each by path;
-    and the declined ones."""
-    try:
-        out = git("ls-files", "-z", "--", ":(icase)*.md", cwd=store.root)
-    except GitError:
-        return [], []
-    offered, refused = [], []
-    for path in sorted(set(filter(None, out.split("\0")))):
-        *folders, name = path.split("/")
-        if name == "CLAUDE.md" or path in chosen:
-            continue
-        try:
-            if (store.root / path).stat().st_size > index_build.DOCUMENT_MAX_BYTES:
-                continue
-        except OSError:
-            continue
-        suggested = any(f.lower() in SUGGESTED_FOLDERS for f in folders) or any(
-            w in name.lower() for w in SUGGESTED_WORDS)
-        doc = OfferedDocument(path, "suggested" if suggested else "other")
-        (refused if path in declined else offered).append(doc)
-    order = {"suggested": 0, "other": 1}
-    return (sorted(offered, key=lambda d: (order[d.group], d.path)),
-            sorted(refused, key=lambda d: (order[d.group], d.path)))
-
-
 def _title(turns, config: Config) -> str:
     """The first prompt as `ctx find` shows it, redacted before it is cut."""
     for t in turns:
@@ -303,12 +261,12 @@ def _date(ts: float) -> str:
 
 
 def find(store: StorePaths, config: Config, include_declined: bool = False) -> Offer:
-    """What `ctx import` offers (D2 to D5, D7, D8, D10, D12). Reads only: writes no file."""
+    """What `ctx import` offers (D2 to D5, D7, D8, D12). Reads only: writes no file."""
     config = with_account_ids(config, store)
     places = _places(store)
     tip = read_tip(store)
     tip_paths = set(ls_blobs(store, tip)) if tip else set()
-    declined_sessions, declined_documents = _declined(store)
+    declined_sessions = _declined(store)
     cutoff = time.time() - config.capture.stale_session_minutes * 60
     adapter = ClaudeCodeAdapter()
     offered: list[OfferedSession] = []
@@ -330,23 +288,26 @@ def find(store: StorePaths, config: Config, include_declined: bool = False) -> O
             continue
         if t.session_id in declined_sessions and not include_declined:
             continue
-        if t.mtime > cutoff:
-            in_use += 1
-            continue
         try:
             data = t.path.read_bytes()
             parsed = adapter.parse(t.path)
             uses = _all_uses(t.path, parsed) if parsed.supported else []
         except OSError:
             continue
-        if not parsed.supported or not parsed.turns:
+        prompts = count_prompts(parsed.turns)
+        if parsed.supported and not prompts:
+            continue
+        if t.mtime > cutoff:
+            in_use += 1
+            continue
+        if not parsed.supported:
             unreadable.append(Unreadable((t.first_ts or "")[:10] or _date(t.mtime), t.path))
             continue
         shown = add_digests(config, frozenset(
             account_digest(i) for i in owner_ids(data) if UUID.fullmatch(i)))
         stamps = [e.timestamp for e in parsed.events if e.timestamp]
         folder = None if where[1] is None else redact_text(where[1], shown)[0]
-        session = OfferedSession(t, _title(parsed.turns, shown), len(parsed.turns), folder,
+        session = OfferedSession(t, _title(parsed.turns, shown), prompts, folder,
                                  where[0], stamps[0] if stamps else t.first_ts,
                                  named=_commit_names(uses))
         (refused if t.session_id in declined_sessions else offered).append(session)
@@ -378,7 +339,6 @@ def find(store: StorePaths, config: Config, include_declined: bool = False) -> O
         s.commits = [(sha, info.get(sha, ("", ""))[1]) for sha in mine]
     for group in (offered, refused):
         group.sort(key=lambda s: (-parse_time(s.started_at), s.transcript.session_id))
-    documents, refused_docs = _documents(store, set(config.documents.paths), declined_documents)
     try:
         head = git("rev-list", "HEAD", cwd=store.root).split()
     except GitError:
@@ -388,8 +348,8 @@ def find(store: StorePaths, config: Config, include_declined: bool = False) -> O
     days, source = claude_home.cleanup_days(store.root)
     oldest = min((s.transcript.mtime for s in offered), default=None)
     offer = Offer(
-        sessions=offered, unreadable=unreadable, in_use=in_use, documents=documents,
-        declined=[*refused, *refused_docs] if include_declined else [],
+        sessions=offered, unreadable=unreadable, in_use=in_use,
+        declined=refused if include_declined else [],
         unlinked_now=len(now), unlinked_after=len([sha for sha in now if sha not in links]),
         cleanup=Cleanup(days, source, None if oldest is None else _date(oldest),
                         None if oldest is None else _date(oldest + days * 86400)),
@@ -407,6 +367,7 @@ def _record(store: StorePaths, s: OfferedSession, parsed, uses: list[ToolUse]) -
                            worktree=s.worktree, started_at=stamps[0] if stamps else None,
                            ended_at=stamps[-1] if stamps else None, imported_at=now_iso())
     record.turns = turn_records(sid, author, parsed.turns)
+    record.prompts = count_prompts(parsed.turns)
     totals: dict[str, int] = {}
     for t in record.turns:
         for key, value in (t.tokens or {}).items():
@@ -444,7 +405,7 @@ def _import_session(store: StorePaths, config: Config, s: OfferedSession,
                 existing is not None and existing.imported_at is None):
             raise RuntimeError("already held")
         parsed = ClaudeCodeAdapter().parse(source)
-        if not parsed.supported or not parsed.turns:
+        if not parsed.supported or not count_prompts(parsed.turns):
             raise RuntimeError("transcript unreadable")
         uses = _all_uses(source, parsed)
         record = _record(store, s, parsed, uses)
@@ -485,12 +446,9 @@ def _import_session(store: StorePaths, config: Config, s: OfferedSession,
     return linked
 
 
-def _item_id(item) -> str:
-    return item.transcript.session_id if isinstance(item, OfferedSession) else item.path
-
-
-def run(store: StorePaths, config: Config, offer: Offer, take: list, decline: list) -> Summary:
-    """Import the taken items and remember the declined ones. A failed session does not stop
+def run(store: StorePaths, config: Config, offer: Offer, take: list[OfferedSession],
+        decline: list[OfferedSession]) -> Summary:
+    """Import the taken sessions and remember the declined ones. A failed session does not stop
     the others; its error is in the summary."""
     taken, refused = {i.key for i in take}, {i.key for i in decline}
     if taken & refused:
@@ -498,14 +456,12 @@ def run(store: StorePaths, config: Config, offer: Offer, take: list, decline: li
     learn_account_file(store, config)
     config = with_account_ids(config, store)
     summary = Summary()
-    sessions = [i for i in take if isinstance(i, OfferedSession)]
-    documents = [i.path for i in take if isinstance(i, OfferedDocument)]
-    ids = {s.transcript.session_id for s in sessions}
+    ids = {s.transcript.session_id for s in take}
     tip = read_tip(store)
     named = {sid: n for sid, n in offer.held_named.items() if sid not in ids} | {
-        s.transcript.session_id: s.named for s in sessions}
+        s.transcript.session_id: s.named for s in take}
     links = _plan(store, named, ids, set(ls_blobs(store, tip)) if tip else set())
-    for s in sorted(sessions, key=lambda s: (_when(s.started_at), s.transcript.session_id)):
+    for s in sorted(take, key=lambda s: (_when(s.started_at), s.transcript.session_id)):
         sid = s.transcript.session_id
         try:
             summary.commits += _import_session(
@@ -520,30 +476,18 @@ def run(store: StorePaths, config: Config, offer: Offer, take: list, decline: li
                 summary.errors["index"] = "the index is busy; `ctx find` catches up later"
         except Exception as e:
             summary.errors["index"] = f"{type(e).__name__}: {e}"
-    if documents:
-        try:
-            current = list(load_config(store.root).documents.paths)
-            set_document_paths(store.root, [*current, *(p for p in documents if p not in current)])
-            summary.documents = documents
-            index_build.index_docs(store, with_account_ids(load_config(store.root), store))
-        except Exception as e:
-            summary.errors["documents"] = f"{type(e).__name__}: {e}"
 
     def remember(d: dict) -> None:
         stamp = now_iso()
-        for name, kind in (("declined_sessions", OfferedSession),
-                           ("declined_documents", OfferedDocument)):
-            entries = d.get(name) if isinstance(d.get(name), dict) else {}
-            for item in take:
-                if isinstance(item, kind):
-                    entries.pop(_item_id(item), None)
-            for item in decline:
-                if isinstance(item, kind):
-                    entries[_item_id(item)] = stamp
-            if entries:
-                d[name] = entries
-            else:
-                d.pop(name, None)
+        entries = d.get("declined_sessions") if isinstance(d.get("declined_sessions"), dict) else {}
+        for s in take:
+            entries.pop(s.transcript.session_id, None)
+        for s in decline:
+            entries[s.transcript.session_id] = stamp
+        if entries:
+            d["declined_sessions"] = entries
+        else:
+            d.pop("declined_sessions", None)
 
     if take or decline:
         update_json(state_path(store), remember, config)

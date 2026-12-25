@@ -50,8 +50,8 @@ class SessionRecord:
     ctx_calls: dict[str, int] = field(default_factory=dict)
     tokens: dict[str, int] | None = None
     ended_by: str | None = None  # "session-end" or "idle"
-    retrieval: bool | None = None  # whether the brief and `ctx find` were on
-    brief_tokens: int | None = None
+    retrieval: bool | None = None  # whether the first-prompt brief and `ctx find` were on
+    brief_tokens: int | None = None  # the session-start brief, removed in 0.8.0: only read
     # the prompt brief: tokens given, and the sessions it named (no prompt text)
     prompt_brief_tokens: int | None = None
     prompt_brief_sessions: list[str] | None = None
@@ -59,6 +59,8 @@ class SessionRecord:
     transcript_bytes: dict[str, int] | None = None
     # set by `ctx import`; not a schema bump: older readers drop it
     imported_at: str | None = None
+    # prompts of a finished session, `/clear` not counted; None before 0.8.0. No schema bump either
+    prompts: int | None = None
     schema_version: int = CURRENT_SCHEMA
 
 

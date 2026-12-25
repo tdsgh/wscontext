@@ -62,9 +62,9 @@ def test_default_config_template_is_the_defaults():
     text = ctx_init.default_config_toml()
     parsed = tomllib.loads(text)
     assert set(parsed) == {"redaction", "retention", "sync", "hooks", "capture", "logs",
-                           "retrieval", "store", "graph", "documents", "search"}
+                           "retrieval", "store", "graph", "search"}
     assert "remote" not in parsed["sync"]
-    assert parsed["documents"] == {"paths": []}
+    assert "brief" not in parsed["retrieval"]
     # the committed file and the template agree with the dataclasses, and so with each other
     assert tomllib.loads((REPO_ROOT / ".wscontext" / "config.toml").read_text()) == parsed
 
@@ -672,7 +672,7 @@ def test_init_reports_past_work_when_found(repo, opts, tmp_path, capsys):
     transcript("sess-past", repo, "add a retry to the fetcher")
     code, out, _ = ctx(capsys, *opts, "init")
     assert code == 0
-    assert out.splitlines()[-1] == "Past work found: 1 session, 3 documents. Run `ctx import` to see it."
+    assert out.splitlines()[-1] == "Past work found: 1 session. Run `ctx import` to see it."
 
 
 def test_init_without_past_work_adds_no_line(repo, opts, capsys):

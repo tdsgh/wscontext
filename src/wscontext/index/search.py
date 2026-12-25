@@ -49,8 +49,8 @@ _SNIPPET_WORDS = 24
 
 @dataclass
 class Hit:
-    kind: str  # "session", "commit" or "document"
-    ref: str  # session id, commit sha, or `path:line` of a document section
+    kind: str  # "session" or "commit"
+    ref: str  # session id or commit sha
     session_id: str | None
     turn: int | None  # best exchange of a session; None for a commit or a subagent exchange
     snippet: str
@@ -58,7 +58,7 @@ class Hit:
     date: str | None
     branch: str | None
     author: str | None
-    title: str  # a document's heading
+    title: str
     active: bool  # session not finalized yet
     imported: bool = False  # session made by `ctx import`
     by_meaning: bool = False  # found by the vector ranking alone, not by words
@@ -104,7 +104,7 @@ def search(conn: sqlite3.Connection, text: str, *, branch: str | None = None,
         near = _nearest(conn, embedder.embed_query(text), branch, author, since, file, kind,
                         min_similarity)
         hits = _fuse(hits, near, vector_weight)
-    if kind in ("session", "document"):
+    if kind == "session":
         return hits[:limit]
     # a commit matching a weighted term ranks no lower than right after its best-ranked session
     sessions = [h.ref for h in hits if h.kind == "session"]
@@ -138,8 +138,8 @@ def _fuse(words: list[Hit], vectors: list[Hit], weight: float) -> list[Hit]:
 
 
 def _nearest(conn, query, branch, author, since, file, kind, min_similarity) -> list[Hit]:
-    """The rows nearest `query`, best first, that pass the filters: one per session, commit
-    or section, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
+    """The rows nearest `query`, best first, that pass the filters: one per session or
+    commit, at most `_VECTOR_DEPTH`. A hit's snippet opens its best chunk."""
     from wscontext.index import embed
 
     ranked = embed.nearest(conn, query, kind, min_similarity)
@@ -170,7 +170,7 @@ def _nearest(conn, query, branch, author, since, file, kind, min_similarity) -> 
 _HIT_COLUMNS = """
                COALESCE(s.started_at, c.created_at),
                COALESCE(s.branch, c.branch), COALESCE(s.author, c.author),
-               CASE WHEN d.kind = 'document' THEN d.prompt ELSE COALESCE(s.title, '') END,
+               COALESCE(s.title, ''),
                s.session_id IS NOT NULL AND s.ended_at IS NULL, COALESCE(s.imported, 0)
         FROM docs_fts d
         LEFT JOIN sessions s ON d.kind = 'session' AND s.session_id = d.ref
@@ -183,8 +183,6 @@ def _filters(branch, author, since, file, kind) -> tuple[list[str], list]:
     if kind:
         where.append("d.kind = ?")
         params.append(kind)
-    if branch or author or since:  # a section has no branch, author or date
-        where.append("d.kind != 'document'")
     if branch:
         where.append("COALESCE(s.branch, c.branch) = ?")
         params.append(branch)
@@ -195,9 +193,8 @@ def _filters(branch, author, since, file, kind) -> tuple[list[str], list]:
         where.append("COALESCE(s.ended_at, s.started_at, c.created_at) >= ?")
         params.append(since)
     if file:
-        where.append("(instr(COALESCE(s.files, c.files), ?) > 0 "
-                     "OR (d.kind = 'document' AND instr(d.ref, ?) > 0))")
-        params.extend([file, file])
+        where.append("instr(COALESCE(s.files, c.files), ?) > 0")
+        params.append(file)
     return where, params
 
 
@@ -237,42 +234,6 @@ def _run(conn, match, branch, author, since, file, kind, limit, refs=None) -> li
         if len(out) == limit:
             break
     return out
-
-
-def brief_rows(conn: sqlite3.Connection, branch: str | None, files: list[str],
-               exclude: list[str] | str = ()) -> dict:
-    """Up to three recent sessions on `branch` and up to three, not among those, that touched
-    `files` (most overlap first). `exclude` is session ids to leave out, such as the current one.
-    Each row: session_id, title, started_at, ended_at, commits (list of SHAs), files."""
-    skip = {exclude} if isinstance(exclude, str) else set(exclude)
-
-    def row(r) -> dict:
-        return {"session_id": r[0], "title": r[1], "started_at": r[2], "ended_at": r[3],
-                "commits": [c for c in r[4].split("\n") if c],
-                "files": [f for f in r[5].split("\n") if f]}
-
-    cols = "session_id, title, started_at, ended_at, commits, files"
-    recent: list[dict] = []
-    if branch:
-        for r in conn.execute(
-                f"SELECT {cols} FROM sessions WHERE branch = ? "
-                "ORDER BY COALESCE(ended_at, started_at) DESC", (branch,)):
-            if r[0] not in skip and len(recent) < 3:
-                recent.append(row(r))
-    taken = skip | {r["session_id"] for r in recent}
-    wanted = set(files)
-    scored = []
-    if wanted:
-        for r in conn.execute(
-                f"SELECT {cols} FROM sessions WHERE files != '' "
-                "ORDER BY COALESCE(ended_at, started_at) DESC"):
-            if r[0] in taken:
-                continue
-            overlap = len(wanted & set(r[5].split("\n")))
-            if overlap:
-                scored.append((overlap, row(r)))
-    scored.sort(key=lambda p: -p[0])  # stable: recency breaks ties
-    return {"recent": recent, "files": [r for _, r in scored[:3]]}
 
 
 def prompt_hits(store: StorePaths, text: str, exclude: str | None = None, *, limit: int = 3,

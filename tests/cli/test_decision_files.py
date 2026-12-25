@@ -153,8 +153,8 @@ def test_an_index_of_0_7_0_is_rebuilt_without_the_decision_tables(world):
     refresh(world.store)
     conn = connect(world.store, readonly=True)
     try:
-        assert SCHEMA_VERSION == 7
-        assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("7",)
+        assert SCHEMA_VERSION == 8
+        assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("8",)
         assert not [n for n, in conn.execute("SELECT name FROM sqlite_master") if "decision" in n]
         assert conn.execute("SELECT count(*) FROM vectors WHERE kind='decision'").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM docs_fts WHERE kind='session'").fetchone()[0] > 0

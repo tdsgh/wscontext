@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from wscontext.adapters.claude_code import measure
-from wscontext.cli.data import list_sessions, parse_time
+from wscontext.cli.data import had_prompt, list_sessions, parse_time
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git
 from wscontext.history import sync
@@ -27,19 +27,18 @@ def in_window(stamp: str | None, since: datetime | None) -> bool:
     return since is None or ((parsed := parse_time(stamp)) is not None and parsed >= since)
 
 
-def has_transcript(rec: SessionRecord) -> bool:
-    """A session that was prompted: it has turns, stored transcript bytes or tool calls. Opening
-    and closing a panel leaves a record with none of them."""
-    return bool(rec.turns or rec.tool_calls or rec.ctx_calls
-                or (rec.transcript_bytes or {}).get("stored"))
+def _without_prompt(store: StorePaths) -> set[str]:
+    """IDs of the sessions no count includes: nothing was asked in them."""
+    return {r.session_id for r in list_sessions(store) if not had_prompt(store, r)}
 
 
 def window_sessions(store: StorePaths, since: datetime | None,
                     imported: bool = True) -> list[SessionRecord]:
-    """Sessions started in the window. `imported=False` leaves out `ctx import` sessions, which
-    have no hook-side turn or query figures (D20)."""
+    """Sessions with a prompt that started in the window. `imported=False` leaves out `ctx import`
+    sessions, which have no hook-side turn or query figures (D20)."""
     return [r for r in list_sessions(store)
-            if in_window(r.started_at, since) and (imported or not r.imported_at)]
+            if in_window(r.started_at, since) and (imported or not r.imported_at)
+            and had_prompt(store, r)]
 
 
 def read_log(store: StorePaths, name: str, since: datetime | None) -> list[dict]:
@@ -85,7 +84,7 @@ def _sync(store: StorePaths, config: Config) -> dict:
         return {"sharing": False, "remote": None, "ahead": 0, "behind": 0, "pending_sessions": 0}
     try:
         status = sync.status(store, config)
-        waiting = len(sync.pending(store, config))
+        waiting = len(set(sync.pending(store, config)) - _without_prompt(store))
     except GitError:
         return {"sharing": True, "remote": config.sync.remote, "ahead": None, "behind": None,
                 "pending_sessions": None}
@@ -276,7 +275,7 @@ def _coverage(conn) -> dict[str, dict]:
     have = dict(conn.execute("SELECT kind, count(DISTINCT docid) FROM vectors WHERE docid IS NOT NULL "
                              "GROUP BY kind"))
     return {k: {"rows": rows.get(k, 0), "embedded": have.get(k, 0)}
-            for k in ("session", "commit", "document")}
+            for k in ("session", "commit")}
 
 
 def _index(store: StorePaths) -> dict:
@@ -285,16 +284,15 @@ def _index(store: StorePaths) -> dict:
     try:
         conn = connect(store, readonly=True)
     except (IndexUnavailable, OSError):
-        return {"present": False, "bytes": 0, "sessions": 0, "commits": 0, "documents": 0, "lag": None}
+        return {"present": False, "bytes": 0, "sessions": 0, "commits": 0, "lag": None}
     try:
         size = sum(f.stat().st_size for f in (db_path(store), Path(f"{db_path(store)}-wal"))
                    if f.is_file())
         known = {path: n for path, n in conn.execute("SELECT path, size FROM sources")}
         sessions = {r[0] for r in conn.execute("SELECT session_id FROM sessions")}
         commits = {r[0] for r in conn.execute("SELECT sha FROM commits")}
-        documents = conn.execute("SELECT count(*) FROM docs_fts WHERE kind='document'").fetchone()[0]
     except Exception:
-        return {"present": False, "bytes": 0, "sessions": 0, "commits": 0, "documents": 0, "lag": None}
+        return {"present": False, "bytes": 0, "sessions": 0, "commits": 0, "lag": None}
     finally:
         conn.close()
     behind: set[str] = set()
@@ -312,8 +310,8 @@ def _index(store: StorePaths) -> dict:
                    if sha not in commits
                    or known.get(f"records/checkpoints/{sha}.json") != _size(cp_dir / f"{sha}.json")}
     gone = (sessions - on_disk) | (commits - cp_on_disk)
-    return {"present": True, "bytes": size, "sessions": len(sessions), "commits": len(commits),
-            "documents": documents, "lag": len(behind) + len(lag_commits) + len(gone)}
+    return {"present": True, "bytes": size, "sessions": len(sessions - _without_prompt(store)),
+            "commits": len(commits), "lag": len(behind) + len(lag_commits) + len(gone)}
 
 
 def _public(fig: dict) -> dict:
@@ -368,8 +366,7 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
             row["sessions"] += 1
             row["stored_bytes"] += all_volumes[rec.session_id]["stored"]
     with_retrieval = [r for r in window if r.retrieval is not None]
-    with_transcript = [r for r in window if has_transcript(r)]
-    prompted = [r for r in with_transcript if r.prompt_brief_tokens]
+    briefed = [r for r in window if r.prompt_brief_tokens]
     return {
         "store_bytes": local_fig["bytes"], "branch_bytes": branch_fig["bytes"],
         "local": _public(local_fig), "history_branch": _public(branch_fig),
@@ -388,17 +385,13 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
                    "store_warn_bytes": config.store.store_warn_bytes},
         "index": _index(store),
         "embeddings": _embeddings(store),
-        "retrieval": {"enabled": config.retrieval.enabled, "brief": config.retrieval.brief,
+        "retrieval": {"enabled": config.retrieval.enabled,
                       "sessions_with_switch": len(with_retrieval),
                       "sessions_retrieval_on": sum(bool(r.retrieval) for r in with_retrieval),
-                      "sessions_with_brief": sum(bool(r.brief_tokens) for r in with_retrieval),
-                      "brief_share": (sum(bool(r.brief_tokens) for r in with_retrieval)
-                                      / len(with_retrieval)) if with_retrieval else None,
-                      "brief_tokens": sum(r.brief_tokens or 0 for r in window),
                       "prompt_brief": config.retrieval.prompt_brief,
-                      "sessions_with_prompt_brief": len(prompted),
-                      "prompt_brief_share": len(prompted) / len(with_transcript) if with_transcript else None,
-                      "prompt_brief_tokens": sum(r.prompt_brief_tokens for r in prompted)},
+                      "sessions_with_prompt_brief": len(briefed),
+                      "prompt_brief_share": len(briefed) / len(window) if window else None,
+                      "prompt_brief_tokens": sum(r.prompt_brief_tokens for r in briefed)},
     }
 
 

@@ -1,6 +1,6 @@
 """`ctx sessions`: captured sessions, filtered by branch, author, date or file."""
 
-from wscontext.cli.data import (active_ids, list_sessions, parse_since, parse_time, repo_path,
+from wscontext.cli.data import (active_ids, had_prompt, list_sessions, parse_since, parse_time, repo_path,
                                  session_status)
 from wscontext.cli.output import Block, Reply, error, render
 from wscontext.config import Config
@@ -46,7 +46,7 @@ def _block(rec: SessionRecord, pending: bool | None, active: set[str]) -> Block:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    found = list_sessions(store)
+    found = [r for r in list_sessions(store) if had_prompt(store, r)]
     if args.branch:
         found = [r for r in found if r.branch == args.branch]
     if args.author:

@@ -19,7 +19,6 @@ from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, SessionRecord, read_session, write_session
 
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
-BRIEF_SOURCES = {"startup", "clear", "compact"}  # not resume or fork: their context is held
 
 
 def _spawn(store: StorePaths, action: str, payload: dict) -> None:
@@ -41,8 +40,8 @@ def _update_state(store: StorePaths, config: Config, payload: dict,
 
 
 def session_start(store: StorePaths, config: Config,
-                  payload: dict) -> tuple[str | None, dict[str, str]]:
-    """Returns the session brief, or None, and the pending notices by kind, which are taken."""
+                  payload: dict) -> tuple[None, dict[str, str]]:
+    """Returns no text and the pending notices by kind, which are taken."""
     sid = payload["session_id"]
     try:
         read_session(store, sid)  # resume, clear and compact keep the original record
@@ -60,11 +59,7 @@ def session_start(store: StorePaths, config: Config,
         _spawn(store, "fetch", payload)
     if sweep_due(store, config):
         worker.spawn_worker(["sweep", "", "", str(store.root)], store.root)
-    text = brief.build(store, config, sid) if payload.get("source") in BRIEF_SOURCES else None
-    if text:
-        _update_state(store, config, payload, lambda d: d.update(
-            brief_tokens=d.get("brief_tokens", 0) + estimate_tokens(text)))
-    return text, notices.take_by_kind(store, config)
+    return None, notices.take_by_kind(store, config)
 
 
 def user_prompt_submit(store: StorePaths, config: Config,

@@ -193,7 +193,7 @@ def _search_index(store: StorePaths, config: Config) -> dict:
             return _item("search index", WARN, "missing, although sessions are captured",
                          "run `ctx rebuild` (or any `ctx find`, which builds what is missing)")
         return _item("search index", OK, "not built yet: built on the first capture")
-    detail = (f"{ix['sessions']} sessions, {ix['commits']} commits, {ix['documents']} documents; "
+    detail = (f"{ix['sessions']} sessions, {ix['commits']} commits; "
               f"lag {ix['lag']} sources behind captured history")
     return _item("search index", OK if not ix["lag"] else WARN, detail,
                  "the next capture or `ctx find` refreshes it; `ctx rebuild` rebuilds it from scratch")

@@ -103,19 +103,16 @@ def data_blocks(d: dict) -> list[Block]:
     growth_body = [*(table(["week", "history branch", "growth"], growth) if growth else ["no history commits"]),
                    *(table(["week", "sessions started", "stored"], new_sessions) if new_sessions else [])]
     index = ([f"size: {size(ix['bytes'])}; sessions: {ix['sessions']}; commits: {ix['commits']}; "
-              f"documents: {ix['documents']}; lag: {ix['lag']} sources behind captured history",
+              f"lag: {ix['lag']} sources behind captured history",
               "embeddings: " + ("; ".join(
                   f"{k} {v['embedded']} of {v['rows']} ({share(v['embedded'] / v['rows'] if v['rows'] else None)})"
                   for k, v in d["embeddings"].items()) or "none")]
              if ix["present"] else ["no index on this machine yet"])
-    brief = [f"retrieval switch: {'on' if r['enabled'] else 'off'}; brief: "
-             f"{'on' if r['enabled'] and r['brief'] else 'off'}",
-             f"sessions with a brief: {r['sessions_with_brief']} of {r['sessions_with_switch']} "
-             f"({share(r['brief_share'])}); brief tokens given: {r['brief_tokens']}; "
-             f"sessions captured with retrieval on: {r['sessions_retrieval_on']}",
+    brief = [f"retrieval switch: {'on' if r['enabled'] else 'off'}; sessions captured with retrieval on: "
+             f"{r['sessions_retrieval_on']} of {r['sessions_with_switch']}",
              f"prompt brief: {'on' if r['enabled'] and r['prompt_brief'] else 'off'}; sessions given one: "
-             f"{r['sessions_with_prompt_brief']} ({share(r['prompt_brief_share'])} of sessions with a "
-             f"transcript); prompt brief tokens given: {r['prompt_brief_tokens']}"]
+             f"{r['sessions_with_prompt_brief']} ({share(r['prompt_brief_share'])} of sessions); "
+             f"prompt brief tokens given: {r['prompt_brief_tokens']}"]
     summary = {k: v for k, v in d.items() if k not in ("per_session", "growth")}
     return [_block("data", "collected data", body, summary),
             _block("data-volume", "stored volume", volume, {k: d[k] for k in (
@@ -158,8 +155,7 @@ def queries_blocks(q: dict, calls: list[dict], shown: int) -> list[Block]:
             f"sessions ({share(q['ctx_first_share'])})"]
     a = q["adoption"]
     body += [f"sessions that called ctx: {a['with_ctx']} of {a['sessions']} ({share(a['with_ctx_share'])}); "
-             f"called ctx find: {a['with_find']} ({share(a['with_find_share'])}); "
-             f"sessions never prompted: {a['never_prompted']}"]
+             f"called ctx find: {a['with_find']} ({share(a['with_find_share'])})"]
     body += [f"sessions with ctx code: {a['with_code']} ({share(a['with_code_share'])}); "
              f"with ctx impact: {a['with_impact']} ({share(a['with_impact_share'])}); "
              f"with ctx why on a name: {a['with_why_name']} ({share(a['with_why_name_share'])})",
@@ -205,8 +201,8 @@ def session_blocks(d: dict, calls: list[dict], first: str | None, volume: dict) 
             "tokens: " + (counts(d["tokens"]) if d["tokens"] else "not exposed by the transcript"),
             f"first search, read or ctx call: {first or 'none or transcript unavailable'}",
             f"ended by: {d['ended_by'] or 'not recorded'}; retrieval: "
-            f"{'not recorded' if d['retrieval'] is None else 'on' if d['retrieval'] else 'off'}; "
-            f"brief: {'not recorded' if d['brief_tokens'] is None else 'none given' if not d['brief_tokens'] else str(d['brief_tokens']) + ' tokens'}",
+            f"{'not recorded' if d['retrieval'] is None else 'on' if d['retrieval'] else 'off'}"
+            + (f"; session-start brief (before 0.8.0): {d['brief_tokens']} tokens" if d["brief_tokens"] else ""),
             "prompt brief: " + ("not recorded" if d["prompt_brief_tokens"] is None else "none given"
                                 if not d["prompt_brief_tokens"] else f"{d['prompt_brief_tokens']} tokens, named "
                                 + (", ".join(d["prompt_brief_sessions"] or []) or "no sessions")),
