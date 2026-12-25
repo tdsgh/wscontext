@@ -34,6 +34,15 @@ def test_whole_input_and_result_and_missing_result(tmp_path):
     assert second.result is None and second.timestamp == "T3"
 
 
+def test_started_is_the_time_of_the_call_not_of_its_result(tmp_path):
+    path = _write(tmp_path / "s.jsonl", [
+        _call("t1", "Bash", {}, "T1"),
+        _result("t1", "ok", "T2"),
+        _call("t2", "Read", {}, "T3"),
+    ])
+    assert [(u.started, u.timestamp) for u in adapter.tool_uses(path)] == [("T1", "T2"), ("T3", "T3")]
+
+
 def test_result_given_as_text_blocks(tmp_path):
     path = _write(tmp_path / "s.jsonl", [
         _call("t1", "Bash", {}, "T1"),

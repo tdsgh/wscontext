@@ -1,0 +1,2 @@
+# Commits of this repository that lose every link under the new rule, and why that is right.
+d07b74f8 made on 2026-11-02, before the linked session began

@@ -81,20 +81,25 @@ def _staged_files(store: StorePaths) -> set[str]:
     return files
 
 
+def linked_sessions(caller: str | None, listed: dict[str, dict[str, str]], files: set[str],
+                    config: Config) -> list[str]:
+    """The sessions a commit of `files` links to: `caller`, the one that makes it, then those with
+    an edit of one of the files on the list of uncommitted ones, by edit time.
+    `acceptance/commit_links.py` applies it to past commits."""
+    edits = _in_commit(listed, files, config).values()
+    times = sorted((at, sid) for ids in edits for sid, at in ids.items() if is_safe_name(sid))
+    return list(dict.fromkeys([*([caller] if caller else []), *(sid for _, sid in times)]))
+
+
 def taking_part(store: StorePaths, config: Config) -> list[str]:
     """The sessions that take part in the commit being made: the one that makes it, when it is
     active in any worktree of this clone, then those with an uncommitted edit in it."""
-    sessions = []
     caller = calling_session()
-    if caller and any(isinstance(ids, dict) and caller in ids
-                      for ids in read_json(active_path(store)).values()):
-        sessions.append(caller)
+    if not (caller and any(isinstance(ids, dict) and caller in ids
+                           for ids in read_json(active_path(store)).values())):
+        caller = None
     listed = _listed_edits(store, config)
-    if listed:
-        edits = _in_commit(listed, _staged_files(store), config).values()
-        times = sorted((at, sid) for ids in edits for sid, at in ids.items() if is_safe_name(sid))
-        sessions += [sid for _, sid in times]
-    return list(dict.fromkeys(sessions))
+    return linked_sessions(caller, listed, _staged_files(store) if listed else set(), config)
 
 
 def _rebasing(store: StorePaths) -> bool:

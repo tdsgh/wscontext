@@ -374,7 +374,7 @@ class ClaudeCodeAdapter:
                     given = block.get("input")
                     use = ToolUse(str(block.get("name", "unknown")),
                                   given if isinstance(given, dict) else {}, None,
-                                  obj.get("timestamp"))
+                                  obj.get("timestamp"), obj.get("timestamp"))
                     uses.append(use)
                     if isinstance(block.get("id"), str):
                         by_id[block["id"]] = use
