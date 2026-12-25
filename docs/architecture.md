@@ -599,7 +599,7 @@ Stages 1 to 5 and the import stage are built and passed their acceptance gates
 | 3 — Code graph | Graph with switchable language parts, `ctx code`, `ctx impact`, `ctx why` on a name, refresh at query time and from Git hooks, code stats, tool names out of search, the on/off benchmark | [wscontext-phase-3.md](hist/wscontext-phase-3.md) | built |
 | Import — past work | Preview and import of past sessions, the commits they made, and decision and design documents, in a repository already in progress | [import-phase-1.md](hist/import-phase-1.md) | built |
 | 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](hist/wscontext-phase-4.md) | built |
-| 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](wscontext-phase-5.md) | built |
+| 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](hist/wscontext-phase-5.md) | built |
 
 ## Known issues / accepted debt
 

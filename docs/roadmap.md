@@ -280,7 +280,7 @@ test.
 
 ## Stage 5 — Finalize
 
-- **Requirements:** [wscontext-phase-5.md](wscontext-phase-5.md).
+- **Requirements:** [wscontext-phase-5.md](hist/wscontext-phase-5.md).
 - Plugin release 0.7.0, published through the marketplace on GitHub, with a
   changelog.
 - A README for new users: install, init, privacy, sharing, costs, stats and

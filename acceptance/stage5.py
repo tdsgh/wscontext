@@ -1,4 +1,4 @@
-"""Stage-5 acceptance run: docs/wscontext-phase-5.md §10 and §11 against the code of this working tree.
+"""Stage-5 acceptance run: docs/hist/wscontext-phase-5.md §10 and §11 against the code of this working tree.
 
     .venv/bin/python acceptance/stage5.py [--only NAME ...] [--no-claude] [--list] [--keep]
 

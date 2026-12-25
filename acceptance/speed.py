@@ -1,5 +1,5 @@
 """Stage-5 speed run: hooks, commits, the first graph build and the `ctx` commands in a large
-repository (docs/wscontext-phase-5.md §8).
+repository (docs/hist/wscontext-phase-5.md §8).
 
     .venv/bin/python acceptance/speed.py (--repo PATH | --clone URL) [--work DIR] [--corpus DIR]
                                          [--runs N] [--commits N]
