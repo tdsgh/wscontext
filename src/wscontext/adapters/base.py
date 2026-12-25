@@ -65,12 +65,14 @@ class ParsedTranscript:
 class ToolUse:
     """One tool call with its result, whole. For building records, never rendered.
 
-    timestamp is the result line's, else the call line's; started is the call line's."""
+    timestamp is the result line's, else the call line's; started is the call line's. failed: the
+    result is an error, a refused call included."""
     name: str
     input: dict
     result: str | None
     timestamp: str | None
     started: str | None = None
+    failed: bool = False
 
 
 class TranscriptAdapter(Protocol):

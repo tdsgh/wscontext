@@ -395,6 +395,7 @@ class ClaudeCodeAdapter:
                     use = by_id.get(block.get("tool_use_id"))
                     if use is not None:
                         use.result = _result_text(block.get("content"))
+                        use.failed = bool(block.get("is_error"))
                         use.timestamp = obj.get("timestamp") or use.timestamp
         return uses
 

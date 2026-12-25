@@ -1,4 +1,4 @@
-"""The on/off benchmark of docs/wscontext-phase-3.md §11: each task of a subject folder headless, with wscontext retrieval off and on.
+"""The on/off benchmark of docs/wscontext-phase-3.md §11: each task of a subject folder headless, without wscontext and with it.
 
     .venv/bin/python acceptance/benchmark.py [--subject DIR] [--runs N] [--tasks a,b] [--max-budget-usd X] [--keep]
     .venv/bin/python acceptance/benchmark.py [--subject DIR] --dry-run [--runs N] [--tasks a,b]
@@ -9,31 +9,42 @@
 the story). A subject can also be cut from a repository with acceptance/snapshot_subject.py.
 
 Not part of the offline suite (pytest never collects `acceptance/`). Plays the subject's tasks.toml:
-per run, per task, first with `[retrieval] enabled = false` and then with `true`, one `claude -p`
-session in a fresh throwaway clone of the subject's bundle at its branch, whose store holds the
-subject's recorded sessions. The default subject, eval/bench, is the stage 2 story repository
-(eval/stage2/repo.bundle at main, corpus eval/stage2/corpus). Both arms hold the same store.
-Before the session it runs `ctx init`, commits the arm's switch and runs `ctx rebuild`, so both
-arms start from a built index and graph. After the session ends it copies the task's check in and
-runs it with the subject's own suite (subject.toml); the task is done when both pass. Figures come
-from `ctx stats session` in that clone and from claude's own result line (turns, cost). Writes
-<subject>/runs/<date>-<plugin version>.json and .md, or into --out.
+per run, per task, first "off" and then "on", one `claude -p` session in a fresh throwaway clone of
+the subject's bundle at its branch. The default subject, eval/bench, is the stage 2 story repository
+(eval/stage2/repo.bundle at main, corpus eval/stage2/corpus).
+
+- on: the plugin enabled; the store holds the subject's recorded sessions; `ctx init`, then
+  `ctx rebuild`, so the session starts from a built index and graph.
+- off: a repository without wscontext: the plugin disabled and its `ctx` off PATH, no block in
+  CLAUDE.md, no store, history ref or Git hooks. The AI-Session trailers are taken out of the
+  clone's history, which gives its commits new SHAs; a SHA named in a check is replaced to match.
+  The subject's .wscontext/config.toml stays, as one of its files.
+
+In both arms Claude Code is denied reading the places outside the clone that hold the recorded
+sessions; a session that names one in a tool call is listed in the report. After the session ends
+the runner copies the task's check in and runs it with the subject's own suite (subject.toml); the
+task is done when both pass. Tool calls, ctx calls, tokens and seconds are read from Claude Code's
+own transcript through the adapter, the same way in both arms; turns and cost are from claude's
+result line. Writes <subject>/runs/<date>-<plugin version>.json and .md, or into --out. Reports made
+before the "off" arm ran without the plugin used another "off" and do not compare.
 
 Spends API usage: one session per task, per arm, per run (10 tasks x 2 arms = 20 sessions per run
 for the default subject), each capped by --max-budget-usd. `--dry-run`, `--list` and
 `--verify-checks` make no claude call: `--dry-run` validates the tasks and prints the plan, with the
 sessions the store holds;
 `--verify-checks` runs each check against the untouched subject (it must fail) and with
-<subject>/solutions/<task>.patch applied (it must pass), and fails when a task's `absent` string is
-in the subject's tracked files or commit log, offline, without the plugin.
+<subject>/solutions/<task>.patch applied (it must pass), fails when a task's `absent` string is
+in the subject's tracked files or commit log, and builds the "off" clone to see that nothing of
+wscontext is left in it and that the subject's tests pass there; offline, without the plugin.
 
 The sessions use the corpus recorder's isolation: no user settings, user CLAUDE.md or rules, auto
-memory or MCP servers; only the wscontext plugin is enabled. The subject's own project settings,
+memory or MCP servers; no plugin but wscontext is enabled by the runner, and that one only in "on". The subject's own project settings,
 CLAUDE.md and rules load (`--setting-sources project,local`). `ctx` runs through the installed
 plugin's launcher, as in the acceptance runs, and only ever inside the temporary directory.
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import shlex
@@ -49,8 +60,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from record_corpus import ROOT, STORY_TOOLS, end_session, isolation
-from stage1 import PLUGIN_ID, Acc, Fail, check, locate_plugin, wait_for
-from stage2 import set_config
+from stage1 import PLUGIN_ID, Acc, Fail, check, locate_plugin
+from wscontext.adapters.base import ParsedTranscript, ToolUse
+from wscontext.adapters.claude_code import ClaudeCodeAdapter
+from wscontext.adapters.claude_home import projects_dir, transcripts
+from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
+from wscontext.cli.init import BLOCK_BEGIN, remove_block
+from wscontext.stats.turns import duration
 
 BENCH = ROOT / "eval" / "bench"  # the default subject
 ARMS = ("off", "on")  # the order each task runs in
@@ -66,6 +82,8 @@ UNATTENDED = ("This is an unattended run: nobody will answer questions or grant 
               "command from the repository root, without cd or environment variable prefixes; plain rm, "
               "mkdir and cd are refused, and the Write tool creates directories. Do not commit. When you "
               "are done, reply with one sentence.")
+CTX_TOOL = " Bash(ctx:*)"  # in STORY_TOOLS; the "off" arm goes without
+TRAILER = b"AI-Session:"
 CHECK_FILE = "bench_check.py"  # where a task's check is copied, at the repository root
 CHECK_TIMEOUT = 300
 OUTPUT_TAIL = 1500
@@ -192,26 +210,140 @@ def clone_subject(acc: Acc, subject: Subject, repo: Path) -> None:
             check(done.returncode == 0, f"{' '.join(cmd[:3])} failed in the clone: {(done.stdout + done.stderr).strip()[-400:]}")
 
 
-def prepare(acc: Acc, subject: Subject, repo: Path, arm: str) -> str:
-    """Clone, store contents in, the arm's switch committed, index and graph built; returns the subject's head."""
+def git_bytes(acc: Acc, repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    done = subprocess.run(["git", *args], cwd=repo, input=stdin, capture_output=True, env=acc.env)
+    check(done.returncode == 0, f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout
+
+
+def strip_trailers(acc: Acc, repo: Path) -> dict[str, str]:
+    """Rewrite the clone's history without its AI-Session lines and drop the old commits; returns
+    {old SHA: new SHA} of the commits that changed."""
+    new: dict[str, str] = {}
+    for sha in acc.git(repo, "rev-list", "--all", "--reverse", "--topo-order").split():
+        raw = git_bytes(acc, repo, "cat-file", "commit", sha)
+        head, _, message = raw.partition(b"\n\n")
+        lines = [b"parent " + new.get(line[7:].decode(), line[7:].decode()).encode()
+                 if line.startswith(b"parent ") else line for line in head.split(b"\n")]
+        kept = b"".join(line for line in message.splitlines(keepends=True) if not line.startswith(TRAILER))
+        rebuilt = b"\n".join(lines) + b"\n\n" + kept
+        if rebuilt != raw:
+            new[sha] = git_bytes(acc, repo, "hash-object", "-t", "commit", "-w", "--stdin", stdin=rebuilt).decode().strip()
+    for line in acc.git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/tags").splitlines():
+        sha, ref = line.split(" ", 1)
+        if sha in new:
+            acc.git(repo, "update-ref", ref, new[sha])
+    acc.git(repo, "reflog", "expire", "--expire=now", "--all")
+    acc.git(repo, "gc", "-q", "--prune=now")
+    return new
+
+
+def remove_wscontext(acc: Acc, repo: Path) -> dict[str, str]:
+    """Make a fresh clone a repository without wscontext; returns the changed SHAs, old to new."""
+    shas = strip_trailers(acc, repo)
+    for name in acc.git(repo, "ls-files", "--", "*CLAUDE.md", "*CLAUDE.local.md").splitlines():
+        path = repo / name
+        text = path.read_bytes().decode("utf-8")
+        if BLOCK_BEGIN in text:
+            path.write_bytes(remove_block(text).encode("utf-8"))
+    return shas
+
+
+def leftovers(acc: Acc, repo: Path) -> list[str]:
+    """What of wscontext a session in the clone could still reach; empty for the "off" arm."""
+    found = []
+    if acc.store(repo).exists():
+        found.append("a store")
+    if any("wscontext" in ref for ref in acc.git(repo, "for-each-ref", "--format=%(refname)").split()):
+        found.append("a wscontext ref")
+    hooks = Path(acc.git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
+    if hooks.is_dir() and any(p.suffix != ".sample" for p in hooks.iterdir()):
+        found.append("Git hooks")
+    if acc.git(repo, "config", "--local", "--get-regexp", r"^wscontext\.", ok=False):
+        found.append("wscontext Git config")
+    if acc.git(repo, "log", "--all", f"--grep=^{TRAILER.decode()}", "--format=%h"):
+        found.append("AI-Session trailers")
+    if acc.git(repo, "grep", "-l", "-F", "-e", BLOCK_BEGIN, "--", "*CLAUDE.md", "*CLAUDE.local.md", ok=False):
+        found.append("the CLAUDE.md block")
+    return found
+
+
+def prepare(acc: Acc, subject: Subject, repo: Path, arm: str) -> tuple[str, dict[str, str]]:
+    """Clone and set up for the arm; returns the subject's head and the SHAs the arm changed."""
     clone_subject(acc, subject, repo)
     head = acc.git(repo, "rev-parse", "HEAD")
-    store = acc.store(repo)
-    for name in ("raw", "records"):
-        shutil.copytree(subject.store / name, store / name, dirs_exist_ok=True)
-    set_config(repo, "retrieval", "enabled", "true" if arm == "on" else "false")
-    acc.ctx(repo, "init")  # the CLAUDE.md block follows the switch
+    shas: dict[str, str] = {}
+    if arm == "on":
+        store = acc.store(repo)
+        for name in ("raw", "records"):
+            shutil.copytree(subject.store / name, store / name, dirs_exist_ok=True)
+        acc.ctx(repo, "init")
+    else:
+        shas = remove_wscontext(acc, repo)
     acc.git(repo, "add", "-A")
-    acc.git(repo, "commit", "-q", "--allow-empty", "-m", f"Benchmark arm: retrieval {arm}")
-    acc.ctx(repo, "rebuild")  # the session pays for answers, not for the first build
-    return head
+    acc.git(repo, "commit", "-q", "--allow-empty", "-m", "Prepare the repository")
+    if arm == "on":
+        acc.ctx(repo, "rebuild")  # the session pays for answers, not for the first build
+    else:
+        left = leftovers(acc, repo)
+        check(not left, f"the off clone still has {', '.join(left)}")
+    return head, shas
 
 
-def run_check(acc: Acc, subject: Subject, repo: Path, source: Path) -> dict:
+# --- what keeps a session away from the recorded sessions ----------------------------------------
+
+def guarded(subject: Subject) -> list[Path]:
+    """The folders outside a clone that hold the subject's recorded sessions or its answers."""
+    recorded = {p.stem for p in (subject.store / "records" / "sessions").glob("*.json")}
+    found = {subject.dir, subject.store, ROOT / "eval", ROOT / ".git"}
+    found |= {t.path.parent for t in transcripts() if t.session_id in recorded}
+    return sorted(found)
+
+
+def has_wscontext_ctx(folder: str) -> bool:
+    return any((path := Path(folder, name)).is_file() and b"wscontext" in path.read_bytes()
+               for name in ("ctx", "ctx.cmd", "ctx.exe"))
+
+
+def arm_acc(acc: Acc, arm: str, guard: list[Path]) -> Acc:
+    """`acc` with the arm's claude flags and environment."""
+    flags = list(isolation(PLUGIN_ID))
+    settings = json.loads(flags[-1])
+    settings["enabledPlugins"][PLUGIN_ID] = arm == "on"
+    settings["permissions"] = {"deny": [f"Read(/{path.as_posix()}/**)" for path in guard]}
+    flags[-1] = json.dumps(settings)
+    env = acc.env
+    if arm == "off":  # a runner started from Claude Code, or from the venv, has a `ctx` on PATH
+        folders = env.get("PATH", "").split(os.pathsep)
+        env = {**env, "PATH": os.pathsep.join(f for f in folders if not has_wscontext_ctx(f))}
+    return dataclasses.replace(acc, extra=tuple(flags), env=env)
+
+
+def arm_tools(subject: Subject, arm: str) -> str:
+    return subject.tools_allowed if arm == "on" else subject.tools_allowed.replace(CTX_TOOL, "")
+
+
+def reached(uses: list[ToolUse], guard: list[Path], sid: str) -> list[str]:
+    """The guarded folders a tool call named, refused calls included. The transcripts folder as a
+    whole counts too, except for the session's own files in it."""
+    home, found = Path.home(), set()
+    for use in uses:
+        text = json.dumps(use.input, ensure_ascii=False)
+        for path in [*guard, projects_dir()]:
+            names = [str(path)] + ([f"~/{path.relative_to(home).as_posix()}"] if path.is_relative_to(home) else [])
+            if any(n in text for n in names) and not (path == projects_dir() and sid in text):
+                found.add(str(path))
+    return sorted(found)
+
+
+def run_check(acc: Acc, subject: Subject, repo: Path, source: Path, shas: dict[str, str] | None = None) -> dict:
     """Copy the check in and run it, then the repository's own tests; done when both pass.
 
     With the clone's own .venv both run on its interpreter, never the runner's: the clone's code wins."""
-    shutil.copyfile(source, repo / CHECK_FILE)
+    text = source.read_bytes()
+    for old, new in (shas or {}).items():
+        text = text.replace(old.encode(), new.encode())
+    (repo / CHECK_FILE).write_bytes(text)
     # bytecode compiled before an edit of the same size in the same second would still be used
     fresh = {"PYTHONPYCACHEPREFIX": tempfile.mkdtemp(prefix="pycache-", dir=acc.tmp)}
     out: dict = {}
@@ -254,33 +386,61 @@ def claude_result(run: str | None) -> dict:
     return found
 
 
-def figures(results: list[dict]) -> dict:
-    """The per-session figures from the blocks of `ctx --json --full stats session <id>`."""
-    merged: dict = {}
-    for block in results:
-        merged.update(block)
+def read_transcript(path: Path) -> tuple[ParsedTranscript, list[ToolUse]]:
+    """A session's parsed transcript, and its tool calls with those of its subagents."""
+    adapter = ClaudeCodeAdapter()
+    main = adapter.parse(path)
+    check(main.supported, f"the adapter does not support transcript version {main.format_version}")
+    uses = adapter.tool_uses(path)
+    refs, seen = list(main.subagents), set()
+    while refs:
+        ref = refs.pop(0)
+        if ref.agent_id in seen:
+            continue
+        seen.add(ref.agent_id)
+        check(ref.path, f"no transcript of subagent {ref.agent_id}")
+        uses += adapter.tool_uses(ref.path, sidechain=True)
+        refs += adapter.parse(ref.path, sidechain=True).subagents
+    return main, uses
+
+
+def figures(main: ParsedTranscript, uses: list[ToolUse]) -> dict:
+    """The per-session figures, by the rules of the store's session record: a tool call counts when
+    it returned without an error, subagents' included; tokens and seconds are the main session's."""
     kinds = dict.fromkeys(GROUPS + ("other",), 0)
-    for kind, n in (merged.get("tool_calls") or {}).items():  # counted by kind, a Bash call that ran ctx as "ctx"
-        kinds[kind if kind in GROUPS else "other"] += n
-    tokens = merged.get("tokens") or {}
-    times = [t["seconds"] for t in merged.get("turns") or [] if t.get("seconds") is not None]
-    return {"prompts": len(merged.get("turns") or []), "tool_calls": sum(kinds.values()), **kinds,
-            "tool_kinds": merged.get("tool_calls") or {},
-            "ctx": sum((merged.get("ctx_calls") or {}).values()), "ctx_calls": merged.get("ctx_calls") or {},
+    tool_kinds: dict[str, int] = {}
+    ctx_calls: dict[str, int] = {}
+    for use in uses:
+        if use.failed or use.result is None:
+            continue
+        command = use.input.get("command") if isinstance(use.input.get("command"), str) else None
+        kind = tool_kind(use.name, command)  # a Bash call that ran ctx is "ctx"
+        tool_kinds[kind] = tool_kinds.get(kind, 0) + 1
+        kinds[kind if kind in GROUPS else "other"] += 1
+        for name, argv in ctx_invocations(command) if kind == "ctx" else ():
+            key = ctx_call_key(name, argv)
+            ctx_calls[key] = ctx_calls.get(key, 0) + 1
+    tokens: dict[str, int] = {}
+    for turn in main.turns:
+        for key, n in (turn.tokens or {}).items():
+            tokens[key] = tokens.get(key, 0) + n
+    times = [t for turn in main.turns if (t := duration(turn)) is not None]
+    return {"prompts": len(main.turns), "tool_calls": sum(kinds.values()), **kinds, "tool_kinds": tool_kinds,
+            "ctx": sum(ctx_calls.values()), "ctx_calls": ctx_calls,
             "tokens": sum(tokens.values()) if tokens else None, "output_tokens": tokens.get("output"),
-            "token_kinds": tokens or None, "seconds": sum(times) if times else None,
-            "ended_by": merged.get("ended_by"), "retrieval": merged.get("retrieval")}
+            "token_kinds": tokens or None, "seconds": sum(times) if times else None}
 
 
-def run_session(acc: Acc, subject: Subject, task: Task, arm: str, n: int) -> dict:
+def run_session(acc: Acc, subject: Subject, task: Task, arm: str, n: int, guard: list[Path]) -> dict:
     repo = acc.tmp / f"{task.id}-{arm}-{n}"
-    head = prepare(acc, subject, repo, arm)
+    acc = arm_acc(acc, arm, guard)
+    head, shas = prepare(acc, subject, repo, arm)
     sid = str(uuid.uuid4())
     row: dict = {"task": task.id, "kind": task.kind, "arm": arm, "run": n, "session": sid,
                  "story_head": head, "error": None}
     run, failed = None, False
     try:
-        sid, proc, run = acc.claude_start(repo, prompt(task), session=sid, tools=subject.tools_allowed)
+        sid, proc, run = acc.claude_start(repo, prompt(task), session=sid, tools=arm_tools(subject, arm))
         done = acc.claude_finish(sid, proc, run)
         row["session"] = sid = done.session_id
         failed = done.is_error
@@ -289,20 +449,22 @@ def run_session(acc: Acc, subject: Subject, task: Task, arm: str, n: int) -> dic
     row.update(claude_result(run))
     if failed:  # the spend cap ends a session this way too
         row["error"] = f"claude reported an error ({row['result']})"
-    row["error"] = ((row["error"] or "") + end_session(acc, repo, sid)).removeprefix("; ") or None
-    # the arm's switch is the runner's, not the task's: the check and the suite see the subject's own value
-    own = tomllib.loads(acc.git(repo, "show", f"{head}:.wscontext/config.toml"))["retrieval"]["enabled"]
+    errors = [row["error"]]
+    if arm == "off":
+        errors.append("the plugin ran in the off arm" if acc.store(repo).exists() else None)
+    else:
+        errors.append(end_session(acc, repo, sid).removeprefix("; "))
+        if not (acc.store(repo) / "records" / "sessions" / f"{sid}.json").exists():
+            errors.append("the plugin captured no session")
+    row.update(run_check(acc, subject, repo, subject.dir / task.check, shas))
     try:
-        set_config(repo, "retrieval", "enabled", "true" if own else "false")
+        path = next(projects_dir().glob(f"*/{sid}.jsonl"), None)
+        check(path, f"no transcript of session {sid} under {projects_dir()}")
+        main, uses = read_transcript(path)
+        row.update(figures(main, uses), reached=reached(uses, guard, sid))
     except Fail as e:
-        row["error"] = "; ".join(filter(None, [row["error"], f"arm switch not restored: {e}"]))
-    row.update(run_check(acc, subject, repo, subject.dir / task.check))
-    try:
-        results = wait_for(lambda: (r := acc.ctx_json(repo, "--full", "stats", "session", sid)["results"])
-                           and r[0].get("ended_by") and r, f"session {sid} to end in the store")
-        row.update(figures(results))
-    except Fail as e:
-        row["error"] = "; ".join(x for x in (row["error"], f"no session figures: {e}") if x)
+        errors.append(f"no session figures: {e}")
+    row["error"] = "; ".join(filter(None, errors)) or None
     return row
 
 
@@ -370,6 +532,11 @@ def markdown(doc: dict) -> str:
     out += ["", "## Per task", "", f"| task | arm | done | {heads} |", "|" + " --- |" * (len(FIGURES) + 3)]
     for task, arms in summary["tasks"].items():
         out += [row(f"{task} | {arm}", arms[arm]) for arm in ARMS if arms[arm]["runs"]]
+    outside = [r for r in doc["runs"] if r.get("reached")]
+    if outside:
+        out += ["", "## Sessions that named a place outside the clone that holds recorded sessions", ""]
+        out += [f"- {r['task']}, {r['arm']}, run {r['run']} (session {r['session']}): {', '.join(r['reached'])}"
+                for r in outside]
     missed = [r for r in doc["runs"] if not r.get("done") or r.get("error")]
     if missed:
         out += ["", "## Sessions not done or with an error", ""]
@@ -377,15 +544,22 @@ def markdown(doc: dict) -> str:
             why = [x for x in (r.get("error"), None if r.get("check") else "check failed",
                                None if r.get("suite") else "repository tests failed") if x]
             out.append(f"- {r['task']}, {r['arm']}, run {r['run']} (session {r['session']}): {'; '.join(why)}")
-    out += ["", "Turns are the agent's turns as claude reports them. Search is Grep, Glob, WebSearch and "
+    out += ["", "\"off\" is the repository without wscontext: the plugin disabled, no CLAUDE.md block, store, "
+                "history ref, Git hooks or AI-Session trailers. Reports made before 0.8.0 used another \"off\", "
+                "with the plugin and the store present and only search switched off; they do not compare with "
+                "this one.",
+            "", "Tool calls, ctx, tokens and seconds are read from Claude Code's transcript in both arms. A tool "
+                "call that failed or was refused is not counted. Tool and ctx calls include subagents'; tokens "
+                "and seconds are the main session's.",
+            "", "Turns are the agent's turns as claude reports them. Search is Grep, Glob, WebSearch and "
                 "ToolSearch; read is Read, LS and WebFetch; shell is a Bash call that ran no ctx; tool calls "
                 "include the Bash calls that ran ctx; ctx counts ctx invocations. Tokens add input, output, cache read and cache "
-                "creation. Seconds are the session's turn time from its record.", ""]
+                "creation. Seconds are the session's turn time.", ""]
     return "\n".join(out)
 
 
 def report(rows: list[dict], meta: dict) -> dict:
-    return {"version": 1, "meta": meta, "summary": summarize(rows), "runs": rows}
+    return {"version": 2, "meta": meta, "summary": summarize(rows), "runs": rows}
 
 
 def write_report(doc: dict, out: Path) -> tuple[Path, Path]:
@@ -442,6 +616,17 @@ def verify_checks(acc: Acc, subject: Subject, tasks: list[Task]) -> list[str]:
     return problems
 
 
+def verify_off(acc: Acc, subject: Subject, task: Task) -> list[str]:
+    """Build the "off" clone as a run would; nothing of wscontext is left and the tests pass."""
+    repo = acc.tmp / "off-side"
+    _, shas = prepare(acc, subject, repo, "off")
+    found = [] if run_check(acc, subject, repo, subject.dir / task.check, shas)["suite"] else [
+        "the subject's tests fail"]
+    print(f"{'ok  ' if not found else 'FAIL'} off side: no store, wscontext ref, Git hooks, CLAUDE.md block or "
+          f"AI-Session trailer; {len(shas)} commits rewritten; tests {'fail' if found else 'pass'}", flush=True)
+    return [f"off side: {p}" for p in found]
+
+
 def print_plan(subject: Subject, tasks: list[Task], runs: int, budget: float, model: str | None, env: dict,
                out: Path) -> None:
     sessions = len(tasks) * len(ARMS) * runs
@@ -459,15 +644,18 @@ def print_plan(subject: Subject, tasks: list[Task], runs: int, budget: float, mo
     print("\nper task, arm and run, in a fresh clone under one temporary directory:\n"
           f"  1. clone the bundle at {subject.branch}, its branches as local branches, no remote"
           + (", then .venv with uv" if subject.setup == "uv-venv" else "") + "\n"
-          "  2. copy the store's raw/ and records/ into the clone's store\n"
-          "  3. set [retrieval] enabled (off: false, on: true), ctx init, commit\n"
-          "  4. ctx rebuild: search index and code graph\n"
-          "  5. claude -p with the task's prompt; end the session\n"
-          f"  6. copy the check in as {CHECK_FILE}; run it and the suite ({subject.suite})\n"
-          "  7. ctx --json --full stats session <id>\n"
+          "  2. on: copy the store's raw/ and records/ into the clone's store, ctx init\n"
+          "     off: take the AI-Session trailers out of the history and the block out of CLAUDE.md\n"
+          "  3. commit; on: ctx rebuild (search index and code graph)\n"
+          "  4. claude -p with the task's prompt\n"
+          f"  5. copy the check in as {CHECK_FILE}; run it and the suite ({subject.suite})\n"
+          "  6. read the figures from Claude Code's transcript of the session\n"
           f"report: {rel(out)}/<date>-<plugin version>.json and .md")
-    acc = Acc(Path("<tmp>"), None, model, budget, env, isolation(PLUGIN_ID))
-    print("\nclaude command, run in the clone, prompt on stdin:\n  " + shlex.join(acc.claude_cmd("<session-id>", False, subject.tools_allowed)))
+    guard = guarded(subject)
+    for arm in ARMS:
+        acc = arm_acc(Acc(Path("<tmp>"), None, model, budget, env), arm, guard)
+        print(f"\nclaude command of the {arm} arm, run in the clone, prompt on stdin:\n  "
+              + shlex.join(acc.claude_cmd("<session-id>", False, arm_tools(subject, arm))))
     print(f"\nadded to every prompt:\n  {UNATTENDED}")
 
 
@@ -516,8 +704,11 @@ def main(argv: list[str] | None = None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="wscontext-bench-")).resolve()
     try:
         if args.verify_checks:
-            problems = verify_checks(Acc(tmp, None, None, 0, env), subject, tasks)
-            print(f"\n{len(tasks) - len({p.split(':')[0] for p in problems})} of {len(tasks)} checks behave; "
+            acc = Acc(tmp, None, None, 0, env)
+            problems = verify_checks(acc, subject, tasks)
+            behave = len(tasks) - len({p.split(':')[0] for p in problems})
+            problems += verify_off(acc, subject, tasks[0])
+            print(f"\n{behave} of {len(tasks)} checks behave; "
                   f"problems: {'; '.join(problems) or 'none'}")
             return 1 if problems else 0
         for tool in ("git", "uv", "claude"):
@@ -526,7 +717,8 @@ def main(argv: list[str] | None = None) -> int:
         plugin = locate_plugin(args.plugin_root, args.plugin_data)
         print(f"plugin root: {plugin.root}\nplugin version: {plugin.version}\nplugin data: {plugin.data}")
         print(f"working directory: {tmp}\n")
-        acc = Acc(tmp, plugin, args.model, args.max_budget_usd, env, extra=isolation(PLUGIN_ID))
+        acc = Acc(tmp, plugin, args.model, args.max_budget_usd, env)
+        guard = guarded(subject)
         rows: list[dict] = []
         complete, code = False, 0
         total_sessions = len(tasks) * len(ARMS) * args.runs
@@ -535,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
                 for t in tasks:
                     for arm in ARMS:
                         started = time.monotonic()
-                        r = run_session(acc, subject, t, arm, n)
+                        r = run_session(acc, subject, t, arm, n, guard)
                         rows.append(r)
                         print(f"{len(rows):3}/{total_sessions} {t.id:22} {arm:3} run {n}: "
                               f"{'done    ' if r['done'] else 'not done'} turns {cell('turns', r.get('turns'))}, "

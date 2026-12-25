@@ -69,3 +69,12 @@ def test_unsupported_version_and_garbage(tmp_path):
     mixed = tmp_path / "b.jsonl"
     mixed.write_text("not json\n" + json.dumps(_call("t1", "Bash", {}, "T1")) + "\n")
     assert len(adapter.tool_uses(mixed)) == 1
+
+
+def test_a_call_whose_result_is_an_error_is_marked_failed(tmp_path):
+    bad = _result("t1", "Exit code 1", "T2")
+    bad["message"]["content"][0]["is_error"] = True
+    path = _write(tmp_path / "s.jsonl", [
+        _call("t1", "Bash", {}, "T1"), bad, _call("t2", "Read", {}, "T3"), _result("t2", "ok", "T4"),
+        _call("t3", "Read", {}, "T5")])
+    assert [u.failed for u in adapter.tool_uses(path)] == [True, False, False]
