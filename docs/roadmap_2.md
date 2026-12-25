@@ -24,8 +24,7 @@ A feature is built, or kept, only when all three answers are yes:
 
 1. **Does it help when nobody remembers it exists?** A feature that needs a
    habit or a set of rules fails.
-2. **Does it work without claude-kit?** The kit may call wscontext. wscontext
-   knows nothing about the kit: no stages, work packages or ADRs.
+2. **Does it work without claude-kit?** See the next section.
 3. **Does it do something Claude does not already do well?**
 
 Two more rules hold for everything shown to Claude automatically:
@@ -33,12 +32,24 @@ Two more rules hold for everything shown to Claude automatically:
 - It is short, and it says nothing when there is nothing useful to say.
 - It does not change how Claude Code itself behaves for the user.
 
+## wscontext and claude-kit
+
+Each one works fully without the other. Together they are more useful.
+
+- **wscontext does not know that claude-kit exists.** Its code, commands, skills,
+  messages and README never mention the kit. No feature expects the kit's way of
+  working, such as stages, work packages or a certain file for decisions.
+- **claude-kit knows about wscontext.** It uses wscontext when it is installed.
+  When it is not, every kit step still works, and the kit does not ask the user
+  to install it.
+- All integration work is done in claude-kit.
+
 ## What happens to each part
 
 | Part | Now | Next |
 |---|---|---|
 | Capture and redaction | Works without attention | Keep |
-| Link between a commit and its session | Works without attention | Keep |
+| Link between a commit and its session | Works without attention; can add a session that had no part in the commit | Keep; link only the sessions that took part |
 | `ctx why` | Works; Claude rarely calls it | Keep; start with a short reason, then the evidence |
 | `ctx find` by words, `ctx show` | Work; Claude rarely calls them | Keep; show the text that answers, skip empty sessions |
 | First-prompt brief | Appears only on a match; benefit not proven | Keep |
@@ -84,6 +95,8 @@ Remove what duplicates Claude and make the rest easy to understand.
   code and the project's documents win. It no longer tells Claude to run `ctx`
   before other tools.
 - Leave out sessions with no prompts everywhere.
+- Link a commit only to the sessions that took part in it. Another session that
+  is still open in the same folder gets no link.
 - `ctx doctor` warns when Claude Code writes transcript entries that wscontext
   does not know.
 - Rewrite the README for the smaller product.
@@ -173,8 +186,9 @@ decision links to the place in the session where it was made.
 
 ## Stage 10 — claude-kit integration
 
-Changes in claude-kit only. Each one applies when wscontext is installed and is
-skipped without a message when it is not.
+Changes in claude-kit only, by the rules in
+[wscontext and claude-kit](#wscontext-and-claude-kit). Each one applies when
+wscontext is installed and is skipped without a message when it is not.
 
 | Kit step | What it asks wscontext |
 |---|---|
@@ -211,6 +225,7 @@ meaning, sharing and the automatic hints stay.
 |---|---|
 | How is search by meaning installed separately, with one simple step? | Stage 6 |
 | Which settings does a user really change? | Stage 6 |
+| How does wscontext know that a session took part in a commit, also when the commit is made outside Claude Code? | Stage 6 |
 | How does wscontext tell a plan from another document that names code files? | Stage 7 |
 | Does the change map need all four languages from the start? | Stage 7 |
 | How do Git notes behave after a rebase, and should they be shared? | Stage 8 |
