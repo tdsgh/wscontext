@@ -7,11 +7,12 @@ import sys
 import time
 from pathlib import Path
 
-from wscontext.capture.state import (active_path, git_value, last_activity, parse_time,
-                                     read_json, sweep_due, worktree_key)
+from wscontext.adapters.claude_home import calling_session
+from wscontext.capture.state import (active_path, drop_edits, edits_path, git_value, read_json,
+                                     sweep_due, worktree_key)
 from wscontext.capture.worker import spawn_worker
 from wscontext.config import Config
-from wscontext.gitutil import git
+from wscontext.gitutil import GitError, git, git_bytes
 from wscontext.redact.redactor import redact_text
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import atomic_write, checkpoint_path
@@ -27,19 +28,6 @@ def spawn(store: StorePaths, *args: str) -> None:
     spawn_worker([args[0], str(store.root), *args[1:]], store.root, module=WORKER)
 
 
-def active_sessions(store: StorePaths, config: Config) -> list[str]:
-    """Sessions active in this worktree with activity inside the staleness window, oldest first."""
-    sessions = read_json(active_path(store)).get(worktree_key(store, config))
-    if not isinstance(sessions, dict):
-        return []
-    cutoff = time.time() - config.capture.stale_session_minutes * 60
-    fresh = []
-    for sid, started in sessions.items():
-        if is_safe_name(sid) and last_activity(store, sid, started) >= cutoff:
-            fresh.append((parse_time(started), sid))
-    return [sid for _, sid in sorted(fresh)]
-
-
 def commit_links(store: StorePaths, revs: list[str]) -> dict[str, tuple[str, list[str]]]:
     """For each commit, by full SHA: its author email and the session IDs in its trailers."""
     out = git("log", "--no-walk=unsorted", "--no-show-signature", "--stdin",
@@ -53,15 +41,71 @@ def commit_links(store: StorePaths, revs: list[str]) -> dict[str, tuple[str, lis
     return links
 
 
+def _listed_edits(store: StorePaths, config: Config) -> dict[str, dict[str, str]]:
+    """This worktree's uncommitted edits: {path: {session ID: time}}."""
+    edits = read_json(edits_path(store)).get(worktree_key(store, config))
+    return edits if isinstance(edits, dict) else {}
+
+
+def _in_commit(listed: dict[str, dict[str, str]], files: set[str],
+               config: Config) -> dict[str, dict[str, str]]:
+    """The listed edits of `files`. The list holds redacted paths."""
+    if any("[REDACTED:" in path for path in listed):
+        files = files | {redact_text(f, config)[0] for f in files}
+    return {path: sessions for path, sessions in listed.items() if path in files}
+
+
+def _names(out: bytes) -> set[str]:
+    return {os.fsdecode(name) for name in out.split(b"\0") if name}
+
+
+def _staged_files(store: StorePaths) -> set[str]:
+    """The files of the commit being made. Of a merge, only those that differ from every side:
+    the others were committed on one of them. Git's `GIT_INDEX_FILE` names the index to read."""
+
+    def differing(rev: str) -> set[str]:
+        return _names(git_bytes("diff-index", "--cached", "--name-only", "-z", "--no-renames", rev,
+                                "--", cwd=store.root))
+
+    try:
+        files = differing("HEAD")
+    except GitError:
+        if git_value(store, "rev-parse", "--verify", "--quiet", "HEAD"):
+            raise
+        # a first commit: everything differs from the empty tree
+        return differing(git("hash-object", "-t", "tree", "--stdin", cwd=store.root, input="").strip())
+    merge_head = store.git_dir / "MERGE_HEAD"
+    if merge_head.is_file():
+        for side in merge_head.read_text(encoding="utf-8").split():
+            files &= differing(side)
+    return files
+
+
+def taking_part(store: StorePaths, config: Config) -> list[str]:
+    """The sessions that take part in the commit being made: the one that makes it, when it is
+    active in any worktree of this clone, then those with an uncommitted edit in it."""
+    sessions = []
+    caller = calling_session()
+    if caller and any(isinstance(ids, dict) and caller in ids
+                      for ids in read_json(active_path(store)).values()):
+        sessions.append(caller)
+    listed = _listed_edits(store, config)
+    if listed:
+        edits = _in_commit(listed, _staged_files(store), config).values()
+        times = sorted((at, sid) for ids in edits for sid, at in ids.items() if is_safe_name(sid))
+        sessions += [sid for _, sid in times]
+    return list(dict.fromkeys(sessions))
+
+
 def _rebasing(store: StorePaths) -> bool:
-    out = git("rev-parse", "--path-format=absolute", "--git-path", "rebase-merge",
-              "--git-path", "rebase-apply", cwd=store.root)
-    return any(Path(p).is_dir() for p in out.splitlines())
+    """During a rebase or `git am`."""
+    return any((store.git_dir / name).is_dir() for name in ("rebase-merge", "rebase-apply"))
 
 
 def _comment_prefixes(store: StorePaths) -> tuple[str, ...]:
-    value = (git_value(store, "config", "--get", "core.commentString")
-             or git_value(store, "config", "--get", "core.commentChar") or "#")
+    out = git_value(store, "config", "--get-regexp", r"^core\.comment(string|char)$") or ""
+    found = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+    value = found.get("core.commentstring") or found.get("core.commentchar") or "#"
     return tuple(AUTO_COMMENT_CHARS) if value == "auto" else (value,)
 
 
@@ -77,32 +121,101 @@ def _is_empty(message: str, comment: tuple[str, ...]) -> bool:
 
 
 def link_sessions(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
-    """`prepare-commit-msg` and `commit-msg`: an `AI-Session` trailer per active session."""
-    if not args:
+    """`prepare-commit-msg` and `commit-msg`: an `AI-Session` trailer per session that takes part."""
+    if not args or not (calling_session() or _listed_edits(store, config)):
         return
-    sessions = active_sessions(store, config)
     # A rebase or `git am` replays commits that already carry their own trailers.
-    if not sessions or _rebasing(store):
+    if _rebasing(store):
         return
     message = Path(args[0]).resolve()
     # Git does not count a trailer-only message as empty: an aborted editor would commit it.
     # The editor flow is linked by `commit-msg` instead, once the message has text.
     if _is_empty(message.read_text(encoding="utf-8", errors="replace"), _comment_prefixes(store)):
         return
+    sessions = taking_part(store, config)
+    if not sessions:
+        return
     git("interpret-trailers", "--in-place", "--if-exists", "addIfDifferent",
         *(f"--trailer={TRAILER}: {sid}" for sid in sessions), str(message), cwd=store.root)
 
 
+def _stashed(store: StorePaths) -> set[str]:
+    """Files whose changes a stash entry holds, `git stash -u` included, or `--autostash` set
+    aside: Git puts those back only after its hooks. Runs Git only when there is one of them."""
+    revs = []
+    for name in ("rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"):
+        try:
+            revs.append((store.git_dir / name).read_text(encoding="utf-8").strip())
+        except OSError:
+            pass
+    names = set()
+    common = store.local.parent
+    # A `reftable` repository keeps no file per ref; `stash list` prints nothing without a stash.
+    if (common / "logs" / "refs" / "stash").exists() or (common / "reftable").is_dir():
+        for name in _names(git_bytes("stash", "list", "-z", "--name-only", "--no-renames",
+                                     "--format=%P", cwd=store.root)):
+            name = name.removeprefix("\n")
+            names.add(name)
+            parents = name.split(" ")
+            if len(parents) == 3 and all(map(SHA.fullmatch, parents)):
+                revs.append(parents[2])  # the untracked files, as a commit of their own
+    if revs:
+        names |= {name.removeprefix("\n") for name in _names(git_bytes(
+            "-c", "log.showRoot=true", "log", "--no-walk", "--no-show-signature", "-z",
+            "--name-only", "--no-renames", "--diff-merges=first-parent", "--format=", "--stdin",
+            cwd=store.root, input="".join(f"{rev}\n" for rev in revs).encode()))}
+    return names
+
+
+def _clean_edits(store: StorePaths, config: Config, listed: dict[str, dict[str, str]],
+                 files: set[str] | None) -> None:
+    """Take the edits of `files` off the list, or every edit when None. A file with changes left
+    in the working folder, as after `git add -p`, stays on it."""
+    done = listed if files is None else _in_commit(listed, files, config)
+    if not done:
+        return
+    # Outside the commit's files, one that Git does not track yet or ignores is an open edit too.
+    # `matching` names an ignored folder without listing what is in it.
+    others = ("--untracked-files=no",) if files is not None else (
+        "--untracked-files=all", "--ignored=matching")
+    # `status --porcelain -z` prints `XY <path>`
+    left = {os.fsdecode(entry[3:]) for entry in git_bytes(
+        "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", *others,
+        "--ignore-submodules=all", cwd=store.root).split(b"\0") if entry}
+    if files is None:
+        left |= _stashed(store)
+    kept = set(_in_commit(done, left, config))
+    folders = tuple(f for name in left if name.endswith("/")
+                    for f in (name, redact_text(name, config)[0]))
+    kept |= {path for path in done if path.startswith(folders)}
+    here = worktree_key(store, config)
+    # Only the edits read before: a session may have changed a file again since.
+    drop_edits(store, config, lambda key, path, sid, at: key == here and path not in kept
+               and done.get(path, {}).get(sid) == at)
+
+
 def post_commit(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
-    for sha, (_, sessions) in commit_links(store, ["HEAD"]).items():
-        if sessions:
-            spawn(store, "checkpoint", sha)
+    listed = _listed_edits(store, config)
+    # The files come with the one Git call that reads the trailers.
+    files = ("--name-only", "--no-renames") if listed else ("--no-patch",)
+    out = git_bytes("-c", "log.showRoot=true", "log", "-1", "--no-show-signature", "-z",
+                    f"--format=%H%n%P%n%(trailers:key={TRAILER},valueonly)%x00", *files, "HEAD",
+                    cwd=store.root)
+    link, _, names = out.partition(b"\0")
+    sha, parents, *trailers = link.decode("utf-8", "replace").split("\n")
+    if any(is_safe_name(s.strip()) for s in trailers):
+        spawn(store, "checkpoint", sha)
     # a commit also finalizes sessions that went idle (§ 7)
     if sweep_due(store, config):
         spawn_worker(["sweep", "", "", str(store.root)], store.root)
+    # During a rebase the working folder is not the one the edits were made in.
+    if listed and not _rebasing(store):
+        # A conflict solved with one side unchanged leaves the file out of the merge commit.
+        _clean_edits(store, config, listed, None if " " in parents
+                     else _names(names.lstrip(b"\0").removeprefix(b"\n")))
 
 
-def post_rewrite(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
+def _queue_rewrites(store: StorePaths, config: Config, stdin: str) -> None:
     """Old -> new pairs on stdin; queued for the worker when either side is linked."""
     pairs = []
     for line in stdin.splitlines():
@@ -118,6 +231,14 @@ def post_rewrite(store: StorePaths, config: Config, args: list[str], stdin: str)
     text, _ = redact_text("".join(f"{old} {new}\n" for old, new in pairs), config)
     atomic_write(queue, text.encode("utf-8"))
     spawn(store, "rewrite", str(queue))
+
+
+def post_rewrite(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
+    """After an amend (argument "amend") and at the end of a rebase ("rebase")."""
+    _queue_rewrites(store, config, stdin)
+    if args[:1] == ["rebase"]:
+        # its commits left the list alone; Git's state folder is still there
+        _clean_edits(store, config, _listed_edits(store, config), None)
 
 
 def pre_push(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:

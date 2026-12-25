@@ -50,8 +50,9 @@ it instead of restating them — `→ ADR-0NN` refers to
 - Read Claude Code transcripts only through an adapter (→ ADR-002).
 - Push the history ref only from the `pre-push` hook and `ctx sync`
   (→ ADR-008).
-- The Claude Code folder lookup in `src/wscontext/adapters/claude_home.py`
-  reads `CLAUDE_CONFIG_DIR`. Nothing else in application code reads the
+- `src/wscontext/adapters/claude_home.py` reads `CLAUDE_CONFIG_DIR` for the
+  Claude Code folder and `CLAUDE_CODE_SESSION_ID` for the session that runs a
+  command. Nothing else in application code reads the
   environment. Root-level exception to `kit-python-config.md`.
 - No POSIX-only calls in application code; shell stays in the plugin launchers
   (`bin/ctx`, `bin/ctx.cmd`), the stable launcher `ctx init` writes and the

@@ -506,7 +506,8 @@ def not_set_up(acc: Box) -> str:
     acc.git(subject, "config", "wscontext.capture", "on")
     sid = new_sid("ns")
     hook(acc, subject, "SessionStart", sid, source="startup")
-    acc.git(subject, "commit", "--allow-empty", "-q", "-m", "captured")
+    acc.git(subject, "commit", "--allow-empty", "-q", "-m", "captured",
+            env={"CLAUDE_CODE_SESSION_ID": sid})
     check(acc.trailers(subject) == [sid], "with capture on the copied Git hooks added no trailer: the check proved nothing")
     hook(acc, subject, "SessionEnd", sid)
     settle(acc, subject, donor)

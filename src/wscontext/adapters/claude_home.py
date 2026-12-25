@@ -1,5 +1,5 @@
-"""Claude Code's own folder, read only: where its transcripts are and when it deletes them.
-Stdlib only. Nothing here opens a file for writing."""
+"""Claude Code's own folder, read only: where its transcripts are and when it deletes them; and
+the session a command runs in. The only module that reads the environment. Stdlib only. Nothing here opens a file for writing."""
 
 import json
 import os
@@ -12,8 +12,15 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
 
 def config_dir() -> Path:
-    """`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`. The only place the environment is read."""
+    """`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`."""
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def calling_session() -> str | None:
+    """The ID of the session whose shell tool runs this process, from `$CLAUDE_CODE_SESSION_ID`,
+    which Git passes on to its hooks. A subagent's shell has the ID of its parent session."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return sid if SAFE_NAME.match(sid) else None
 
 
 def projects_dir() -> Path:

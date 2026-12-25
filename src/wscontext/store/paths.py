@@ -24,11 +24,14 @@ class StorePaths:
     index: Path
     state: Path
     logs: Path
+    # the worktree's own, where Git keeps MERGE_HEAD and a rebase's state; None: not in a repository
+    git_dir: Path | None = None
 
     @classmethod
     def resolve(cls, cwd: Path) -> "StorePaths":
-        out = git("rev-parse", "--show-toplevel", "--git-common-dir", cwd=cwd)
-        top, common = out.splitlines()[:2]
+        out = git("rev-parse", "--show-toplevel", "--git-common-dir",
+                  "--absolute-git-dir", cwd=cwd)
+        top, common, git_dir = out.splitlines()[:3]
         root = Path(top)
         common_dir = Path(common)
         if not common_dir.is_absolute():
@@ -43,4 +46,5 @@ class StorePaths:
             index=local / "index",
             state=local / "state",
             logs=local / "logs",
+            git_dir=Path(git_dir),
         )

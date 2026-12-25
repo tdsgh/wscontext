@@ -542,7 +542,8 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
 
 def measure_commits(work: Work, target: Target, count: int,
                     failures: list[str]) -> list[Figure]:
-    """Commits with and without the Git hooks, interleaved; with them, one session is active."""
+    """Commits with and without the Git hooks, interleaved; with them, one session
+    edited the file."""
     sid = f"speed-commit-{uuid.uuid4().hex[:8]}"
     hook_call(work, "SessionStart", {"session_id": sid, "source": "resume"})
     with_hooks, without = Figure("git commit with the Git hooks"), Figure("git commit without them")
@@ -554,6 +555,10 @@ def measure_commits(work: Work, target: Target, count: int,
         path = work.clone / target.path
         with path.open("ab") as f:
             f.write(f"{COMMENT.get(path.suffix, '//')} speed commit {i}\n".encode())
+        if hooked:
+            hook_call(work, "PostToolUse", {"session_id": sid, "tool_name": "Edit",
+                                            "tool_input": {"file_path": str(path)},
+                                            "tool_response": {"success": True}})
         git(work, work.clone, "add", target.path)
         checkpoints = count_events(work, "worker:git-checkpoint")
         cmd = ["git", *([] if hooked else no_hooks), "commit", "--quiet", "-m", f"speed: commit {i}"]

@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-from githook_support import (activate, git_run, head, isolated_git, launcher, log_lines,  # noqa: F401
+from githook_support import (activate, edit, git_run, head, isolated_git, launcher, log_lines,  # noqa: F401
                              pty_run, repo, wait_log, write_hook)
 
 from conftest import run_git
@@ -26,7 +26,7 @@ def _with_remote(repo, tmp_path, sync_remote: str | None = "origin"):
 
 def _linked_commit(repo, store) -> str:
     activate(store, "s-1")
-    (repo / "b.txt").write_text("b\n")
+    edit(store, "s-1", repo / "b.txt", "b\n")
     run_git(repo, "add", "b.txt")
     run_git(repo, "commit", "-q", "-m", "linked")
     wait_log(store, "worker:git-checkpoint")

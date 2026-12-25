@@ -465,7 +465,7 @@ def trace_aborted(acc: Acc) -> str:
     editor = acc.tmp / "editor.sh"
     editor.write_text("#!/bin/sh\nprintf 'typed message\\n' > \"$1.new\"; cat \"$1\" >> \"$1.new\"; mv \"$1.new\" \"$1\"\n")
     editor.chmod(0o755)
-    acc.git(repo, "commit", "-q", env={"GIT_EDITOR": editor.as_posix()})
+    acc.git(repo, "commit", "-q", env={"GIT_EDITOR": editor.as_posix(), "CLAUDE_CODE_SESSION_ID": sid})
     check(acc.trailers(repo) == [sid], f"editor-flow commit trailers: {acc.trailers(repo)}")
     acc.hook(repo, "SessionEnd", sid)
     return "empty message aborted with no commit; the typed message was linked by commit-msg"
@@ -484,7 +484,7 @@ def trace_merge(acc: Acc) -> str:
     acc.git(repo, "commit", "-q", "-m", "main work")
     sid = "merge-" + uuid.uuid4().hex[:8]
     acc.hook(repo, "SessionStart", sid)
-    acc.git(repo, "merge", "--no-ff", "-m", "merge feature", "feature")
+    acc.git(repo, "merge", "--no-ff", "-m", "merge feature", "feature", env={"CLAUDE_CODE_SESSION_ID": sid})
     parents = acc.git(repo, "rev-list", "--parents", "-1", "HEAD").split()[1:]
     check(len(parents) == 2, f"HEAD is not a merge commit: {parents}")
     check(acc.trailers(repo) == [sid], f"merge commit trailers: {acc.trailers(repo)}")
@@ -493,7 +493,7 @@ def trace_merge(acc: Acc) -> str:
     acc.hook(repo, "SessionEnd", sid)
     out = acc.ctx(repo, "why", "feat.txt:1").stdout
     check("no linked session" in out, "blame of merged-in lines moved to the merge commit")
-    return "merge succeeded, linked with the active session; blame still points at the original commit"
+    return "merge succeeded, linked with the session that made it; blame still points at the original commit"
 
 
 def why_show_forget(acc: Acc) -> str:
@@ -615,7 +615,7 @@ SCENARIOS = [
     Scenario("trace-rebase", trace_rebase, True, "a rebased commit keeps its link (§6)"),
     Scenario("trace-no-session", trace_no_session, False, "a commit with no session succeeds, unlinked (§6, §7)"),
     Scenario("trace-aborted", trace_aborted, False, "an aborted message makes no commit; the editor flow is linked (§6)"),
-    Scenario("trace-merge", trace_merge, False, "a merge commit during a session is linked, blame unchanged (§6)"),
+    Scenario("trace-merge", trace_merge, False, "a merge commit a session makes is linked, blame unchanged (§6)"),
     Scenario("why-show-forget", why_show_forget, True, "why, show, sessions and forget (§7, §8)"),
     Scenario("sharing", sharing, True, "two clones of one bare remote (§9)"),
     Scenario("stats", stats, True, "ctx stats agrees with what the scenarios did (§10)"),
@@ -623,7 +623,7 @@ SCENARIOS = [
 
 MANUAL = [
     "Capture from the VS Code extension and from an interactive terminal session (§5).",
-    "A commit made from an IDE source-control panel during a session carries the trailer (§6).",
+    "A commit made from an IDE source-control panel, of a file a session edited, carries the trailer (§6).",
     "Compaction in a long interactive session stores a pre-compact snapshot (§5), unless capture-compaction passed.",
     "Enable the plugin for the team by hand in committed project settings; a teammate without it commits normally (§4).",
     "The agent actually runs `ctx why` before changing unfamiliar code, prompted by the CLAUDE.md block and the ctx skill (§7).",

@@ -275,7 +275,8 @@ def idle(acc: Acc) -> str:
     # resumed: active again, linked to a new commit, earlier counts kept
     hook(acc, repo, "UserPromptSubmit", sid, prompt="more work")
     hook(acc, repo, "Stop", sid)
-    acc.git(repo, "commit", "--allow-empty", "-q", "-m", "after resume")
+    acc.git(repo, "commit", "--allow-empty", "-q", "-m", "after resume",
+            env={"CLAUDE_CODE_SESSION_ID": sid})
     check(acc.trailers(repo) == [sid], f"commit after the resume has trailers {acc.trailers(repo)}")
     hook(acc, repo, "SessionEnd", sid)
     final = wait_for(lambda: (d := stats_session(acc, repo, sid)) and d["ended_by"] == "session-end" and d,

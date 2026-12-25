@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 from conftest import run_git
 
+from wscontext.capture.handlers import post_tool_use
 from wscontext.capture.state import active_path, update_json, worktree_key
-from wscontext.config import Config
+from wscontext.config import Config, load_config
 from wscontext.githooks.install import install
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, read_checkpoint
@@ -62,6 +63,17 @@ def repo(git_repo: Path, launcher: Path) -> Path:
     return git_repo
 
 
+@pytest.fixture
+def commits_by(monkeypatch):
+    """From here on Git runs in the shell tool of this session; None: a person runs it."""
+    def switch(sid: str | None) -> None:
+        if sid is None:
+            monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        else:
+            monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid)
+    return switch
+
+
 def git_run(cwd: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     full = None if env is None else {**os.environ, **env}
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=full,
@@ -86,6 +98,14 @@ def activate(store: StorePaths, sid: str, minutes_ago: float = 0,
     at = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds")
     update_json(active_path(store), lambda d: d.setdefault(worktree_key(store, config), {}).__setitem__(sid, at),
                 config)
+
+
+def edit(store: StorePaths, sid: str, path: Path, text: str) -> None:
+    """A session's Edit tool changes a file, then the PostToolUse hook runs."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    post_tool_use(store, load_config(store.root), {
+        "session_id": sid, "tool_name": "Edit", "tool_input": {"file_path": str(path)}})
 
 
 def deactivate(store: StorePaths, sid: str, config: Config = Config()) -> None:

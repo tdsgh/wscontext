@@ -1,16 +1,19 @@
 """One handler per Claude Code hook event. Each is cheap: heavy work goes to the worker."""
 
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 from wscontext.capture import brief, worker
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
-from wscontext.capture.state import (active_path, git_author, git_value,
+from wscontext.capture.state import (active_path, drop_edits, edits_path, git_author, git_value,
                                      read_json, sweep_due, turn_state_path, update_json,
                                      worktree_key)
 from wscontext.cli.output import estimate_tokens
 from wscontext.config import Config
+from wscontext.gitutil import GitError, git
 from wscontext.logs import CTX_CALLS_LOG, append_log, now_iso
+from wscontext.redact.redactor import redact_text
 from wscontext.store import notices
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, SessionRecord, read_session, write_session
@@ -105,6 +108,27 @@ def user_prompt_submit(store: StorePaths, config: Config,
     return None, notices.take_by_kind(store, config)
 
 
+def _record_edit(store: StorePaths, config: Config, sid: str, path: Path) -> None:
+    """Put an edit on the list of uncommitted ones, under the worktree that holds the file."""
+    folder = next(p for p in path.parents if p.is_dir())  # the file's own may be gone by now
+    try:
+        tree = StorePaths.resolve(folder)
+        rel = path.relative_to(tree.root.resolve()).as_posix()
+    except (GitError, ValueError):
+        return  # in no working tree
+    if tree.local != store.local:
+        return  # another repository
+    # redacted here, as the writer does: a raw key would replace the stored one and its sessions
+    key, name = worktree_key(tree, config), redact_text(rel, config)[0]
+    at = datetime.now(timezone.utc).isoformat()
+    update_json(edits_path(store),
+                lambda d: d.setdefault(key, {}).setdefault(name, {}).update({sid: at}), config)
+    # This hook runs in the background: a quick commit may have taken the edit before it was listed.
+    if not git("--literal-pathspecs", "status", "--porcelain", "--ignored",
+               "--untracked-files=all", "--", rel, cwd=tree.root):
+        drop_edits(store, config, lambda *edit: edit == (key, name, sid, at))
+
+
 def post_tool_use(store: StorePaths, config: Config, payload: dict) -> None:
     name = str(payload.get("tool_name", "unknown"))
     tool_input = payload.get("tool_input")
@@ -132,6 +156,8 @@ def post_tool_use(store: StorePaths, config: Config, payload: dict) -> None:
                 d["files"].append(rel)
 
     _update_state(store, config, payload, count)
+    if isinstance(edited, str):
+        _record_edit(store, config, payload["session_id"], Path(edited).resolve())
     response = payload.get("tool_response")
     out = response.get("stdout") if isinstance(response, dict) else response
     for _, argv in calls:

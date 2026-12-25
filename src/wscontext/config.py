@@ -34,7 +34,7 @@ class HookConfig:
 @dataclass(frozen=True)
 class CaptureConfig:
     precompact_snapshot: bool = False
-    # a session idle for longer is not linked to a commit (open question 2)
+    # a session idle for longer counts as ended, and the sweep finalizes it
     stale_session_minutes: int = 120
     # cut each stored tool result at this many characters; 0 keeps it whole
     tool_result_max_chars: int = 0

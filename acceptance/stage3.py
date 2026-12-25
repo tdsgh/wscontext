@@ -44,9 +44,10 @@ def write(repo: Path, rel: str, text: str) -> None:
     path.write_text(text)
 
 
-def commit_all(acc: Acc, repo: Path, message: str) -> str:
+def commit_all(acc: Acc, repo: Path, message: str, sid: str | None = None) -> str:
+    """Commit everything, as the shell tool of session `sid` does when it is given."""
     acc.git(repo, "add", "-A")
-    acc.git(repo, "commit", "-q", "-m", message)
+    acc.git(repo, "commit", "-q", "-m", message, env={"CLAUDE_CODE_SESSION_ID": sid} if sid else None)
     return acc.git(repo, "rev-parse", "HEAD")
 
 
@@ -125,7 +126,7 @@ def session_commit(acc: Acc, repo: Path, sid: str, rel: str, text: str, message:
     hook(acc, repo, "SessionStart", sid, source="startup")
     hook(acc, repo, "UserPromptSubmit", sid, prompt=f"change {rel}")
     write(repo, rel, text)
-    sha = commit_all(acc, repo, message)
+    sha = commit_all(acc, repo, message, sid)
     check(acc.trailers(repo) == [sid], f"commit trailers {acc.trailers(repo)}, wanted {[sid]}")
     acc.checkpoint(repo, sha)
     hook(acc, repo, "Stop", sid)

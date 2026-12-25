@@ -226,7 +226,7 @@ def open_session_shared(acc: Acc) -> str:
     start(acc, a, sid)
     hook(acc, a, "UserPromptSubmit", sid, prompt="first turn")
     write(a, "open.py", "one = 1\n")
-    sha = commit_all(acc, a, "open one")
+    sha = commit_all(acc, a, "open one", sid)
     check(acc.trailers(a) == [sid], f"commit trailers {acc.trailers(a)}, wanted {[sid]}")
     acc.checkpoint(a, sha)
     hook(acc, a, "Stop", sid)  # the turn is over; the session stays open
@@ -247,7 +247,7 @@ def open_session_shared(acc: Acc) -> str:
     # the session goes on in A: a second turn and commit, the end, then a push
     hook(acc, a, "UserPromptSubmit", sid, prompt="second turn")
     write(a, "open.py", "one = 1\ntwo = 2\n")
-    sha2 = commit_all(acc, a, "open two")
+    sha2 = commit_all(acc, a, "open two", sid)
     check(acc.trailers(a) == [sid], f"second commit trailers {acc.trailers(a)}")
     acc.checkpoint(a, sha2)
     finish(acc, a, sid)
@@ -273,17 +273,17 @@ def why_editor_first(acc: Acc) -> str:
         hook(acc, repo, "UserPromptSubmit", sid, prompt=f"work as {sid}")
         time.sleep(1.1)  # distinct start times, so only the edit can decide the order
 
-    def edit(sid: str, rel: str) -> str:
+    def edit(sid: str, rel: str, committer: str) -> str:
+        write(repo, rel, "a = 1\nb = 2\n")
         hook(acc, repo, "PostToolUse", sid, tool_name="Edit", tool_input={"file_path": str(repo / rel)},
              tool_response={"ok": True})
-        write(repo, rel, "a = 1\nb = 2\n")
-        sha = commit_all(acc, repo, f"edit {rel}")
+        sha = commit_all(acc, repo, f"edit {rel}", committer)
         check(set(acc.trailers(repo)) == {early, late}, f"trailers of {rel}'s commit: {acc.trailers(repo)}")
         acc.checkpoint(repo, sha)
         return sha
 
-    edit(late, "by_late.py")
-    edit(early, "by_early.py")
+    edit(late, "by_late.py", early)
+    edit(early, "by_early.py", late)
 
     def order(rel: str) -> list[str]:
         sessions = acc.ctx_json(repo, "why", f"{rel}:1")["results"][0]["sessions"]
@@ -297,7 +297,7 @@ def why_editor_first(acc: Acc) -> str:
     for sid in (early, late):
         finish(acc, repo, sid)
     look("both sessions ended")
-    return "the session that edited the file comes first whichever started later; open and ended"
+    return "the session that edited the file comes before the one that committed it; open and ended"
 
 
 def dry_run(acc: Acc) -> str:

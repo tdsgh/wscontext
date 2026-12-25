@@ -241,7 +241,7 @@ def run_session(acc: Acc, repo: Path, sid: str, prompt: str, reply: str = "Done.
     if files:
         for rel, text in files.items():
             write(repo, rel, text)
-        sha = commit_all(acc, repo, f"work {sid[:8]}")
+        sha = commit_all(acc, repo, f"work {sid[:8]}", sid)
         check(acc.trailers(repo) == [sid], f"commit trailers {acc.trailers(repo)}, wanted {[sid]}")
         acc.checkpoint(repo, sha)
     if not light:

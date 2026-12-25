@@ -3,7 +3,7 @@ import json
 from cli_support import add_session, checkpoint, run_json, spawned, world  # noqa: F401
 from conftest import run_git
 
-from wscontext.capture.state import active_path, update_json, worktree_key
+from wscontext.capture.state import active_path, edits_path, update_json, worktree_key
 from wscontext.cli.main import main
 from wscontext.config import Config, SyncConfig
 from wscontext.history import sync
@@ -197,3 +197,15 @@ def test_forget_unknown_or_unsafe_id(world, capsys):
     assert code == 1 and "no session" in err
     code, _, err = world.ctx(capsys, "forget", "../x")
     assert code == 1 and "not a session ID" in err
+
+
+def test_forget_takes_the_session_off_the_uncommitted_edits(world, capsys):
+    at = "2026-01-01T10:00:00+00:00"
+    path = edits_path(world.store)
+    update_json(path, lambda d: d.update({
+        "/w/one": {"a.py": {"sess-one": at, "sess-two": at}, "b.py": {"sess-one": at}},
+        "/w/two": {"c.py": {"sess-one": at}}}), Config())
+    run_json(world, capsys, "forget", "sess-one", "--dry-run")
+    assert "sess-one" in path.read_text()
+    run_json(world, capsys, "forget", "sess-one")
+    assert json.loads(path.read_text()) == {"/w/one": {"a.py": {"sess-two": at}}}

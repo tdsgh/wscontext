@@ -7,7 +7,8 @@ import shutil
 import sqlite3
 
 from wscontext.adapters import claude_home
-from wscontext.capture.state import active_path, read_json, turn_state_path, update_json
+from wscontext.capture.state import (active_path, drop_edits, read_json, turn_state_path,
+                                     update_json)
 from wscontext.cli.output import Reply, error
 from wscontext.config import Config
 from wscontext.history.branch import (commit_paths, ls_blobs, read_tip, remove_paths,
@@ -140,6 +141,7 @@ def _remove(store: StorePaths, config: Config, sid: str, paths: list[str], links
         else:
             path.unlink(missing_ok=True)
     turn_state_path(store, sid).unlink(missing_ok=True)
+    drop_edits(store, config, lambda key, path, session, at: session == sid)
     seen = store.state / "materialized.json"
     if seen.exists():
         removed = {p.relative_to(store.local).as_posix() for p in gone}

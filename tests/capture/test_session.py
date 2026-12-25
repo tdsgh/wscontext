@@ -2,8 +2,10 @@ from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 import gc
 import json
 import subprocess
+import sys
 import time
 import warnings
+from pathlib import Path
 
 from wscontext.history.branch import ls_blobs, read_tip
 from wscontext.store.records import read_session
@@ -205,7 +207,7 @@ def test_turn_state_records_the_transcript(hook, transcript):
     assert state["transcript"] == str(transcript)
 
 
-def test_abandoned_session_is_finalized_by_sweep_then_resumed(hook, git_repo):
+def test_abandoned_session_is_finalized_by_sweep_then_resumed(hook, git_repo, monkeypatch):
     store = hook.store
     run_session(hook, end=False)
     idle_since = make_idle(store, "sess-cap1")
@@ -229,6 +231,7 @@ def test_abandoned_session_is_finalized_by_sweep_then_resumed(hook, git_repo):
     subprocess.run(["git", "add", "b.txt"], cwd=git_repo, check=True)
     message = git_repo / ".git" / "MSG"
     message.write_text("add b\n")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-cap1")
     link_sessions(store, load_config(git_repo), [str(message)], "")
     subprocess.run(["git", "commit", "-q", "-F", str(message)], cwd=git_repo, check=True)
     out = subprocess.run(["git", "log", "-1", "--format=%(trailers:key=AI-Session,valueonly)"],
@@ -480,3 +483,62 @@ def test_a_started_worker_leaves_no_process_handle_behind(tmp_path):
     (tmp_path / "stop").write_text("1")
     assert (tmp_path / "started").exists()
     assert [str(w.message) for w in caught if w.category is ResourceWarning] == []
+
+
+# --- the list of uncommitted edits ---
+
+def _edit_payload(git_repo, path, sid: str = "sess-cap1", **extra) -> str:
+    return json.dumps({"session_id": sid, "cwd": str(git_repo), "tool_name": "Edit",
+                       "tool_input": {"file_path": str(path)}, **extra})
+
+
+def _edits(store) -> dict:
+    return read_json(store.state / "edits.json")
+
+
+def test_an_edit_is_listed_with_its_session_and_a_subagents_with_its_parent(hook, git_repo):
+    store = hook.store
+    (git_repo / "a.txt").write_text("changed\n")
+    (git_repo / "new").mkdir()
+    (git_repo / "new" / "b.txt").write_text("b\n")
+    assert dispatch.run("PostToolUse", _edit_payload(git_repo, git_repo / "a.txt"))["ok"]
+    assert dispatch.run("PostToolUse", _edit_payload(git_repo, git_repo / "new" / "b.txt",
+                                                     agent_id="abc123", agent_type="Explore"))["ok"]
+    [paths] = _edits(store).values()
+    assert {p: list(s) for p, s in paths.items()} == {"a.txt": ["sess-cap1"],
+                                                      "new/b.txt": ["sess-cap1"]}
+
+
+def test_an_edit_that_is_already_committed_or_outside_the_clone_is_not_listed(hook, git_repo, tmp_path):
+    other = tmp_path / "elsewhere"
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    (other / "x.txt").write_text("x\n")
+    (tmp_path / "loose.txt").write_text("x\n")
+    for path in (git_repo / "a.txt", other / "x.txt", tmp_path / "loose.txt",
+                 git_repo / ".git" / "note.txt"):
+        assert dispatch.run("PostToolUse", _edit_payload(git_repo, path))["ok"], path
+    assert _edits(hook.store) == {}
+
+
+def test_ignored_and_deleted_files_are_listed(hook, git_repo):
+    (git_repo / ".gitignore").write_text("*.local\n")
+    (git_repo / "x.local").write_text("x\n")
+    (git_repo / "a.txt").unlink()
+    for name in ("x.local", "a.txt"):
+        assert dispatch.run("PostToolUse", _edit_payload(git_repo, git_repo / name))["ok"]
+    [paths] = _edits(hook.store).values()
+    assert sorted(paths) == ["a.txt", "x.local"]
+
+
+def test_edits_of_many_sessions_at_once_are_all_listed(hook, git_repo):
+    (git_repo / "a.txt").write_text("changed\n")
+    sids = [f"sess-{i}" for i in range(6)]
+    env = {**os.environ, "PYTHONPATH": str(Path(worker.__file__).parents[2])}
+    procs = [subprocess.Popen([sys.executable, "-m", "wscontext.capture.dispatch", "PostToolUse"],
+                              stdin=subprocess.PIPE, env=env, text=True) for _ in sids]
+    for proc, sid in zip(procs, sids):
+        proc.stdin.write(_edit_payload(git_repo, git_repo / "a.txt", sid))
+        proc.stdin.close()
+    assert [p.wait(timeout=60) for p in procs] == [0] * len(sids)
+    [paths] = _edits(hook.store).values()
+    assert sorted(paths["a.txt"]) == sids

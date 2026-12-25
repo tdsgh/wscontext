@@ -41,6 +41,12 @@ def active_path(store: StorePaths) -> Path:
     return store.state / "active.json"
 
 
+def edits_path(store: StorePaths) -> Path:
+    """Edits that are not committed yet: {worktree key: {path: {session ID: time}}}, with paths
+    relative to the worktree and redacted. A session that has ended keeps its entries."""
+    return store.state / "edits.json"
+
+
 def worktree_key(store: StorePaths, config: Config) -> str:
     """The worktree path as it is stored in a state file's keys, i.e. redacted."""
     return redact_text(str(store.root), config)[0]
@@ -62,6 +68,25 @@ def update_json(path: Path, change: Callable[[dict], None],
         change(data)
         write_json(path, data, config)
     return data
+
+
+def drop_edits(store: StorePaths, config: Config,
+               gone: Callable[[str, str, str, str], bool]) -> None:
+    """Take off the list every edit for which `gone(worktree key, path, session ID, time)`."""
+    if not edits_path(store).exists():
+        return
+
+    def change(d: dict) -> None:
+        for key, paths in list(d.items()):
+            for path, sessions in list(paths.items()):
+                for sid in [s for s, at in sessions.items() if gone(key, path, s, at)]:
+                    del sessions[sid]
+                if not sessions:
+                    del paths[path]
+            if not paths:
+                del d[key]
+
+    update_json(edits_path(store), change, config)
 
 
 def parse_time(value) -> float:

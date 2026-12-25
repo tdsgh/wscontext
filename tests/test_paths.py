@@ -11,6 +11,8 @@ def test_worktrees_share_one_store(git_repo, tmp_path):
     assert main.local == other.local
     assert main.local == (git_repo / ".git" / "wscontext").resolve()
     assert main.root != other.root
+    assert main.git_dir.resolve() == (git_repo / ".git").resolve()
+    assert other.git_dir.resolve() == (git_repo / ".git" / "worktrees" / "wt").resolve()
     assert other.committed == other.root / ".wscontext"
     assert main.raw == main.local / "raw" and main.logs == main.local / "logs"
 

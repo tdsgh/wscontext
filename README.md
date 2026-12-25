@@ -101,8 +101,9 @@ past sessions you can add ([Import past work](#import-past-work)).
 - Switches capture on for this clone (`wscontext.capture = on` in its Git
   config).
 
-While a session is running, wscontext adds an `AI-Session: <id>` line to your
-commit messages. This line is how a commit is linked to its session.
+When a session makes a commit, or edited a file in it, wscontext adds an
+`AI-Session: <id>` line to the commit message. This line is how a commit is
+linked to its session. A session that is only open adds nothing.
 
 ### A repository that is not set up
 

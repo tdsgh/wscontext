@@ -35,6 +35,15 @@ def test_config_dir_env(monkeypatch, tmp_path):
     assert real_config_dir() == Path.home() / ".claude"
 
 
+def test_calling_session_env(monkeypatch):
+    assert claude_home.calling_session() is None
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "0b1c-9")
+    assert claude_home.calling_session() == "0b1c-9"
+    for bad in ("", "../x", "a b", "a\n", "-x"):
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", bad)
+        assert claude_home.calling_session() is None
+
+
 def test_transcripts_cwd_on_line_three(no_real_claude_home):
     _put(_projects(no_real_claude_home) / "p1", "abc.jsonl", [
         {"type": "queue-operation", "timestamp": "T0"},

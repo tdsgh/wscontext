@@ -116,6 +116,12 @@ def no_real_claude_home(tmp_path_factory, monkeypatch):
     return empty
 
 
+@pytest.fixture(autouse=True)
+def no_calling_session(monkeypatch):
+    """Claude Code sets this when it runs the suite; a test that needs a session sets its own."""
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+
+
 class FakeEmbedder:
     """A stand-in for the embedding model: a word's vector comes from its hash, a text's is the
     normalized sum of its words'. `same` maps a word to the one it means, so a query can match a
