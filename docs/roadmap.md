@@ -70,7 +70,7 @@ Each one works fully without the other. Together they are more useful.
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
-| 8 | History without asking | Claude sees why code exists, without calling `ctx` | Not started |
+| 8 | History without asking | Claude sees why code exists, without calling `ctx` | Requirements reviewed |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
@@ -195,7 +195,7 @@ documents that also name code files, such as an architecture document.
 - **Languages.** The more accurate links cover all four: Python, TypeScript,
   JavaScript and Rust (→ ADR-092).
 
-**Requirements:** [wscontext-phase-7.md](wscontext-phase-7.md).
+**Requirements:** [wscontext-phase-7.md](hist/wscontext-phase-7.md).
 
 **Status:** released as 0.9.0 on 2026-12-26.
 
@@ -235,23 +235,31 @@ and with 0.9.0.
 
 Bring the reason for existing code to Claude at the moment it needs it.
 
-- **Try two ways** and keep the better one, or both:
-  - a short reason attached to each commit as a Git note, which `git log` and
-    `git show` print;
-  - a short hint when Claude is about to edit a file that has relevant history.
-- The reason is short and comes from what the user asked for. No paid model
-  call is needed for each commit.
+- **A short hint** when Claude changes a file that has relevant history, with
+  its edit tools or with a shell command.
+- **`ctx why` starts with the reason**, then shows the evidence.
+- The reason is short and quotes what the user said. No paid model call is
+  needed for each commit.
 - Old reasoning is never shown as the current state. It carries its date, and it
   says when the code has changed since.
 
 **First step, before building:** take past edits to older code from the captured
 sessions and judge whether the history would have changed them. If it rarely
-would, this stage ends there, and `ctx why` and `ctx find` stay as tools for a
-person.
+would, the hint is not built, and only `ctx why` is improved. The limits are in
+the stage document.
+
+**Answered:**
+
+- **Git notes.** Not used. Claude would rarely see them, and a rebase loses them
+  unless the clone has an extra Git setting.
+- **A true reason without a paid model call.** It is a quote of the user's own
+  words from the session. Without such words there is no reason.
 
 **Gate:** in scripted sessions, Claude receives the reason without calling
 `ctx`, and receives nothing where there is no relevant history. Hooks stay
 inside their time budget.
+
+**Requirements:** [wscontext-phase-8.md](wscontext-phase-8.md), reviewed 2026-12-26.
 
 ## Stage 9 — After the change
 
@@ -307,8 +315,6 @@ meaning, sharing and the automatic hints stay.
 
 | Question | Needed by |
 |---|---|
-| How do Git notes behave after a rebase, and should they be shared? | Stage 8 |
-| How is a short, true reason made without a paid model call? | Stage 8 |
 | How are decisions found in a session: by Claude in the open session, or by a separate paid run? | Stage 9 |
 | Which repository and which tasks are used for the proof? | Stage 11 |
 

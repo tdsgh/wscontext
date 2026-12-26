@@ -1,4 +1,4 @@
-"""Stage-7 acceptance run: docs/wscontext-phase-7.md §10, §12 and §13 against the code of this working tree.
+"""Stage-7 acceptance run: docs/hist/wscontext-phase-7.md §10, §12 and §13 against the code of this working tree.
 
     .venv/bin/python acceptance/stage7.py [--only NAME ...] [--no-claude] [--list] [--keep]
                                           [--model NAME] [--max-budget-usd N] [--installed]

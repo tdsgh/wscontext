@@ -1,4 +1,4 @@
-"""Replays the change map on finished steps of this repository (docs/wscontext-phase-7.md §13).
+"""Replays the change map on finished steps of this repository (docs/hist/wscontext-phase-7.md §13).
 
     .venv/bin/python acceptance/map_replay.py [--work DIR]
 

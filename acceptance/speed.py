@@ -19,7 +19,7 @@ checkout. A detached worker a timed call starts is waited for, outside the timer
 call, so nothing of wscontext runs beside a measurement. Since 0.9.0 `ctx init` and a commit start
 the graph worker: it is waited for too.
 
-The plan hint (docs/wscontext-phase-7.md §12) has a line of its own: the waiting `PostToolUse` hook
+The plan hint (docs/hist/wscontext-phase-7.md §12) has a line of its own: the waiting `PostToolUse` hook
 on a new plan each run, under the hooks' time budget on every run. A run without a hint fails, so
 that the line never times a hook that had nothing to do. To compare the other lines with 0.8.0, run
 the `speed.py` of the `v0.8.0` tree on the same source, with a `--work` of its own.

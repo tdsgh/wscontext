@@ -65,7 +65,7 @@ bin/ctx --plugin-root "$PWD" --plugin-data ~/.cache/wscontext-dev meaning add
 It runs the ranking of `ctx map` and the plan hint on the finished steps in
 `eval/map/steps.toml`, each in a clone at the commit before the step. It prints
 one line for each step, then four results, and exits 1 when a result for all
-steps is under its limit ([the limits](wscontext-phase-7.md#13-how-the-map-is-measured)).
+steps is under its limit ([the limits](hist/wscontext-phase-7.md#13-how-the-map-is-measured)).
 The clones stay in `~/.cache/wscontext-map-replay` (`--work` changes that). It
 needs the Git history of this repository, not a shallow clone. It uses no network
 and spends no API usage. Run it after a change to a ranking value in
