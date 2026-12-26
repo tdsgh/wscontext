@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.9.0 - unreleased
+
+wscontext now shows what else a change may touch, before you make it.
+
+### Action needed if you used 0.8.0
+
+[Update the plugin](README.md#update-to-a-newer-version). Nothing else is needed:
+you do not have to run `ctx init` or `ctx rebuild`. The update deletes no
+captured session or commit link.
+
+### Removed
+
+- `ctx code` and `ctx impact`. `ctx map <file>...` takes their place. To find
+  where a name is defined, Claude's own search works, and `ctx why <file>#<name>`
+  still shows the sessions behind it.
+
+### Added
+
+- **`ctx map <file>...`** ([README](README.md#see-what-else-a-change-touches)):
+  other files and tests that may need a change when these files change, each with
+  its reason, and past sessions about them.
+- **A plan hint**
+  ([README](README.md#the-plan-hint)). When Claude writes a plan that names files,
+  it may get a short hint with up to 5 files that the plan does not name. It is
+  added to what Claude reads. To turn it off, set `plan_hint = false` in the
+  `[graph]` section of `.wscontext/config.toml`. It is on by default, except if
+  your settings file has `[retrieval] enabled = false`.
+
+### Changed
+
+- **The code graph is built and kept up to date by itself:** after `ctx init`,
+  commits, branch switches, merges and rebases, in the background. If you update
+  from 0.8.0, a missing or old graph is rebuilt when a session starts.
+  `ctx doctor` says whether the graph is current.
+- **More accurate links between code.** A call to the standard library or to a
+  package no longer counts as a call to your own function with the same name. A
+  file depends on another file only if it imports it.
+- `ctx stats` counts the plan hints on its `Used` line.
+- Claude waits for a short hook after it writes or edits a Markdown file: about
+  0.2 seconds on a Mac.
+
+### Known limits
+
+- A plan that names no files gets no hint, and neither does a plan that is not
+  written to a Markdown file.
+- A new or renamed file has little history.
+
+### Systems
+
+0.9.0 is not tested on Windows.
+
 ## 0.8.0 - 2026-12-26
 
 A smaller wscontext: fewer parts, commands and settings, and more exact commit
