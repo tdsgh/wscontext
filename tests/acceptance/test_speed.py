@@ -50,24 +50,24 @@ def test_a_hook_that_logged_nothing_or_an_error_fails():
 
 
 def test_a_graph_command_over_budget_fails_only_when_it_does_not_say_so():
-    assert sp.silent_graph_overrun("ctx code", {"ms": 100, "flags": []}, 5000) is None
-    assert sp.silent_graph_overrun("ctx code", {"ms": 6000, "flags": ["graph-incomplete"]}, 5000) is None
-    assert "6000 ms" in sp.silent_graph_overrun("ctx code", {"ms": 6000, "flags": ["parse-errors"]}, 5000)
+    assert sp.silent_graph_overrun("ctx map", {"ms": 100, "flags": []}, 5000) is None
+    assert sp.silent_graph_overrun("ctx map", {"ms": 6000, "flags": ["graph-incomplete"]}, 5000) is None
+    assert "6000 ms" in sp.silent_graph_overrun("ctx map", {"ms": 6000, "flags": ["parse-errors"]}, 5000)
 
 
 @pytest.mark.parametrize("command, output", [
     ("why", "[commit 1] x\n  session s1: record not available locally"),
     ("why", "no linked session: commit made outside a captured session"),
     ("find", "No results."),
-    ("code", "[file a.py] python"),
-    ("impact", "[target a.py:1-2] function f\n  found: 0 callers"),
+    ("map", "[session s1] 2026-01-01 first prompt:"),
+    ("map", "[file a.py] changed together with `b.py`\n\n[session s2] first prompt:"),
 ])
 def test_an_empty_answer_is_not_an_answer(command, output):
     assert not sp.answered(command, output, 1, "s1")
 
 
 def test_no_results_is_not_an_answer():
-    assert not sp.answered("code", "[definition a.py:1-2] function f", 0, "s1")
+    assert not sp.answered("map", "[file a.py] x\n[session s1] y", 0, "s1")
 
 
 def test_the_kept_folder_is_one_per_source():
@@ -95,7 +95,7 @@ def test_every_process_gets_its_own_home_and_git_configuration(tmp_path, monkeyp
     assert env["CLAUDE_PLUGIN_DATA"] == (tmp_path / "data").as_posix()
 
 
-def test_the_linked_sessions_give_why_and_impact_an_answer(git_repo, tmp_path, monkeypatch, capsys):
+def test_the_linked_sessions_give_why_and_map_an_answer(git_repo, tmp_path, monkeypatch, capsys):
     (git_repo / "lib.py").write_text("def total_amount(rows):\n    return sum(rows)\n")
     (git_repo / "app.py").write_text("from lib import total_amount\n\n\n"
                                      "def report(rows):\n    return total_amount(rows)\n")
@@ -112,7 +112,7 @@ def test_the_linked_sessions_give_why_and_impact_an_answer(git_repo, tmp_path, m
 
     monkeypatch.chdir(git_repo)
     for command, args in (("why", [f"lib.py:{target.line + 1}"]),
-                          ("impact", ["lib.py#total_amount"])):
+                          ("map", ["lib.py"])):
         capsys.readouterr()
         assert ctx_main([command, *args]) == 0
         out = capsys.readouterr().out

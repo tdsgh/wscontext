@@ -96,14 +96,14 @@ def _session(world, sid, calls):
 def test_adoption_of_the_graph_commands(world, capsys):
     _session(world, "s-code", {"code": 2})
     _session(world, "s-impact", {"impact": 1, "why": 3})
-    _session(world, "s-name", {"why#name": 1, "why": 1})
+    _session(world, "s-name", {"why#name": 1, "why": 1, "map": 2})
     a = stats(world, capsys, "queries")[0]["adoption"]
     assert a["sessions"] == 4  # the fixture's own session counts
-    assert (a["with_code"], a["with_impact"], a["with_why_name"]) == (1, 1, 1)
+    assert (a["with_map"], a["with_code"], a["with_impact"], a["with_why_name"]) == (1, 1, 1, 1)
     assert a["with_code_share"] == 0.25
     _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
-    assert "sessions with ctx code: 1 (25%); with ctx impact: 1 (25%); " \
-           "with ctx why on a name: 1 (25%)" in out
+    assert "sessions with ctx map: 1 (25%); with ctx why on a name: 1 (25%)" in out
+    assert "sessions with the removed commands: code 1 (25%); impact 1 (25%)" in out
 
 
 def _transcript(world, sid, command, started="2026-01-04T10:00:00Z"):
@@ -118,13 +118,14 @@ def _transcript(world, sid, command, started="2026-01-04T10:00:00Z"):
     ]) + "\n")
 
 
-def test_share_of_sessions_that_opened_with_code_or_impact(world, capsys):
+def test_share_of_sessions_that_opened_with_a_graph_command(world, capsys):
     _transcript(world, "s-a", "ctx code alpha", "2026-01-04T10:00:00Z")
     _transcript(world, "s-b", "ctx impact src/app.py", "2026-01-05T10:00:00Z")
     _transcript(world, "s-c", "ctx find alpha", "2026-01-06T10:00:00Z")
+    _transcript(world, "s-d", "ctx map src/app.py", "2026-01-07T10:00:00Z")
     q = stats(world, capsys, "queries")[0]
-    # sess-one (fixture) opens with a Read: four sessions considered
-    assert (q["sessions_considered"], q["ctx_first"], q["graph_first"]) == (4, 3, 2)
-    assert q["graph_first_share"] == 0.5
+    # sess-one (fixture) opens with a Read: five sessions considered
+    assert (q["sessions_considered"], q["ctx_first"], q["graph_first"]) == (5, 4, 3)
+    assert q["graph_first_share"] == 0.6
     _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
-    assert "before any other search, read or ctx call: 2 of 4 sessions (50%)" in out
+    assert "(map, code or impact) before any other search, read or ctx call: 3 of 5 sessions (60%)" in out

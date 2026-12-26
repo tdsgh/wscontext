@@ -5,7 +5,8 @@
 Not part of the offline suite (pytest never collects `acceptance/`). No scenario calls `claude -p`, so
 the run spends no API usage. Each scenario builds a Rust package in a throwaway Git repository and
 drives the real `ctx` commands, real Git and the real hook entrypoint with hand-written hook inputs,
-as stage 3 does. Every repository lives under one temporary directory; `ctx init` and `ctx rebuild`
+as stage 3 does. What no command prints (outlines, import targets, callers) is read
+from `graph.db`. Every repository lives under one temporary directory; `ctx init` and `ctx rebuild`
 only ever target paths inside it.
 
 It reuses the plugin lookup and the throwaway-repository helpers of `stage1.py`, `stage2.py` and
@@ -27,7 +28,7 @@ from pathlib import Path
 from record_corpus import isolation
 from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin
 from stage2 import set_config
-from stage3 import commit_all, definitions, results, session_commit, where, write
+from stage3 import commit_all, definitions, graph_rows, mapped, results, session_commit, write
 
 MAX_FILE_BYTES = 1_048_576  # the graph's size cap for one file (src/wscontext/graph/scope.py)
 
@@ -209,16 +210,24 @@ def rust_repo(acc: Acc, name: str) -> Path:
     return repo
 
 
-def impact(acc: Acc, repo: Path, target: str, code: int | None = 0) -> dict:
-    """`ctx impact` with every result: the default limit would cut a long list of callers."""
-    return acc.ctx_json(repo, "--full", "impact", target, code=code)
+def callers(acc: Acc, repo: Path, name: str) -> list[tuple[str, str | None, bool]]:
+    """(path, calling definition, whether it is a test) of the calls to the short name `name`."""
+    rows = graph_rows(acc, repo, "SELECT c.path, s.qualname, coalesce(s.test, 0) OR f.test FROM calls c "
+                      "JOIN files f ON f.path = c.path LEFT JOIN symbols s ON s.id = c.caller_id "
+                      "WHERE c.name = ?", name)
+    return [(path, qualname, bool(test)) for path, qualname, test in rows]
+
+
+def imports(acc: Acc, repo: Path, path: str) -> dict[str, str | None]:
+    """spec -> the repository file it resolves to."""
+    return dict(graph_rows(acc, repo, "SELECT spec, target FROM imports WHERE path = ?", path))
 
 
 # --- scenarios ---------------------------------------------------------------------------------
 
 def rust_definitions(acc: Acc) -> str:
     repo = rust_repo(acc, "defs")
-    outline = results(acc.ctx_json(repo, "code", "src/kinds.rs"), "definition")
+    outline = definitions(acc, repo, path="src/kinds.rs")
     got = [(d["kind"], d["qualname"]) for d in outline]
     want = [("type", "Point"), ("type", "Mode"), ("type", "Bits"), ("type", "Id"), ("type", "Shape"),
             ("method", "Shape.area"), ("method", "Shape.name"), ("method", "Point.fmt"), ("method", "Point.fmt"),
@@ -235,11 +244,10 @@ def rust_definitions(acc: Acc) -> str:
     check(describe["start"] == 29 and "where T: fmt::Debug" in describe["signature"], f"describe: {describe['start']} {describe['signature']!r}")
     check(next(d for d in outline if d["qualname"] == "square")["signature"] == "macro_rules! square", "macro_rules! signature")
     check(next(d for d in outline if d["qualname"] == "nested.deep")["parent"] is None, "an item in an inline module has a parent")
-    # the same qualname twice: one target, the head block lists both definitions (D7)
-    both = impact(acc, repo, "src/kinds.rs#Point.fmt")
-    check(len(results(both, "target")) == 1 and "22" in str(results(both, "target")[0]["body"]) and "26" in str(results(both, "target")[0]["body"]),
-          f"impact on a qualname defined twice: {results(both, 'target')}")
-    check(definitions(acc, repo, "src/main.rs") and not [d for d in definitions(acc, repo, "square") if d["path"] != "src/kinds.rs"],
+    # the same qualname twice: `ctx why` names both line ranges
+    both = acc.ctx(repo, "why", "src/kinds.rs#Point.fmt", code=1).stdout
+    check("`src/kinds.rs:22-" in both and "`src/kinds.rs:26-" in both, f"why on a qualname defined twice: {both[:500]}")
+    check(definitions(acc, repo, "main") and not [d for d in definitions(acc, repo, "square") if d["path"] != "src/kinds.rs"],
           "a macro or main is not found by name")
     return "kinds and qualnames, Point.fmt twice, start on the doc comment, a signature with where, a trait with and without bodies, macro_rules!, an inline module"
 
@@ -264,71 +272,58 @@ def rust_imports(acc: Acc) -> str:
     repo = rust_repo(acc, "imports")
 
     def importers(target: str) -> set[str]:
-        doc = impact(acc, repo, target)
-        return {r["path"] for r in results(doc) if r["type"] in ("importer", "test") and r.get("kind") == "importer"}
+        return {r["path"] for r in results(mapped(acc, repo, target))
+                if any(i["path"] == target for i in r.get("imports", []))}
 
     check(importers("src/shapes.rs") == {"src/lib.rs", "src/shapes/circle.rs"}, f"importers of shapes.rs: {importers('src/shapes.rs')}")
     check(importers("src/util/mod.rs") == {"src/lib.rs", "src/shapes.rs"}, f"importers of util/mod.rs: {importers('src/util/mod.rs')}")
     check(importers("src/util/deep.rs") == {"src/util/mod.rs"}, f"importers of util/deep.rs: {importers('src/util/deep.rs')}")
     check(importers("tests/common/mod.rs") == {"tests/integration.rs"}, f"importers of tests/common/mod.rs: {importers('tests/common/mod.rs')}")
     check(importers("src/kinds.rs") == {"src/lib.rs"}, f"importers of kinds.rs: {importers('src/kinds.rs')}")
-    for spec, line in (("mod circle", "src/shapes.rs"), ("crate::util::tidy", "src/shapes.rs"), ("serde::Serialize", "src/shapes.rs")):
-        check(any(i["spec"] == spec for i in results(acc.ctx_json(repo, "code", line), "file")[0]["imports"]), f"{line} records no import {spec!r}")
-    imports = {i["spec"]: i["target"] for i in results(acc.ctx_json(repo, "code", "src/shapes.rs"), "file")[0]["imports"]}
-    check(imports["mod circle"] == "src/shapes/circle.rs" and imports["crate::util::tidy"] == "src/util/mod.rs",
-          f"resolution from shapes.rs: {imports}")
-    check(imports["serde::Serialize"] is None, f"`use serde::...` resolved to {imports['serde::Serialize']}")
-    super_imports = {i["spec"]: i["target"] for i in results(acc.ctx_json(repo, "code", "src/shapes/circle.rs"), "file")[0]["imports"]}
+    shapes = imports(acc, repo, "src/shapes.rs")
+    for spec in ("mod circle", "crate::util::tidy", "serde::Serialize"):
+        check(spec in shapes, f"src/shapes.rs records no import {spec!r}: {shapes}")
+    check(shapes["mod circle"] == "src/shapes/circle.rs" and shapes["crate::util::tidy"] == "src/util/mod.rs",
+          f"resolution from shapes.rs: {shapes}")
+    check(shapes["serde::Serialize"] is None, f"`use serde::...` resolved to {shapes['serde::Serialize']}")
+    super_imports = imports(acc, repo, "src/shapes/circle.rs")
     check(super_imports == {"super::area": "src/shapes.rs"}, f"use super:: from circle.rs: {super_imports}")
-    self_imports = {i["spec"]: i["target"] for i in results(acc.ctx_json(repo, "code", "src/util/mod.rs"), "file")[0]["imports"]}
+    self_imports = imports(acc, repo, "src/util/mod.rs")
     check(self_imports.get("self::deep::dig") == "src/util/deep.rs" and self_imports.get("mod deep") == "src/util/deep.rs",
           f"mod and use self:: in util/mod.rs: {self_imports}")
-    check(all(t is None for s, t in {i["spec"]: i["target"] for i in results(acc.ctx_json(repo, "code", "tests/integration.rs"), "file")[0]["imports"]}.items()
-              if s.startswith("demo::")), "`use demo::...` (the package's own library by name) resolved to a file")
+    check(all(t is None for s, t in imports(acc, repo, "tests/integration.rs").items() if s.startswith("demo::")),
+          "`use demo::...` (the package's own library by name) resolved to a file")
     return "mod, use crate::, super:: and self:: resolve to the files they name; `use serde::` and `use demo::` stay unresolved"
 
 
 def rust_calls(acc: Acc) -> str:
     repo = rust_repo(acc, "calls")
-    doc = impact(acc, repo, "target_fn")
-    found = {r["qualname"] for r in results(doc, "caller")}
+
+    def calling(name: str) -> set[str | None]:
+        return {qualname for _, qualname, _ in callers(acc, repo, name)}
+
+    found = calling("target_fn")
     check({"f", "via_assert", "via_closure", "via_vec", "wrap"} <= found,
-          f"callers of target_fn (assert_eq!, a closure, vec![], a macro body): {sorted(found)}")
+          f"callers of target_fn (assert_eq!, a closure, vec![], a macro body): {found}")
     check("via_macro" not in found, "via_macro calls wrap!, not target_fn, but is listed as a caller of target_fn")
-    wrapper = impact(acc, repo, "src/lib.rs#wrap")
-    check("via_macro" in {r["qualname"] for r in results(wrapper, "caller")}, f"a macro invocation is not a call: {[r['qualname'] for r in results(wrapper, 'caller')]}")
-    turbofish = impact(acc, repo, "pick")
-    check("via_turbofish" in {r["qualname"] for r in results(turbofish, "caller")}, "pick::<u8>() is not a call to pick")
-    for target, caller in (("src/lib.rs#Foo.new", "via_new"), ("src/lib.rs#Bar.new", "via_new")):
-        doc = impact(acc, repo, target)
-        mine = [r for r in results(doc, "caller") if r["qualname"] == caller]
-        check(mine and mine[0]["shared"] == 2 and "2 definitions share this name" in mine[0]["body"][0],
-              f"the shared-name count for `new` on {target}: {[(r['qualname'], r.get('shared')) for r in results(doc, 'caller')]}")
-    check(all(r["match"] == "name" for r in results(impact(acc, repo, "target_fn"), "caller")), "a Rust caller is not marked as a name match")
-    return "callers found inside assert_eq!, a closure, vec![], a macro body, a macro invocation and a turbofish; `new` reports 2 definitions sharing the name"
+    check("via_macro" in calling("wrap"), f"a macro invocation is not a call: {calling('wrap')}")
+    check("via_turbofish" in calling("pick"), "pick::<u8>() is not a call to pick")
+    check("via_new" in calling("new"), f"Foo::new() is not a call to new: {calling('new')}")
+    return "callers found inside assert_eq!, a closure, vec![], a macro body, a macro invocation and a turbofish"
 
 
 def rust_tests(acc: Acc) -> str:
     repo = rust_repo(acc, "tests")
-    doc = impact(acc, repo, "target_fn")
-    tests = {(r["path"], r["qualname"]) for r in results(doc, "test") if r.get("kind") == "caller"}
+    found = callers(acc, repo, "target_fn")
+    tests = {(path, qualname) for path, qualname, test in found if test}
     want_tests = {("tests/integration.rs", "it_works"), ("src/lib.rs", "standalone"), ("src/lib.rs", "tests.checks"),
                   ("src/lib.rs", "tests.helper_in_tests")}
-    check(tests == want_tests, f"tests calling target_fn on a name target: {sorted(tests)}")
-    callers = {(r["path"], r["qualname"]) for r in results(doc, "caller")}
-    check(("benches/speed.rs", "bench_speed") in callers, f"benches/ is not listed under callers: {sorted(callers)}")
-    check({"f", "via_assert", "via_closure"} <= {q for _, q in callers} and not callers & want_tests,
-          f"callers: {sorted(callers)}")
-    check(doc["counts"]["tests"] >= 4, f"counts: {doc['counts']}")
-    # on a file target, in-file calls are skipped, except from a test
-    on_file = impact(acc, repo, "src/lib.rs")
-    file_tests = {(r["path"], r["qualname"]) for r in results(on_file, "test") if r.get("kind") == "caller"}
-    check({("src/lib.rs", "standalone"), ("src/lib.rs", "tests.checks"), ("src/lib.rs", "tests.helper_in_tests"),
-           ("tests/integration.rs", "it_works")} <= file_tests, f"tests on a file target: {sorted(file_tests)}")
-    file_callers = {(r["path"], r["qualname"]) for r in results(on_file, "caller")}
-    check(not [c for c in file_callers if c[0] == "src/lib.rs"], f"a call from inside the same file is listed as a caller on a file target: {sorted(file_callers)}")
-    check(("benches/speed.rs", "bench_speed") in file_callers, f"benches/ on a file target: {sorted(file_callers)}")
-    return "tests/, #[test] and #[cfg(test)] callers listed as tests (name and file targets); benches/ and the rest stay callers"
+    check(tests == want_tests, f"tests calling target_fn: {sorted(tests)}")
+    others = {(path, qualname) for path, qualname, test in found if not test}
+    check(("benches/speed.rs", "bench_speed") in others, f"benches/ is marked as a test: {sorted(found)}")
+    listed = [r["path"] for r in results(mapped(acc, repo, "tests/common/mod.rs"), "test")]
+    check("tests/integration.rs" in listed, f"a file under tests/ is not listed as a test: {listed}")
+    return "tests/, #[test] and #[cfg(test)] callers marked as tests; benches/ is not one"
 
 
 def rust_limits(acc: Acc) -> str:
@@ -344,11 +339,13 @@ def rust_limits(acc: Acc) -> str:
     set_config(repo, "graph", "exclude", '["vendor"]')
     check(len(definitions(acc, repo, "small_zq")) == 1, "the ordinary Rust file has no definitions")
     check((repo / "src/big.rs").stat().st_size > MAX_FILE_BYTES, "the large fixture is under the cap")
-    big = results(acc.ctx_json(repo, "code", "src/big.rs"), "file")
-    check(big and big[0]["status"] == "skipped" and "bytes" in str(big[0]["error"]), f"a file over the size cap: {big}")
+    big = graph_rows(acc, repo, "SELECT status, error FROM files WHERE path = ?", "src/big.rs")
+    check(big and big[0][0] == "skipped" and "bytes" in str(big[0][1]), f"a file over the size cap: {big}")
     check(not definitions(acc, repo, "big_zq"), "a definition of a file over the cap was found")
     check(not definitions(acc, repo, "vendored_zq"), "a definition in an excluded path was found")
-    check("not in the graph" in acc.ctx(repo, "code", "vendor/dep/lib.rs").stdout, "an excluded file is not reported as outside the graph")
+    for path in ("src/big.rs", "vendor/dep/lib.rs"):
+        note = mapped(acc, repo, path)["note"]
+        check(f"No dependency information for `{path}`" in note, f"{path} is not reported as unread: {note!r}")
     check(not definitions(acc, repo, "built_zq"), "a definition in a path Git ignores was found")
     status = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]
     check(status["by_status"]["skipped"] == 1 and status["by_language"]["rust"]["files"] == 2, f"stats: {status}")
@@ -363,11 +360,11 @@ class Scenario:
 
 
 SCENARIOS = [
-    Scenario("rust_definitions", rust_definitions, "kinds and qualnames, Foo.fmt twice, start on the doc comment, a where signature (§4)"),
+    Scenario("rust_definitions", rust_definitions, "kinds and qualnames, Point.fmt twice, start on the doc comment, a where signature (§4)"),
     Scenario("rust_doc_change", rust_doc_change, "a session that changes only a doc comment is linked to the function (§4)"),
     Scenario("rust_imports", rust_imports, "mod and use crate::/super::/self:: resolve; use serde:: stays unresolved (§5)"),
-    Scenario("rust_calls", rust_calls, "callers inside assert_eq!, a closure, a macro invocation; shared-name count (§6)"),
-    Scenario("rust_tests", rust_tests, "tests/, #[test], #[cfg(test)] under tests; benches/ under callers (§7)"),
+    Scenario("rust_calls", rust_calls, "calls inside assert_eq!, a closure, a macro invocation (§6)"),
+    Scenario("rust_tests", rust_tests, "tests/, #[test], #[cfg(test)] marked as tests; benches/ not (§7)"),
     Scenario("rust_limits", rust_limits, "a file over the size cap is skipped; an excluded path is absent (§9)"),
 ]
 

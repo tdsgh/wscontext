@@ -380,10 +380,10 @@ def show_and_why(acc: ImportAcc) -> str:
     check(hit and any("imported session" in line for line in hit[0]["body"]), f"ctx find hit: {hit}")
     why = acc.ctx(repo, "why", "pkg/widget.py:1").stdout
     check(sid[:8] in why and "imported" in why, f"ctx why: {why[:600]}")
-    impact = acc.ctx_json(repo, "impact", "pkg/widget.py#widget_zq")
-    check(any(sid in str(r) for r in impact["results"] if r["type"] == "session"),
-          f"ctx impact does not list the session: {[r['id'] for r in impact['results']]}")
-    return f"session {sid[:8]} carries its imported mark in sessions, show, find and why, and is listed by impact"
+    mapped = acc.ctx_json(repo, "map", "pkg/widget.py")
+    check(any(r["id"] == sid for r in mapped["results"] if r["type"] == "session"),
+          f"ctx map does not list the session: {[r['id'] for r in mapped['results']]}")
+    return f"session {sid[:8]} carries its imported mark in sessions, show, find and why, and is listed by map"
 
 
 def sync_shared(acc: ImportAcc) -> str:
@@ -418,16 +418,16 @@ def stats_apart(acc: ImportAcc) -> str:
     caller = new_sid()
     hook(acc, repo, "SessionStart", caller, source="startup")
     hook(acc, repo, "UserPromptSubmit", caller, prompt="find things")
-    hook(acc, repo, "PostToolUse", caller, tool_name="Bash", tool_input={"command": "ctx code helper"}, tool_response={"stdout": "ok"})
+    hook(acc, repo, "PostToolUse", caller, tool_name="Bash", tool_input={"command": "ctx map pkg/widget.py"}, tool_response={"stdout": "ok"})
     hook(acc, repo, "Stop", caller)
     hook(acc, repo, "SessionEnd", caller)
     acc.wait_ended(repo, caller)
     wait_for(lambda: acc.ctx_json(repo, "dev", "stats", "session", caller)["results"][0]["ctx_calls"], "the live session's ctx calls")
     before = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
     count = stats_data(acc, repo)["sessions"]
-    check(before["sessions"] == 1 and before["with_code"] == 1, f"adoption before: {before}")
-    for n in range(2):  # these two ran `ctx code` and `ctx impact`; counted, they would change adoption
-        transcript(acc, repo, new_sid(), f"imported work {n}", command="ctx code helper && ctx impact helper", age_days=3 + n)
+    check(before["sessions"] == 1 and before["with_map"] == 1, f"adoption before: {before}")
+    for n in range(2):  # these two ran `ctx map`; counted, they would change adoption
+        transcript(acc, repo, new_sid(), f"imported work {n}", command="ctx map a.py && ctx map b.py", age_days=3 + n)
     do_import(acc, repo, preview(acc, repo), "--all")
     data = stats_data(acc, repo)
     check(data["sessions"] == count + 2 and data["imported_sessions"] == 2, f"stats data: {data}")
@@ -478,7 +478,7 @@ SCENARIOS = [
     Scenario("folders", folders, False, "subfolder and outside worktree offered with their folder; a removed worktree is not (§4)"),
     Scenario("held_and_in_use", held_and_in_use, False, "a live-captured session is held; a recent transcript is in use (§4)"),
     Scenario("unreadable", unreadable, False, "an unknown version is listed with its date, unnumbered (§4)"),
-    Scenario("show_and_why", show_and_why, False, "sessions, show, find, why and impact show the imported session and its mark (§4, §5)"),
+    Scenario("show_and_why", show_and_why, False, "sessions, show, find, why and map show the imported session (§4, §5)"),
     Scenario("sync_shared", sync_shared, False, "clone B is not offered what clone A imported and pushed (§4, §9)"),
     Scenario("stats_apart", stats_apart, False, "stats data counts imported sessions; adoption is unchanged (§9)"),
     Scenario("init_line", init_line, False, "ctx init without a terminal imports nothing and names both answers (§7)"),

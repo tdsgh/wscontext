@@ -100,9 +100,11 @@ def test_skill_text_covers_the_graph_commands():
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
     assert "where something is defined" in description and "what a change affects" in description
     assert len(description) < 1536
-    for text in ("ctx code <name|path>", "ctx impact <target>", "ctx why #<name>", "ctx rebuild [--index | --graph]",
-                 "name match", "graph-incomplete"):
-        assert text in ctx
+    for text in ("ctx map <file>...", "when a change will touch several files, before writing the plan",
+                 "ctx why #<name>", "ctx rebuild [--index | --graph]", "graph-incomplete"):
+        assert text in " ".join(ctx.split())
+    for gone in ("ctx code", "ctx impact", "name match"):
+        assert gone not in ctx
 
 
 def test_git_hook_shims_are_in_the_package():

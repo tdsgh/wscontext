@@ -226,3 +226,60 @@ def test_a_first_prompt_is_shown_without_the_wrappers_of_claude_code(pairs, caps
         TurnView(i, None, text, {}, None) for i, text in enumerate(said)])
     data = run_json(pairs, capsys, "map", "src/app.py")
     assert by_type(data)["session"][0]["first_prompt"] == "fix the parser"
+
+
+def _config(world, text: str) -> None:
+    put(world, ".wscontext/config.toml", text)
+
+
+def test_an_uncommitted_importer_is_listed_at_once(pairs, capsys):
+    put(pairs, "src/fresh.py", "from app import alpha\n\nalpha()\n")
+    data = run_json(pairs, capsys, "map", "src/app.py")
+    assert "src/fresh.py" in {r["id"] for r in data["results"]}
+
+
+def test_map_flags_an_unavailable_language(pairs, capsys, monkeypatch):
+    from wscontext.graph import languages
+    monkeypatch.setitem(languages.REGISTRY, "python", "wscontext.graph.languages.missing")
+    data = run_json(pairs, capsys, "map", "src/app.py")
+    assert "language-unavailable" in data["flags"] and "python" in data["note"]
+
+
+def test_map_flags_busy_and_incomplete_from_the_refresh(pairs, capsys, monkeypatch):
+    from wscontext.config import Config
+    from wscontext.graph import build
+    real = build.refresh
+    for fresh, flag in ((build.Freshness(complete=False, busy=True), "graph-busy"),
+                        (build.Freshness(complete=False, pending_files=3), "graph-incomplete")):
+        real(pairs.store, Config())
+        monkeypatch.setattr(build, "refresh", lambda *a, _f=fresh, **k: _f)
+        data = run_json(pairs, capsys, "map", "src/app.py")
+        assert data["flags"] == [flag] and flag in data["note"]
+        _, text, _ = pairs.ctx(capsys, "map", "src/app.py")
+        assert flag in text
+
+
+def test_map_refresh_gets_the_query_budget(pairs, capsys, fixed_values, monkeypatch):
+    from wscontext.config import GraphConfig
+    from wscontext.graph import build
+    seen = []
+    real = build.refresh
+    monkeypatch.setattr(build, "refresh", lambda s, c, budget_ms=None: seen.append(budget_ms)
+                        or real(s, c, budget_ms))
+    fixed_values(graph=GraphConfig(query_budget_ms=1234))
+    run_json(pairs, capsys, "map", "src/app.py")
+    assert seen == [1234]
+
+
+def test_map_answers_whatever_an_old_file_switched_off(pairs, capsys):
+    on = run_json(pairs, capsys, "map", "src/app.py")["results"]
+    _config(pairs, "[retrieval]\nenabled = false\n")
+    assert run_json(pairs, capsys, "map", "src/app.py")["results"] == on != []
+
+
+def test_map_takes_no_dependencies_from_excluded_paths(pairs, capsys):
+    _config(pairs, '[graph]\nexclude = ["src/**"]\n')
+    data = run_json(pairs, capsys, "map", "src/app.py")
+    assert data["paths"][0]["dependencies"] is False
+    assert "No dependency information for `src/app.py`" in data["note"]
+    assert all(not r.get("imports") for r in data["results"])

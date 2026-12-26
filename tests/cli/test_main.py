@@ -54,7 +54,7 @@ def test_internal_commands_are_wired_to_their_modules(monkeypatch):
 def test_command_table():
     assert list(ctx_main.EVERYDAY) == ["init", "why", "find", "show"]
     assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
-                                     "uninstall", "rebuild", "map", "code", "impact", "meaning"}
+                                     "uninstall", "rebuild", "map", "meaning"}
     assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
     assert set(ctx_main.DEV) == {"eval", "stats"}
 
@@ -77,8 +77,6 @@ Special cases
   uninstall  switch capture off here, and remove its data if you want
   rebuild    rebuild the search index or the code graph when it looks wrong
   map        see what else a change to some files may concern
-  code       find where a name is defined
-  impact     see what depends on a name before you change it
   meaning    add or remove search by meaning, for the whole machine
 
 `ctx <command> --help` lists the options of a command."""
@@ -98,6 +96,10 @@ def test_help_and_bare_ctx_print_the_two_groups(tmp_path, monkeypatch, capsys):
     (["decisions", "accept", "x"], "`ctx decisions` was removed in 0.8.0. The records you accepted"),
     (["distill", "--offer", "t"], "`ctx distill` was removed in 0.8.0. Nothing replaces it"),
     (["eval", "--words-only"], "run `ctx dev eval`"),
+    (["code", "alpha", "--kind", "class"],
+     "`ctx code` was removed in 0.9.0. `ctx map <file>...` takes its place."),
+    (["impact", "a.py#f", "--depth", "2"],
+     "`ctx impact` was removed in 0.9.0. `ctx map <file>...` takes its place."),
 ])
 def test_a_removed_command_says_so(tmp_path, monkeypatch, capsys, argv, said):
     monkeypatch.chdir(tmp_path)

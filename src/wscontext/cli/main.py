@@ -30,25 +30,25 @@ SPECIAL = {
     "uninstall": "switch capture off here, and remove its data if you want",
     "rebuild": "rebuild the search index or the code graph when it looks wrong",
     "map": "see what else a change to some files may concern",
-    "code": "find where a name is defined",
-    "impact": "see what depends on a name before you change it",
     "meaning": "add or remove search by meaning, for the whole machine",
 }
 COMMANDS = {name: "wscontext.cli.import_" if name == "import" else f"wscontext.cli.{name}"
             for name in (*EVERYDAY, *SPECIAL)}
 # Developer tools, run as `ctx dev <name>`; `ctx --help` does not list them.
 DEV = {"eval": "wscontext.cli.eval", "stats": "wscontext.cli.dev_stats"}
-# Commands removed in 0.8.0: name -> what to use instead.
+# Removed commands: name -> the version that removed it, and what to use instead.
+_USE_MAP = " `ctx map <file>...` takes its place."
 REMOVED = {
-    "brief": " `ctx sessions` lists the recent sessions.",
-    "decisions": " The records you accepted are still files in .wscontext/decisions/.",
-    "distill": " Nothing replaces it: no part of wscontext spends Claude usage by itself.",
+    "brief": ("0.8.0", " `ctx sessions` lists the recent sessions."),
+    "decisions": ("0.8.0", " The records you accepted are still files in .wscontext/decisions/."),
+    "distill": ("0.8.0", " Nothing replaces it: no part of wscontext spends Claude usage by itself."),
+    "code": ("0.9.0", _USE_MAP),
+    "impact": ("0.9.0", _USE_MAP),
 }
 # Read commands that start the throttled background fetch when a sync remote is set (ADR-008).
 # They also spawn the `sweep` worker when a session is idle or the last sweep is a day old.
 # `ctx stats` is not one: it works offline and changes nothing.
-FETCHING = {"why", "sessions", "show", "find", "map", "code", "impact",
-            "dev stats"}
+FETCHING = {"why", "sessions", "show", "find", "map", "dev stats"}
 # Commands that read history refs: an upgraded repository with no write since still has its
 # history under the stage-1 ref until this moves it.
 MIGRATING = {"forget", "sync", "sessions", "dev stats"}
@@ -148,8 +148,11 @@ def main(argv: list[str] | None = None) -> int:
     if name in INTERNAL:
         return _internal(name, rest)
     if name in REMOVED or name == "eval":
-        text = f"`ctx {name}` was removed in 0.8.0.{REMOVED[name]}" if name in REMOVED else \
-            "`ctx eval` is a developer tool since 0.8.0: run `ctx dev eval`."
+        if name in REMOVED:
+            version, instead = REMOVED[name]
+            text = f"`ctx {name}` was removed in {version}.{instead}"
+        else:
+            text = "`ctx eval` is a developer tool since 0.8.0: run `ctx dev eval`."
         if "--json" in [*lead, *rest]:
             import json
             print(json.dumps({"error": text}))

@@ -178,11 +178,18 @@ def _flags(blocks: list[Block]) -> list[str]:
     return sorted(flags)
 
 
+def _definition_block(s: query.Symbol) -> Block:
+    where = f"{s.path}:{s.start}-{s.end}"
+    body = [s.signature] + ([f"in {s.parent}"] if s.parent else [])
+    return Block("definition", where, f"{s.kind} {s.qualname}", None, body,
+                 [f"ctx why {s.path}#{s.qualname}"],
+                 {"path": s.path, "start": s.start, "end": s.end, "kind": s.kind,
+                  "name": s.name, "qualname": s.qualname, "signature": s.signature,
+                  "parent": s.parent})
+
+
 def _candidates(args, symbols, flags: list[str], caveats: str) -> Reply:
-    from wscontext.cli.code import definition_block
-    blocks = [definition_block(s) for s in symbols]
-    for b in blocks:
-        b.links = b.links[1:]
+    blocks = [_definition_block(s) for s in symbols]
     if len({(x.path, x.qualname) for x in symbols}) == 1:
         for b, x in zip(blocks, symbols):
             b.links = [f"ctx why {x.path}:{x.start}-{x.end}"]

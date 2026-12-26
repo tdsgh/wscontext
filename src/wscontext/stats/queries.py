@@ -100,7 +100,7 @@ def ctx_first(store: StorePaths, sessions: list[SessionRecord]) -> dict:
     firsts = {r.session_id: first_call(store, r) for r in sessions}
     considered = [k for k, _ in firsts.values() if k is not None]
     first = sum(k == "ctx" for k in considered)
-    graph_first = sum(sub in {"code", "impact"} for _, sub in firsts.values())
+    graph_first = sum(sub in {"map", "code", "impact"} for _, sub in firsts.values())
     return {"sessions_considered": len(considered), "ctx_first": first,
             "ctx_first_share": first / len(considered) if considered else None,
             "graph_first": graph_first,
@@ -119,7 +119,8 @@ def adoption(sessions: list[SessionRecord]) -> dict:
         if week := week_of(rec.started_at):
             weeks.setdefault(week, []).append(rec)
     total = row(sessions)
-    graph = {"with_code": sum(bool(r.ctx_calls.get("code")) for r in sessions),
+    graph = {"with_map": sum(bool(r.ctx_calls.get("map")) for r in sessions),
+             "with_code": sum(bool(r.ctx_calls.get("code")) for r in sessions),
              "with_impact": sum(bool(r.ctx_calls.get("impact")) for r in sessions),
              "with_why_name": sum(bool(r.ctx_calls.get("why#name")) for r in sessions)}
     return {**total, **graph,

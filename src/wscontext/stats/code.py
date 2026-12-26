@@ -42,7 +42,7 @@ def render(figures: dict) -> list[Block]:
             f"switched on: {', '.join(langs['enabled']) or 'none'}",
             f"unavailable: {', '.join(langs['unavailable']) or 'none'}"]
     if graph is None:
-        body.append("no graph yet: it is built by the first `ctx code`, `ctx impact` or "
+        body.append("no graph yet: it is built after a commit, by the first `ctx map` or by "
                     "`ctx rebuild --graph`")
     else:
         rows = [[name, c["files"], c["symbols"], c["imports"], c["calls"]]

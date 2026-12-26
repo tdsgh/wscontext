@@ -16,7 +16,8 @@ from wscontext.store.paths import StorePaths
 FAILURE_DAYS = 7
 USE_DAYS = 30
 # the commands that look something up; setup, health and developer commands are not use
-LOOKUPS = frozenset({"why", "find", "show", "sessions", "code", "impact"})
+# `code` and `impact` are removed commands; their calls in an old log still count
+LOOKUPS = frozenset({"why", "find", "show", "sessions", "map", "code", "impact"})
 
 
 def _disk_bytes(store: StorePaths) -> int:
@@ -39,16 +40,17 @@ def collect(store: StorePaths, config: Config, since: datetime | None) -> dict:
         store, HOOKS_LOG, now - timedelta(days=FAILURE_DAYS)))
 
     sessions = data.window_sessions(store, None)
-    last, briefs = None, 0
+    last, briefs, hints = None, 0, 0
     for rec in sessions:
         state = read_json(turn_state_path(store, rec.session_id))
         turns = [*state.get("turns", []), *({"started_at": t.started_at, "ended_at": t.ended_at}
                                            for t in rec.turns)]
         stamps = [rec.started_at, rec.ended_at, *(t.get(k) for t in turns for k in ("started_at", "ended_at"))]
         last = max([t for t in (parse_time(s) for s in stamps) if t] + ([last] if last else []), default=None)
-        if (rec.prompt_brief_tokens or state.get("prompt_brief_tokens")) \
-                and data.in_window(rec.started_at, start):
-            briefs += 1
+        if data.in_window(rec.started_at, start):
+            briefs += bool(rec.prompt_brief_tokens or state.get("prompt_brief_tokens"))
+            # the record holds the hints of finished runs, the turn state those of an open one
+            hints += (rec.plan_hints or 0) + len(state.get("hinted_plans", []))
     lookups = [c for c in queries.join_calls(store, start) if c["command"] in LOOKUPS]
     claude = sum(c["session_id"] is not None for c in lookups)
 
@@ -78,7 +80,7 @@ def collect(store: StorePaths, config: Config, since: datetime | None) -> dict:
             "captured": {"sessions": len(sessions), **commits, "disk_bytes": _disk_bytes(store)},
             "used": {"since": start.isoformat(timespec="seconds"), "days": None if since else USE_DAYS,
                      "lookups_by_claude": claude, "lookups_by_you": len(lookups) - claude,
-                     "prompt_briefs": briefs},
+                     "prompt_briefs": briefs, "plan_hints": hints},
             "problems": problems}
 
 
@@ -102,7 +104,8 @@ def render(figures: dict) -> str:
              f"Captured  {_count(c['sessions'], 'session')}, {_count(c['commits'], 'commit')}, "
              f"{c['linked']} with a link{linked}, {size(c['disk_bytes'])}",
              f"Used      {window}: {_count(u['lookups_by_claude'], 'lookup')} by Claude, "
-             f"{u['lookups_by_you']} by you; {_count(u['prompt_briefs'], 'first-prompt brief')}"]
+             f"{u['lookups_by_you']} by you; {_count(u['prompt_briefs'], 'first-prompt brief')}, "
+             f"{_count(u['plan_hints'], 'plan hint')}"]
     lines += [f"Problem   {p['problem']}; run `{p['command']}`" for p in figures["problems"]]
     return "\n".join(lines)
 

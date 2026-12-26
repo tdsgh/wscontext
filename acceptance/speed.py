@@ -74,7 +74,7 @@ class Figure:
 
 @dataclass
 class Target:
-    """A function of the clone with a linked session: what `why`, `code`, `impact` ask about."""
+    """A function of the clone with a linked session: what `why` and `map` ask about."""
     path: str
     name: str
     line: int  # where the newest inserted comment sits
@@ -148,9 +148,7 @@ def answered(command: str, output: str, results: int, session_id: str) -> bool:
         return f"session {session_id}" in output and "record not available" not in output
     if command == "find":
         return "[session " in output
-    if command == "code":
-        return "[definition " in output
-    return ("[caller " in output or "[test " in output) and "[session " in output
+    return ("[file " in output or "[test " in output) and f"[session {session_id}]" in output
 
 
 def folder_name(source: str) -> str:
@@ -474,8 +472,7 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
     commands = {
         "find": ["find", *[w for w in words if w.isalpha()][:4]],
         "why": ["why", None],
-        "code": ["code", target.name],
-        "impact": ["impact", f"{target.path}#{target.name}"],
+        "map": ["map", target.path],
     }
     graph_budget = Config().graph.query_budget_ms
     figures = []
@@ -491,7 +488,7 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
         figure.inner.append(call["ms"])
         if GRAPH_FLAGS & set(call.get("flags", [])):
             figure.note = "some answers said: " + ", ".join(sorted(GRAPH_FLAGS & set(call["flags"])))
-        if name in ("code", "impact"):
+        if name == "map":
             problem = silent_graph_overrun(f"ctx {name}", call, graph_budget)
             if problem:
                 failures.append(problem)
@@ -637,7 +634,7 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         reset_clone(work, facts["base"])
         targets = load_sessions(work, Path(args.corpus))
         # untimed: the graph takes in the linked commits
-        ctx_call(work, "code", targets[0].name)
+        ctx_call(work, "map", targets[0].path)
         graph = work.store / "index" / "graph.db"
         with closing(sqlite3.connect(graph)) as conn:
             graph_files = conn.execute("SELECT count(*) FROM files").fetchone()[0]
@@ -684,10 +681,10 @@ own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude 
     print(f"""
 Commands (whole process: sh, launcher, Python; inside: the command's own log)
   cold: for find, the search index is deleted before each run, so it is built again (and embedded
-        for up to its embedding budget); for why, code and impact, a commit is made before each
+        for up to its embedding budget); for why and map, a commit is made before each
         run. The operating system's file cache is NOT cleared, so this is not a cold disk.
   warm: the same call repeated with nothing changed.
-  budgets: code and impact, {config.graph.query_budget_ms} ms for the graph refresh; find,
+  budgets: map, {config.graph.query_budget_ms} ms for the graph refresh; find,
         {config.search.embed_budget_ms} ms for embedding; why FILE:LINE has none, and no command has
         a budget for its whole run.""")
     print("\n".join(figure_line(f) for f in commands))

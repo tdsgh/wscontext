@@ -166,10 +166,12 @@ def queries_blocks(q: dict, calls: list[dict], shown: int) -> list[Block]:
     a = q["adoption"]
     body += [f"sessions that called ctx: {a['with_ctx']} of {a['sessions']} ({share(a['with_ctx_share'])}); "
              f"called ctx find: {a['with_find']} ({share(a['with_find_share'])})"]
-    body += [f"sessions with ctx code: {a['with_code']} ({share(a['with_code_share'])}); "
-             f"with ctx impact: {a['with_impact']} ({share(a['with_impact_share'])}); "
+    body += [f"sessions with ctx map: {a['with_map']} ({share(a['with_map_share'])}); "
              f"with ctx why on a name: {a['with_why_name']} ({share(a['with_why_name_share'])})",
-             f"ctx code or ctx impact before any other search, read or ctx call: "
+             f"sessions with the removed commands: code {a['with_code']} "
+             f"({share(a['with_code_share'])}); impact {a['with_impact']} "
+             f"({share(a['with_impact_share'])})",
+             f"a graph command (map, code or impact) before any other search, read or ctx call: "
              f"{q['graph_first']} of {q['sessions_considered']} sessions "
              f"({share(q['graph_first_share'])})"]
     p = q["prompt_brief"]

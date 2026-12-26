@@ -7,6 +7,9 @@ Code, so the run spends nothing. They drive the real `ctx` commands, real Git an
 entrypoint with hand-written hook inputs and transcripts, as stages 1 and 2 do. Every repository lives under
 one temporary directory; `ctx init` and `ctx rebuild` only ever target paths inside it.
 
+Since 0.9.0 `ctx code` and `ctx impact` are gone. Their scenarios ask `ctx map` and `ctx why`
+instead, and read `graph.db` for what no command prints any more.
+
 It reuses the plugin lookup and the throwaway-repository helpers of
 `stage1.py` and `stage2.py`, which sit beside it, and runs `ctx` through the installed plugin's own
 launcher. It does not run those two scripts; the stage gate runs them separately, unchanged.
@@ -16,11 +19,13 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,16 +59,34 @@ def results(doc: dict, kind: str | None = None) -> list[dict]:
     return [r for r in doc["results"] if kind is None or r["type"] == kind]
 
 
-def definitions(acc: Acc, repo: Path, target: str) -> list[dict]:
-    return results(acc.ctx_json(repo, "code", target), "definition")
+def code_complete(doc: dict) -> bool:
+    return not set(doc["flags"]) & {"graph-incomplete", "graph-busy"}
+
+
+def mapped(acc: Acc, repo: Path, *paths: str) -> dict:
+    """`ctx map` with every result."""
+    return acc.ctx_json(repo, "--full", "map", *paths)
+
+
+def graph_rows(acc: Acc, repo: Path, sql: str, *params) -> list[tuple]:
+    """Rows of the graph once it is up to date, for what no command prints."""
+    wait_for(lambda: code_complete(acc.ctx_json(repo, "map", "README.md" if (repo / "README.md").exists()
+                                                else "no-such-file")), "the graph to be up to date", 300)
+    with closing(sqlite3.connect(acc.store(repo) / "index" / "graph.db")) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def definitions(acc: Acc, repo: Path, name: str | None = None, path: str | None = None) -> list[dict]:
+    """The definitions in the graph with this name, or of this file, by path and line."""
+    keys = ("path", "name", "qualname", "kind", "start", "end", "signature", "parent")
+    rows = graph_rows(acc, repo, "SELECT s.path, s.name, s.qualname, s.kind, s.start_line, s.end_line, "
+                      "s.signature, p.qualname FROM symbols s LEFT JOIN symbols p ON p.id = s.parent_id "
+                      f"WHERE {'s.path' if path else 's.name'} = ? ORDER BY s.path, s.start_line", path or name)
+    return [dict(zip(keys, row)) for row in rows]
 
 
 def where(found: list[dict]) -> list[str]:
     return [f"{d['path']}:{d['start']}" for d in found]
-
-
-def code_complete(doc: dict) -> bool:
-    return not set(doc["flags"]) & {"graph-incomplete", "graph-busy"}
 
 
 def python_repo(acc: Acc, name: str) -> Path:
@@ -136,100 +159,59 @@ def session_commit(acc: Acc, repo: Path, sid: str, rel: str, text: str, message:
 
 # --- scenarios ---------------------------------------------------------------------------------
 
-def code_by_name(acc: Acc) -> str:
-    repo = python_repo(acc, "code-name")
-    found = definitions(acc, repo, "helper")
-    check(len(found) >= 2 and found[0]["name"] == "helper" and found[0]["path"] == "pkg/core.py",
-          f"exact match is not first: {where(found)}")
-    check("helper_two" in [d["name"] for d in found[1:]], f"names containing the text are missing: {where(found)}")
-    first = found[0]
-    check((first["kind"], first["start"], first["end"], first["signature"]) == ("function", 9, 10, "def helper()"),
-          f"helper's kind, lines or first line: {first}")
-    method = definitions(acc, repo, "total")[0]
-    check(method["kind"] == "method" and method["qualname"] == "Ledger.total" and method["parent"] == "Ledger",
-          f"a method does not name its class: {method}")
-    text = acc.ctx(repo, "code", "helper").stdout
-    check("RETRIEVED DATA" in text and "function helper" in text and "ctx impact pkg/core.py#helper" in text,
-          f"text answer lacks the frame, the kind or the follow-up command: {text[:400]}")
-    limited = acc.ctx_json(repo, "--limit", "1", "code", "helper")
-    check(len(limited["results"]) == 1 and limited["omitted"] >= 1, "--limit 1 did not cut the answer")
-    check(acc.ctx_json(repo, "--full", "code", "helper")["results"], "--full printed nothing")
-    check(definitions(acc, repo, "ghost_zq") == [], "a definition in a file Git ignores was found")
-    gone = acc.ctx(repo, "code", "ignored/ghost.py").stdout
-    check("not in the graph" in gone, f"an ignored file is not reported as outside the graph: {gone[:200]}")
-    other = acc.ctx(repo, "code", "tools.rb", code=0).stdout
-    check("not in the graph" in other, f"an unsupported language is not reported as outside the graph: {other[:200]}")
-    no = acc.ctx(repo, "code", "no_such_name_zq", code=None)
-    check("RETRIEVED DATA" in no.stdout or no.returncode != 0, "an unknown name printed nothing")
-    return "exact match first, then names containing the text; kind, lines, first line and class; limit; ignored and unsupported files stay out"
-
-
-def code_outline(acc: Acc) -> str:
-    repo = python_repo(acc, "code-file")
-    doc = acc.ctx_json(repo, "code", "pkg/core.py")
-    head = results(doc, "file")
-    check(len(head) == 1 and head[0]["language"] == "python" and head[0]["status"] == "ok", f"file block: {head}")
-    check("pkg/use.py" in str(head[0]["imported_by"]) and "tests/test_core.py" in str(head[0]["imported_by"]),
-          f"importers of core.py: {head[0]['imported_by']}")
-    outline = results(doc, "definition")
-    check([d["qualname"] for d in outline] == ["Ledger", "Ledger.total", "Ledger.settle", "helper", "helper_two"],
-          f"outline order: {[d['qualname'] for d in outline]}")
-    check([d["start"] for d in outline] == sorted(d["start"] for d in outline), "outline is not in file order")
-    imports = results(acc.ctx_json(repo, "code", "pkg/use.py"), "file")[0]["imports"]
-    check("pkg/core.py" in str(imports), f"use.py does not list the file it imports: {imports}")
-    classes = results(acc.ctx_json(repo, "code", "--kind", "class", "pkg/core.py"), "definition")
-    check([d["qualname"] for d in classes] == ["Ledger"], f"--kind class on an outline: {[d['qualname'] for d in classes]}")
-    return "outline in file order with lines; imports and importers; --kind filters the outline"
-
-
-def code_working_tree(acc: Acc) -> str:
-    repo = python_repo(acc, "code-tree")
-    acc.ctx(repo, "code", "helper")  # the graph exists and is current
-    before = definitions(acc, repo, "helper")[0]["start"]
+def working_tree(acc: Acc) -> str:
+    repo = python_repo(acc, "tree")
+    before = acc.ctx_json(repo, "why", "#helper")["lines"]  # the graph exists and is current
     # edits that are not committed: an added function, a new untracked file, lines inserted above
     path = repo / "pkg" / "core.py"
     path.write_text("# one\n# two\n# three\n" + path.read_text() + "\n\ndef fresh_zq():\n    return 2\n")
     write(repo, "pkg/brand_new.py", "def untracked_zq():\n    return 3\n")
     check(acc.git(repo, "status", "--porcelain"), "the edits are not pending in the working tree")
-    added = definitions(acc, repo, "fresh_zq")
-    check(len(added) == 1 and added[0]["path"] == "pkg/core.py", f"an uncommitted function is not found: {where(added)}")
-    check(where(definitions(acc, repo, "untracked_zq")) == ["pkg/brand_new.py:1"], "an untracked file is not found")
-    moved = definitions(acc, repo, "helper")[0]["start"]
-    check(moved == before + 3, f"helper's lines follow the file as it is now: was {before}, now {moved}, wanted {before + 3}")
+    added = acc.ctx_json(repo, "why", "#fresh_zq")
+    check(added["file"] == "pkg/core.py", f"an uncommitted function is not found: {added}")
+    new = acc.ctx_json(repo, "why", "#untracked_zq")
+    check((new["file"], new["lines"][0]) == ("pkg/brand_new.py", 1), f"an untracked file is not found: {new}")
+    moved = acc.ctx_json(repo, "why", "#helper")["lines"]
+    check(moved == [n + 3 for n in before], f"helper's lines follow the file as it is now: was {before}, now {moved}")
     path.unlink()
-    check(definitions(acc, repo, "fresh_zq") == [] and not [d for d in definitions(acc, repo, "helper") if d["path"] == "pkg/core.py"],
-          "a deleted file still has definitions")
+    gone = acc.ctx(repo, "why", "#fresh_zq", code=1)
+    check("no definition" in gone.stderr, f"a deleted file still has definitions: {gone.stderr[:200]}")
     return "uncommitted edits, an untracked file, moved lines and a deleted file show at once"
 
 
-def code_unparsable(acc: Acc) -> str:
-    repo = python_repo(acc, "code-bad")
+def unparsable(acc: Acc) -> str:
+    repo = python_repo(acc, "bad")
     write(repo, "pkg/bad.py", "def broken(:\n    pass\n\n\ndef fine_zq():\n    return 1\n")
-    doc = acc.ctx_json(repo, "code", "pkg/bad.py")
+    doc = mapped(acc, repo, "pkg/bad.py")
     check("parse-errors" in doc["flags"] and "pkg/bad.py" in doc["note"], f"flags {doc['flags']}, note {doc.get('note')!r}")
-    block = results(doc, "file")[0]
-    check(block["status"] == "error" and block["error"], f"file block: status {block['status']}, error {block['error']!r}")
-    check("fine_zq" in [d["name"] for d in results(doc, "definition")], "the definitions the parser did find were dropped")
-    shown = acc.ctx(repo, "code", "fine_zq").stdout
+    check("fine_zq" in [d["name"] for d in definitions(acc, repo, path="pkg/bad.py")],
+          "the definitions the parser did find were dropped")
+    shown = acc.ctx(repo, "why", "pkg/bad.py#fine_zq").stdout
     check("parse-errors" in shown, f"the text answer does not carry the flag: {shown[-300:]}")
     check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_status"]["error"] >= 1,
           "stats code counts no file that could not be parsed")
     write(repo, "pkg/bad.py", "def broken():\n    pass\n")
-    check("parse-errors" not in acc.ctx_json(repo, "code", "broken")["flags"], "the flag stayed after the file was fixed")
+    check("parse-errors" not in mapped(acc, repo, "pkg/bad.py")["flags"], "the flag stayed after the file was fixed")
     return "a file that does not parse is flagged by name, keeps the definitions found, and the flag clears when fixed"
 
 
 def rebuild(acc: Acc) -> str:
     repo = python_repo(acc, "rebuild")
-    before = where(definitions(acc, repo, "helper"))
+
+    def answers() -> tuple:
+        return ([(r["id"], r["title"]) for r in mapped(acc, repo, "pkg/core.py")["results"]],
+                where(definitions(acc, repo, "helper")))
+
+    before = answers()
+    check(all(before), f"nothing to compare: {before}")
     graph = acc.store(repo) / "index" / "graph.db"
     check(graph.exists(), "no graph.db after the first answer")
     for suffix in ("", "-wal", "-shm"):
         Path(f"{graph}{suffix}").unlink(missing_ok=True)
-    check(where(definitions(acc, repo, "helper")) == before, "answers differ after the graph was deleted")
+    check(answers() == before, "answers differ after the graph was deleted")
     out = acc.ctx(repo, "rebuild", "--graph").stdout
     check("graph" in out.lower(), f"rebuild --graph printed {out[:200]!r}")
-    check(where(definitions(acc, repo, "helper")) == before, "answers differ after ctx rebuild --graph")
+    check(answers() == before, "answers differ after ctx rebuild --graph")
     both = acc.ctx_json(repo, "rebuild")
     check("graph" in both, f"rebuild --json lacks the graph object: {sorted(both)}")
     done = acc.ctx(repo, "rebuild", "--index", "--graph", code=None)
@@ -237,73 +219,41 @@ def rebuild(acc: Acc) -> str:
     return "deleting graph.db and ctx rebuild --graph both give the same answers"
 
 
-def impact(acc: Acc) -> str:
-    repo = python_repo(acc, "impact")
-    doc = acc.ctx_json(repo, "impact", "helper")
-    check(doc["counts"]["callers"] >= 2 and doc["counts"]["tests"] >= 1 and doc["counts"]["importers"] >= 1,
-          f"counts: {doc['counts']}")
-    target = results(doc, "target")[0]
-    check((target["path"], target["qualname"]) == ("pkg/core.py", "helper"), f"target: {target['path']}#{target['qualname']}")
-    callers = results(doc, "caller")
-    check({c["qualname"] for c in callers} >= {"Ledger.total", "helper_two", "go"}, f"callers: {[c['qualname'] for c in callers]}")
-    check(all(c["match"] == "name" and "name match" in c["body"][0] and c["links"] for c in callers),
-          "a caller is not marked as a name match with a command to open it")
-    check(all(c["path"].startswith("tests/") for c in results(doc, "test") if c.get("kind") == "caller"), "a non-test listed as a test")
-    check("tests/test_core.py" in [t["path"] for t in results(doc, "test")], "the test is not listed separately")
-    check("pkg/use.py" in [i["path"] for i in results(doc, "importer")], "the importer of core.py is missing")
-    check("tests/test_core.py" not in [c["path"] for c in callers], "a test is also listed among the callers")
-    check("name only" in doc["note"] or "by name only" in doc["note"], f"the answer does not say calls are matched by name: {doc['note']!r}")
-    shared = acc.ctx_json(repo, "impact", "pkg/scale_a.py#scale")
-    check(all(c["shared"] == 2 and "2 definitions share this name" in c["body"][0] for c in results(shared, "caller")) and results(shared, "caller"),
-          f"a shared name does not report how many definitions share it: {[c['body'] for c in results(shared, 'caller')]}")
-    pairs = results(acc.ctx_json(repo, "impact", "pkg/core.py#helper"), "cochange")
-    check(any(p["path"] == "pkg/use.py" and p["count"] >= 2 and 0 < p["share"] <= 1 for p in pairs),
-          f"files that change together: {[(p['path'], p['count']) for p in pairs]}")
-    check("RETRIEVED DATA" in acc.ctx(repo, "impact", "helper").stdout, "text answer lacks the frame")
-    limited = acc.ctx_json(repo, "--limit", "1", "impact", "helper")
-    check(len(results(limited, "caller")) == 1 and limited["omitted"] >= 1, "--limit 1 did not cut the callers")
-    return "callers marked as name matches with their share count, tests and importers listed apart, co-change counts, limit"
+def change_map(acc: Acc) -> str:
+    repo = python_repo(acc, "map")
+    write(repo, "pkg/extra.py", "from pkg.core import helper\n\n\ndef more():\n    return helper()\n")
+    doc = mapped(acc, repo, "pkg/core.py")
+    files = {r["path"]: r for r in results(doc, "file")}
+    check({"pkg/use.py", "pkg/extra.py"} <= set(files), f"files: {sorted(files)}")
+    use = files["pkg/use.py"]
+    check(use["together"] == [{"path": "pkg/core.py", "count": 3, "commits": 3}]
+          and use["imports"] == [{"path": "pkg/core.py", "calls": ["helper"]}], f"pkg/use.py: {use}")
+    check([t["path"] for t in results(doc, "test")] == ["tests/test_core.py"], f"tests: {results(doc, 'test')}")
+    check("Little history" in doc["note"], f"three commits are not called little history: {doc['note']!r}")
+    check("RETRIEVED DATA" in acc.ctx(repo, "map", "pkg/core.py").stdout, "text answer lacks the frame")
+    limited = acc.ctx_json(repo, "--limit", "1", "map", "pkg/core.py")
+    check(len(results(limited, "file")) == 1 and limited["omitted"] >= 1, "--limit 1 did not cut the files")
+    outside = mapped(acc, repo, "tools.rb", "ignored/ghost.py")
+    check("No dependency information for `tools.rb`, `ignored/ghost.py`" in outside["note"],
+          f"ignored and unsupported files are not reported: {outside['note']!r}")
+    check(definitions(acc, repo, "ghost_zq") == [], "a definition in a file Git ignores was found")
+    return "files with co-change counts and calls, tests apart, little history said, limit; ignored and unsupported files said"
 
 
-def impact_depth_and_targets(acc: Acc) -> str:
-    repo = python_repo(acc, "impact-depth")
-    one = {c["qualname"] for c in results(acc.ctx_json(repo, "impact", "pkg/core.py#helper"), "caller")}
-    two = {c["qualname"] for c in results(acc.ctx_json(repo, "impact", "--depth", "2", "pkg/core.py#helper"), "caller")}
-    check(one < two and "Ledger.total" in one, f"depth 1 {sorted(one)}, depth 2 {sorted(two)}: depth 2 adds nothing")
-    ambiguous = acc.ctx(repo, "impact", "scale", code=1)
-    check("Several definitions match" in ambiguous.stdout and "pkg/scale_a.py" in ambiguous.stdout and "pkg/scale_b.py" in ambiguous.stdout,
-          f"ambiguous target: {ambiguous.stdout[:300]}")
-    unknown = acc.ctx(repo, "impact", "no_such_name_zq", code=1)
-    check("no definition matches" in unknown.stderr + unknown.stdout, f"unknown target: {(unknown.stderr + unknown.stdout)[:200]}")
-    path = acc.ctx_json(repo, "impact", "pkg/core.py")
-    check(results(path, "target")[0]["id"] == "pkg/core.py" and results(path, "importer"), "impact on a file lists no importers")
-    return "depth follows callers; an ambiguous target lists candidates (exit 1); an unknown one is an error (exit 1); a file works"
-
-
-def impact_sessions(acc: Acc) -> str:
-    repo = python_repo(acc, "impact-sessions")
-    sid = "imp-" + uuid.uuid4().hex[:8]
+def why_sessions(acc: Acc) -> str:
+    repo = python_repo(acc, "why-sessions")
+    sid = "why-s-" + uuid.uuid4().hex[:8]
     session_commit(acc, repo, sid, "pkg/core.py",
                    (repo / "pkg/core.py").read_text().replace("def helper():\n    return 1", "def helper():\n    return 10"),
                    "raise helper")
-    sessions = results(acc.ctx_json(repo, "impact", "pkg/core.py#helper"), "session")
-    check(any(sid in str(s) for s in sessions), f"the session that changed helper is not listed: {[s['id'] for s in sessions]}")
-    text = acc.ctx(repo, "impact", "pkg/core.py#helper").stdout
-    check(f"ctx show {sid}" in text, "the answer carries no command that opens the session")
-    other = results(acc.ctx_json(repo, "impact", "pkg/core.py#Ledger.settle"), "session")
-    check(not any(sid in str(s) for s in other), "a session is linked to a function it did not change")
-    # a session that never committed is linked to its files only
-    quiet = "imp-quiet-" + uuid.uuid4().hex[:6]
-    hook(acc, repo, "SessionStart", quiet, source="startup")
-    hook(acc, repo, "UserPromptSubmit", quiet, prompt="look at scale")
-    hook(acc, repo, "PostToolUse", quiet, tool_name="Edit", tool_input={"file_path": str(repo / "pkg" / "scale_a.py")},
-         tool_response={"ok": True})
-    hook(acc, repo, "Stop", quiet)
-    hook(acc, repo, "SessionEnd", quiet)
-    acc.wait_ended(repo, quiet)
-    file_sessions = results(acc.ctx_json(repo, "impact", "pkg/scale_a.py"), "session")
-    check(any(quiet in str(s) for s in file_sessions), f"a session with no commit is not listed on its file: {file_sessions}")
-    return f"session {sid[:8]} listed on the function it changed, not on another; a session without a commit appears on its file"
+    on_function = acc.ctx(repo, "why", "pkg/core.py#helper").stdout
+    check(f"ctx show {sid}" in on_function, "the session that changed helper is not listed with a command to open it")
+    check(sid not in acc.ctx(repo, "why", "pkg/core.py#Ledger.settle").stdout,
+          "a session is linked to a function it did not change")
+    listed = results(mapped(acc, repo, "pkg/core.py"), "session")
+    check([s["id"] for s in listed] == [sid] and listed[0]["links"] == [f"ctx show {sid}"],
+          f"the map of the file does not list the session: {listed}")
+    return f"session {sid[:8]} listed on the function it changed, not on another, and on the map of the file"
 
 
 def why_name(acc: Acc) -> str:
@@ -342,7 +292,7 @@ def freshness_branch(acc: Acc) -> str:
     write(repo, "pkg/feature.py", "def on_feature_zq():\n    return 1\n")
     commit_all(acc, repo, "feature work")
     acc.git(repo, "switch", "-q", "main")
-    acc.ctx(repo, "code", "helper")  # builds graph.db, the sign that a graph exists here
+    acc.ctx(repo, "map", "pkg/core.py")
     files = lambda: acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
     on_main = files()
     started = time.monotonic()
@@ -351,13 +301,14 @@ def freshness_branch(acc: Acc) -> str:
     check(took < 10, f"the branch switch took {took:.1f}s")
     # `ctx dev stats code` never refreshes, so only the background worker can bring the new file in
     wait_for(lambda: files() == on_main + 1, "the graph to follow the branch switch in the background", 60)
-    doc = acc.ctx_json(repo, "code", "on_feature_zq")
-    check(where(results(doc, "definition")) == ["pkg/feature.py:1"] and code_complete(doc),
-          f"first call after a switch: {where(results(doc, 'definition'))}, flags {doc['flags']}")
+    doc = mapped(acc, repo, "pkg/feature.py")
+    found = acc.ctx_json(repo, "why", "#on_feature_zq")
+    check(found["file"] == "pkg/feature.py" and code_complete(doc),
+          f"first call after a switch: {found}, flags {doc['flags']}")
     acc.git(repo, "switch", "-q", "main")
     wait_for(lambda: files() == on_main, "the graph to follow the switch back", 60)
-    back = acc.ctx_json(repo, "code", "on_feature_zq")
-    check(not back["results"] and code_complete(back), f"the other branch's file is still answered: {back}")
+    back = acc.ctx(repo, "why", "#on_feature_zq", code=1)
+    check("no definition" in back.stderr, f"the other branch's file is still answered: {back.stderr[:200]}")
     return f"switch took {took:.1f}s; the graph followed it in the background and the next call was complete, both ways"
 
 
@@ -369,17 +320,16 @@ def freshness_large(acc: Acc) -> str:
                            for k in range(LARGE_FILE_FUNCTIONS))
             write(repo, f"m{d}/f{f}.py", body)
     commit_all(acc, repo, "generated")
-    init_repo(acc, repo)
+    # not set up, so no worker builds the graph ahead of the first call
     started = time.monotonic()
-    # not the start of another function's name: `ctx code` lists those too
-    first = acc.ctx_json(repo, "code", "fn_3_4_105")
+    first = mapped(acc, repo, "m3/f4.py")
     took = time.monotonic() - started
     check("graph-incomplete" in first["flags"], f"a first call on {LARGE_FILES} files was not flagged incomplete (flags {first['flags']}, {took:.1f}s)")
     check(took < GRAPH_BUDGET_MS / 1000 + 5, f"the first call took {took:.1f}s with a {GRAPH_BUDGET_MS} ms budget")
     check("still being built" in first["note"], f"the flag has no explanation: {first['note']!r}")
-    final = wait_for(lambda: (d := acc.ctx_json(repo, "code", "fn_3_4_105")) and code_complete(d) and d,
-                     "a later call to be complete", 300)
-    check(where(results(final, "definition")) == ["m3/f4.py:421"], f"the complete answer: {where(results(final, 'definition'))}")
+    wait_for(lambda: code_complete(mapped(acc, repo, "m3/f4.py")), "a later call to be complete", 300)
+    found = definitions(acc, repo, "fn_3_4_105")
+    check(where(found) == ["m3/f4.py:421"], f"the complete graph: {where(found)}")
     files = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
     check(files == LARGE_FILES, f"the graph holds {files} of {LARGE_FILES} files")
     return f"first call on {LARGE_FILES} files returned in {took:.1f}s flagged graph-incomplete; a later call was complete"
@@ -405,17 +355,21 @@ def languages(acc: Acc) -> str:
     init_repo(acc, repo)
     shape = definitions(acc, repo, "Shape")
     check(len(shape) == 1 and shape[0]["kind"] == "type" and shape[0]["path"] == "src/model.ts", f"TypeScript interface: {shape}")
-    kinds = {d["name"]: d["kind"] for d in definitions(acc, repo, "src/model.ts")}
+    kinds = {d["name"]: d["kind"] for d in definitions(acc, repo, path="src/model.ts")}
     check(kinds == {"Shape": "type", "Id": "type", "Color": "type", "Circle": "class", "constructor": "method",
                     "area": "method", "scale": "function"}, f"TypeScript outline kinds: {kinds}")
-    check("src/app.ts" in str(results(acc.ctx_json(repo, "code", "src/model.ts"), "file")[0]["imported_by"]), "a TypeScript import is not resolved")
-    check("src/main.js" in str(results(acc.ctx_json(repo, "code", "src/util.js"), "file")[0]["imported_by"]), "a require() is not resolved")
-    callers = {c["qualname"] for c in results(acc.ctx_json(repo, "impact", "src/util.js#scale"), "caller")}
-    check("start_js" in callers, f"a JavaScript caller: {callers}")
+
+    def calls(target: str, importer: str) -> list[str]:
+        found = {r["path"]: r for r in results(mapped(acc, repo, target)) if r["type"] == "file"}
+        check(importer in found, f"{importer} is not listed for {target}: {sorted(found)}")
+        return [name for i in found[importer]["imports"] if i["path"] == target for name in i["calls"]]
+
+    check("scale" in calls("src/model.ts", "src/app.ts"), "a TypeScript import and its call are not linked")
+    check("scale" in calls("src/util.js", "src/main.js"), "a require() and its call are not linked")
     by_language = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]
     check(set(by_language) == {"python", "typescript", "javascript"} and by_language["typescript"]["files"] == 2
           and by_language["javascript"]["files"] == 2 and by_language["python"]["files"] == 1, f"stats by language: {by_language}")
-    return "TypeScript kinds, imports and callers; JavaScript require and callers; stats counts each language"
+    return "TypeScript kinds, imports and calls; JavaScript require and calls; stats counts each language"
 
 
 def search_tool_names(acc: Acc) -> str:
@@ -456,15 +410,15 @@ def search_tool_names(acc: Acc) -> str:
 def stats_code(acc: Acc) -> str:
     repo = python_repo(acc, "stats-code")
     for _ in range(2):
-        acc.ctx(repo, "code", "helper")
-    acc.ctx(repo, "impact", "helper")
+        acc.ctx(repo, "map", "pkg/core.py")
+    acc.ctx(repo, "why", "#helper")
     time.sleep(2.5)  # a file read in the last two seconds is compared by hash until a later refresh
-    acc.ctx(repo, "code", "helper")
+    acc.ctx(repo, "map", "pkg/core.py")
     listed = acc.git(repo, "ls-files", "-co", "--exclude-standard", "*.py").splitlines()
-    outlines = sum(len(results(acc.ctx_json(repo, "code", f), "definition")) for f in listed)
+    defined = 11  # the definitions python_repo writes
     graph = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]
     py = graph["graph"]["by_language"]["python"]
-    check(py["files"] == len(listed) and py["symbols"] == outlines, f"stats {py} vs {len(listed)} files and {outlines} definitions in the outlines")
+    check(py["files"] == len(listed) and py["symbols"] == defined, f"stats {py} vs {len(listed)} files and {defined} definitions")
     check(sum(graph["graph"]["by_status"].values()) == len(listed), f"by status {graph['graph']['by_status']} vs {len(listed)} files")
     check(graph["graph"]["last_build"] and graph["graph"]["bytes"] > 0 and graph["changed_files"] == 0, f"build, size or changes: {graph}")
     check(graph["languages"]["enabled"] == ["python", "typescript", "javascript", "rust"] and not graph["languages"]["unavailable"], f"languages: {graph['languages']}")
@@ -476,28 +430,30 @@ def stats_code(acc: Acc) -> str:
     check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["changed_files"] == 1, "stats code does not count the edited file")
     check(doctor_item(acc, repo, "code graph")["status"] == "warn", "doctor does not warn about a file changed since the last read")
     time.sleep(2.5)  # a file written in the last two seconds is only rehashed, not yet counted as read
-    acc.ctx(repo, "code", "late_zq")
+    acc.ctx(repo, "why", "#late_zq")
     check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["changed_files"] == 0, "the refresh did not bring changed files to 0")
     check(doctor_item(acc, repo, "code graph")["status"] == "ok", "doctor still warns after the refresh")
     # adoption: ctx calls a session ran, counted from its hook inputs
     caller, quiet = "adopt-" + uuid.uuid4().hex[:8], "adopt-" + uuid.uuid4().hex[:8]
     hook(acc, repo, "SessionStart", caller, source="startup")
     hook(acc, repo, "UserPromptSubmit", caller, prompt="find things")
-    for command in ("ctx code helper", "ctx impact helper", "ctx why #helper", "ctx why pkg/core.py#helper", "ctx why pkg/core.py:1"):
+    # `ctx code` and `ctx impact` are removed; a log from before 0.9.0 holds them
+    for command in ("ctx map pkg/core.py", "ctx code helper", "ctx impact helper", "ctx why #helper",
+                    "ctx why pkg/core.py#helper", "ctx why pkg/core.py:1"):
         hook(acc, repo, "PostToolUse", caller, tool_name="Bash", tool_input={"command": command}, tool_response={"stdout": "ok"})
     hook(acc, repo, "Stop", caller)
     hook(acc, repo, "SessionEnd", caller)
     synthetic_session(acc, repo, quiet)
     acc.wait_ended(repo, caller)
     done = wait_for(lambda: (d := stats_session(acc, repo, caller)) and d["ctx_calls"] and d, "the session's ctx calls")
-    check(done["ctx_calls"] == {"code": 1, "impact": 1, "why#name": 2, "why": 1}, f"session ctx calls: {done['ctx_calls']}")
+    check(done["ctx_calls"] == {"map": 1, "code": 1, "impact": 1, "why#name": 2, "why": 1}, f"session ctx calls: {done['ctx_calls']}")
     queries = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]
     adoption = queries["adoption"]
-    check((adoption["sessions"], adoption["with_code"], adoption["with_impact"], adoption["with_why_name"]) == (2, 1, 1, 1),
+    check(tuple(adoption[k] for k in ("sessions", "with_map", "with_code", "with_impact", "with_why_name")) == (2, 1, 1, 1, 1),
           f"adoption: {adoption}")
-    check(queries["by_command"].get("code", 0) >= 2 and queries["by_command"].get("impact", 0) >= 1, f"queries by command: {queries['by_command']}")
+    check(queries["by_command"].get("map", 0) >= 3 and queries["by_command"].get("impact", 0) >= 1, f"queries by command: {queries['by_command']}")
     check(stats_data(acc, repo)["sessions"] == 2, "stats data lost a session")
-    return f"{py['files']} files and {py['symbols']} definitions match the outlines; doctor and changed-files follow an edit; adoption counts code, impact and why on a name"
+    return f"{py['files']} files and {py['symbols']} definitions counted; doctor and changed-files follow an edit; adoption counts map, the old commands and why on a name"
 
 
 @dataclass
@@ -509,14 +465,11 @@ class Scenario:
 
 
 SCENARIOS = [
-    Scenario("code-by-name", code_by_name, False, "ctx code on a name: exact first, kind, lines, class, limit, ignored and unsupported files (§4)"),
-    Scenario("code-outline", code_outline, False, "ctx code on a file: outline, imports, importers, --kind (§4)"),
-    Scenario("code-working-tree", code_working_tree, False, "answers match uncommitted edits, untracked and deleted files (§4)"),
-    Scenario("code-unparsable", code_unparsable, False, "a file that does not parse is flagged and keeps its definitions (§4)"),
-    Scenario("rebuild", rebuild, False, "deleting graph.db or ctx rebuild --graph loses nothing (§4, §7)"),
-    Scenario("impact", impact, False, "callers marked as name matches, tests, importers, co-change (§5)"),
-    Scenario("impact-depth", impact_depth_and_targets, False, "depth, ambiguous and unknown targets (§5)"),
-    Scenario("impact-sessions", impact_sessions, False, "sessions that changed the function, and files-only sessions (§5)"),
+    Scenario("working-tree", working_tree, False, "ctx why on a name matches uncommitted edits, untracked and deleted files"),
+    Scenario("unparsable", unparsable, False, "a file that does not parse is flagged and keeps its definitions"),
+    Scenario("rebuild", rebuild, False, "deleting graph.db or ctx rebuild --graph loses nothing (§7)"),
+    Scenario("map", change_map, False, "ctx map: reasons, tests apart, limit, ignored and unsupported files"),
+    Scenario("why-sessions", why_sessions, False, "sessions that changed the function, and on the map of its file"),
     Scenario("why-name", why_name, False, "ctx why on Class.method and #name, sessions after lines moved, ambiguity (§6)"),
     Scenario("freshness-branch", freshness_branch, False, "a branch switch refreshes the graph in the background (§7)"),
     Scenario("freshness-large", freshness_large, False, "a first call on a large repository answers within the budget, flagged incomplete (§7)"),
@@ -526,8 +479,8 @@ SCENARIOS = [
 ]
 
 MANUAL = [
-    "In VS Code, switch branches, then run `ctx code <name>` from the agent or a terminal: the answer carries no `graph-incomplete` (§7).",
-    "The `ctx` skill's text for `ctx code`, `ctx impact` and `ctx why` on a name reads correctly against real output (§9).",
+    "In VS Code, switch branches, then run `ctx map <file>` from the agent or a terminal: the answer carries no `graph-incomplete` (§7).",
+    "The `ctx` skill's text for `ctx map` and `ctx why` on a name reads correctly against real output (§9).",
 ]
 
 
