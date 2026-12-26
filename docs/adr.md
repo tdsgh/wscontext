@@ -1819,3 +1819,77 @@ another format. All starts share one claim file
 - Where a name is defined is left to Claude's own search. `ctx why <file>#<name>`
   still shows the sessions behind it.
 - Calls of the removed commands in an old log still count in `ctx stats`.
+
+### ADR-097 — The transcript adapter returns the user's words
+
+**Decision.** `user_words` in the adapter returns each sentence the user typed
+and each question the user answered, whole, with its time
+(src/wscontext/adapters/claude_code.py:569-608). Nothing else reads a transcript
+for this.
+
+**Implications.**
+- `origin` says who wrote a line. The text decides only where a line has no
+  `origin`; an interrupted request is left out in both cases
+  (src/wscontext/adapters/claude_code.py:136-142).
+- Sentences sent while Claude was working count.
+- Automatic messages, slash commands, refused questions and pasted blocks are
+  left out. Subagent transcripts are not read for this.
+- A turn whose prompt is automatic is marked, and `ctx why` does not show it
+  (src/wscontext/cli/why.py:124).
+
+### ADR-098 — A commit's reason is chosen by the words it shares with the commit
+
+**Decision.** The reason of a commit is at most two quotes of the user's words.
+They are the ones that share the most with the commit's message and paths,
+corrected for the length of the quote. When none shares enough, there is no
+reason (src/wscontext/index/reasons.py:158-181, 209-231). No model is called.
+
+**Implications.**
+- The words belong to a commit, not to a file or a line.
+- The words come from a time window that ends at the commit's author date and
+  starts at the session's previous commit
+  (src/wscontext/index/build.py:401-408, 411-465). An amend or a rebase keeps
+  that date. An earlier version of the commit is no previous commit, else the
+  window would be empty.
+- Commits of one session within 60 seconds of each other share the window.
+- When several sessions took part, each has its own window, and the best words of
+  all of them are used. An imported session counts only for the commits it is
+  linked to.
+- Only a commit with a checkpoint gets a reason. A commit known only by its
+  `AI-Session` line gets none.
+- A change to the rule or its values raises `RULE_VERSION`, and every reason is
+  chosen again (src/wscontext/index/reasons.py:17).
+
+### ADR-099 — Reasons are kept in the search index, in tables of their own
+
+**Decision.** Reasons are in two tables of `index/history.db`
+(src/wscontext/index/db.py:41-50). Every writer connection creates them, and the
+index schema version stays 8.
+
+**Implications.**
+- An update keeps the vectors of search by meaning.
+- The tables are derived. Nothing is shared, and `ctx rebuild` makes them again.
+- `ctx forget` removes the quotes of its session
+  (src/wscontext/index/build.py:141).
+- A read-only reader of an index without the tables gets no reason
+  (src/wscontext/index/reasons.py:234-248).
+
+**Guardrail.** A change to these tables does not raise the schema version: a new
+version deletes the vectors.
+
+### ADR-100 — The history hint is not built
+
+**Decision.** wscontext adds no history on its own when Claude changes code.
+`ctx why` is the one place that shows a reason. The hint of
+[wscontext-phase-8.md](wscontext-phase-8.md) § 7 missed the first limit of the
+check in § 4 ([roadmap.md](roadmap.md#stage-8--history-without-asking)).
+
+**Implications.**
+- There is no hook for it and no setting `retrieval.history_hint`.
+- In the check, a reason was nearly always about another part of its commit.
+  Anything that shows a reason next to one file or line has this limit.
+- A second try needs a new check on 40 new cases. The rule is not changed and run
+  again on the same cases.
+
+**Guardrail.** Do not build the hint without a check that meets the limits of
+§ 4.

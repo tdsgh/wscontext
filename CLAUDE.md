@@ -3,8 +3,8 @@
 
 A local harness for Claude Code that captures agent sessions, links them to Git
 commits, indexes them alongside a code graph, and gives the agent one search
-tool (`ctx`) over both. Stages 1 to 7 and the import stage are built. The current
-release is 0.9.0 (stage 7).
+tool (`ctx`) over both. Stages 1 to 8 and the import stage are built. The current
+release is 0.9.0 (stage 7). Version 0.10.0 (stage 8) is built, not released yet.
 The system itself is described in
 [docs/architecture.md](docs/architecture.md).
 
@@ -95,7 +95,7 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
 | See the stages after 0.7.0 and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
 | See the finished stages, up to 0.7.0 | [docs/hist/roadmap-0.7.0.md](docs/hist/roadmap-0.7.0.md) |
-| Read a stage's requirements | Finished stages, up to stage 7, are in [docs/hist/](docs/hist/). Stage 8 (not built yet): [docs/wscontext-phase-8.md](docs/wscontext-phase-8.md). Later stages are listed in [docs/roadmap.md](docs/roadmap.md) and have no requirements yet |
+| Read a stage's requirements | Finished stages, up to stage 7, are in [docs/hist/](docs/hist/). Stage 8 (built, not released yet): [docs/wscontext-phase-8.md](docs/wscontext-phase-8.md). Later stages are listed in [docs/roadmap.md](docs/roadmap.md) and have no requirements yet |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 

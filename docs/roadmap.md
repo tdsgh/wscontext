@@ -3,7 +3,7 @@
 **Status:** Draft, in review.
 
 The stages after release 0.7.0. Stage 6 is released as
-0.8.0, stage 7 as 0.9.0.
+0.8.0, stage 7 as 0.9.0. Stage 8 is built as 0.10.0 and is not released yet.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -11,7 +11,7 @@ Stages 1 to 5 are finished and kept as history in
 ## Goal
 
 > Install it, run `ctx init` once, and forget it. Every commit remembers why it
-> was made. Claude sees that reason when it plans a change or edits the code.
+> was made. Claude and you can see that reason with one command.
 
 Claude is the main user. The developer is the second user: search, `ctx why`
 and a short status report stay useful to a person.
@@ -70,7 +70,7 @@ Each one works fully without the other. Together they are more useful.
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
-| 8 | History without asking | Claude sees why code exists, without calling `ctx` | Requirements reviewed |
+| 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Built as 0.10.0, not released yet |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
@@ -235,6 +235,8 @@ and with 0.9.0.
 
 Bring the reason for existing code to Claude at the moment it needs it.
 
+**Planned:**
+
 - **A short hint** when Claude changes a file that has relevant history, with
   its edit tools or with a shell command.
 - **`ctx why` starts with the reason**, then shows the evidence.
@@ -248,6 +250,27 @@ sessions and judge whether the history would have changed them. If it rarely
 would, the hint is not built, and only `ctx why` is improved. The limits are in
 the stage document.
 
+**Result of the check, 2026-12-26: the hint is not built (→ ADR-100).**
+
+The check took 40 past changes to older code. Two reviewers judged each one.
+
+| | Result | Limit |
+|---|---|---|
+| Cases where the reason changes what would be done | 0 of 40 | at least 4 |
+| Cases where the reason misleads | 0 of 40, by the reviewers | at most 2 |
+
+- 30 of the 40 cases had a reason to show, 10 had none. All 80 answers were "no
+  effect".
+- The reasons were real decisions, but nearly always about another part of the
+  same commit. The words belong to a commit, not to a file.
+- The reviewers missed one point: in 3 cases, one of the two quoted answers had
+  been reversed later. A strict judge could count these 3 as misleading.
+- No case was left for the user to judge.
+
+**What is built:** `ctx why` starts with the reason and leaves out automatic
+messages. There is no hint and no setting for it. The gate and the questions
+below that are about the hint do not apply.
+
 **Answered:**
 
 - **Git notes.** Not used. Claude would rarely see them, and a rebase loses them
@@ -260,6 +283,18 @@ the stage document.
 inside their time budget.
 
 **Requirements:** [wscontext-phase-8.md](wscontext-phase-8.md), reviewed 2026-12-26.
+
+**Status:** built as 0.10.0 on 2026-12-26, not released yet.
+
+**Gate result, 2026-12-26**, for what was built:
+
+| Check | Result |
+|---|---|
+| Test suite | 1520 passed on the Mac and on Linux |
+| Repeats of the timing-sensitive tests | 5 runs of 193 tests, all green |
+| Free acceptance scripts, with the 4 new `stage8.py` scenarios | No script failed on the Mac or on Linux |
+| Speed on a large repository, 0.9.0 → 0.10.0 | Hooks and commits show no clear change. `ctx why`, first call after a commit, is about 50 ms slower (166 and 135 → 202 and 199 ms), because it updates the index first |
+| Paid scenarios, on the installed 0.10.0 | `plan_mode` passed ($0.27). The 13 older scenarios passed |
 
 ## Stage 9 — After the change
 

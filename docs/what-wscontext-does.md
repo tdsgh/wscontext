@@ -5,7 +5,8 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes release 0.9.0. The effects on quality, speed and cost
+This document describes version 0.10.0, which is not released yet. The current
+release is 0.9.0. The effects on quality, speed and cost
 are expected outcomes, not measured results. The benchmark runs of earlier
 versions are reported in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 
@@ -22,7 +23,8 @@ they win.
 - Only repositories that are set up are captured. In any other repository the
   hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
   as set up.
-- It runs on macOS, Linux and Windows 11. 0.9.0 is not tested on Windows.
+- It runs on macOS, Linux and Windows 11. 0.9.0 and 0.10.0 are not tested on
+  Windows.
   [README.md](../README.md#systems) says what was tested where.
 - From then on, every Claude Code session is captured and redacted
   automatically, including subagents and sessions from any worktree. Neither
@@ -37,8 +39,18 @@ they win.
 
 **The everyday commands**
 - `ctx init` sets up the repository.
-- `ctx why src/auth.py:42` shows the commits that last changed a line, the
-  sessions behind them, and the prompts that led to the change.
+- `ctx why src/auth.py:42` shows the commits that last changed a line. Each
+  commit starts with its reason: your own words from the session behind it,
+  quoted and dated. Then come the sessions and the prompts that led to the
+  change.
+  - The reason is a sentence you typed, or your answer to a question from Claude,
+    with the question. It is never reworded, and no model is called.
+  - It is picked by words shared with the commit message and file names. When
+    nothing matches, `ctx why` says that no reason was found.
+  - It belongs to the commit, so it may be about another file or line. You may
+    have changed your mind later.
+  - The prompts leave out automatic messages, such as the notice that a
+    background task finished.
 - `ctx find "<topic>"` answers "has this been done or discussed before?" It
   lists the past sessions, and the commits linked to them, that discuss the
   topic. You can narrow the list by branch, author, date, file or kind.
@@ -141,8 +153,8 @@ listed, searched or counted.
 ### Quality
 
 - **Better grounded changes.** The agent can check why code exists before
-  editing it (`ctx why`) and what else a change may touch (`ctx map`, and the
-  plan hint).
+  editing it (`ctx why`; nothing adds the reason on its own) and what else a
+  change may touch (`ctx map`, and the plan hint).
 - **Past work comes back when it matters.** With the first prompt of a session,
   the agent gets a short brief of past sessions that match it, and nothing when
   none matches well. A skill tells the agent when `ctx` can help (ADR-048,

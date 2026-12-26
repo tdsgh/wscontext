@@ -4,8 +4,9 @@
 What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
-Stages 1 to 7 and the import stage are built. § Stages tracks what each stage delivers.
-This document describes release 0.9.0, stage 7.
+Stages 1 to 8 and the import stage are built. § Stages tracks what each stage delivers.
+This document describes version 0.10.0, stage 8. It is not released yet; the
+current release is 0.9.0.
 
 ## Purpose and data flow
 
@@ -43,8 +44,8 @@ Goals:
 - Report statistics on collected data, code, Claude Code turns and `ctx` calls
   (→ ADR-018, ADR-080).
 - Never block the agent or a commit (→ ADR-009).
-- Run on macOS, Linux and Windows (→ ADR-020). Neither 0.8.0 nor 0.9.0 is
-  tested on Windows (→ ADR-085).
+- Run on macOS, Linux and Windows (→ ADR-020). Versions 0.8.0, 0.9.0 and 0.10.0
+  are not tested on Windows (→ ADR-085).
 
 Non-goals:
 
@@ -105,7 +106,7 @@ The store is split (→ ADR-004):
   records/sessions/<session-id>.json               normalized sessions            synced
   records/checkpoints/<sha>.json                   commit ↔ session links         synced
   records/decisions/, records/decision-events/     decision records of 0.7.0      synced, not read
-  index/history.db                                 FTS5 and vectors               derived
+  index/history.db                                 FTS5, vectors, reasons         derived
   index/graph.db                                   code graph                     derived
   index/graph.lock                                 graph writer lock              host-local
   index/graph.worker                               claim of the graph worker           host-local
@@ -297,11 +298,13 @@ folder records for the working tree of that folder
 
 - **Index.** One SQLite file, `index/history.db`. One FTS5 table holds
   exchanges (prompt, reply, tool calls) and linked commit messages
-  (src/wscontext/index/db.py:33-35). When a session's source changes, the whole
+  (src/wscontext/index/db.py:26-28). When a session's source changes, the whole
   session is re-indexed (src/wscontext/index/build.py:1-5). The capture worker
   re-indexes a session after each copy. The fetch worker refreshes the index
-  after a fetch that changed history. `ctx find` and `ctx dev eval` first index
-  any records the index does not have yet (→ ADR-010, ADR-013). `ctx rebuild`
+  after a fetch that changed history. `ctx find`, `ctx why` and `ctx dev eval`
+  first index any records the index does not have yet (→ ADR-010, ADR-013).
+  `ctx why` waits at most 2 seconds for another process that updates the index
+  (src/wscontext/cli/why.py:29, 144-157). `ctx rebuild`
   deletes the index and builds it again. The schema is version 8; another
   version recreates the file (src/wscontext/index/db.py:8).
 - **Ranking.** Word search: bm25 ranks a match in the prompt highest, then in
@@ -313,8 +316,8 @@ folder records for the working tree of that folder
   word fill the rest. A matching commit is listed right after the best-ranked
   session it is linked to (→ ADR-037) (src/wscontext/index/search.py:71-123).
 - **Sessions with no prompts.** `had_prompt` decides: `/clear` alone is no
-  prompt (src/wscontext/cli/data.py:135-153,
-  src/wscontext/adapters/claude_code.py:104-114). Such a session is left out of
+  prompt (src/wscontext/cli/data.py:136-154,
+  src/wscontext/adapters/claude_code.py:106-117). Such a session is left out of
   `ctx sessions`, `ctx find`, the prompt brief, the import offer and the counts.
   It is still stored and shared, and `ctx show` opens it. A running session is
   listed from its first prompt, and searchable from its first answer
@@ -355,9 +358,9 @@ folder records for the working tree of that folder
     index, it flags `meaning-partial`.
 - **Session titles.** A session's title is its first prompt with Claude Code's
   wrapper blocks removed, cut to 80 characters
-  (src/wscontext/index/build.py:26, 99-105). Claude Code's own `/clear` line is
+  (src/wscontext/index/build.py:31, 106-112). Claude Code's own `/clear` line is
   not a title, is not indexed, and `ctx why` does not show it as a prompt
-  (src/wscontext/index/build.py:83, src/wscontext/cli/why.py:109).
+  (src/wscontext/index/build.py:90, src/wscontext/cli/why.py:131).
 - **Idle sessions.** The `sweep` worker finalizes active sessions that have
   been idle longer than 120 minutes. Then it prunes `raw/`. A sweep that starts
   while another one runs does nothing (`sweep`,
@@ -375,6 +378,43 @@ folder records for the working tree of that folder
   headless, without wscontext and with it (→ ADR-047, ADR-084). The default
   subject is `eval/bench/`; `--subject DIR` picks another. It is not part of the
   offline suite.
+
+### Reasons and `ctx why`
+
+- **What `ctx why` shows.** For each commit: the reason, then the commit, the
+  sessions and the prompts before the commit
+  (src/wscontext/cli/why.py:178-203). The prompts are shown without wrapper
+  blocks, cut at 200 characters. Automatic messages are left out
+  (src/wscontext/cli/why.py:118-134).
+- **Reason lines.** A quote with its date, and for an answer the question Claude
+  asked. A commit with a session and no quote gets one line that says why there
+  is none: no words match, the index is busy, or the index does not cover the
+  commit (src/wscontext/cli/why.py:30-33, 160-175). `--json` has `reason` for
+  each commit.
+- **The user's words.** The adapter gives typed sentences and answered questions
+  (`user_words`, src/wscontext/adapters/claude_code.py:569-608; → ADR-097).
+  They are read from the main transcript copies, from the history ref when a
+  copy is pruned (src/wscontext/index/build.py:372-385).
+- **Which words count.** Those said after the session's previous commit and not
+  after this one, by author date (src/wscontext/index/build.py:401-408,
+  411-465; → ADR-098).
+- **How a reason is chosen.** Replies that only say to go on, and answers that
+  only approve a step, are dropped. A word shared with the commit's message or
+  paths counts more when few earlier commits have it, and more again when it is
+  in the subject line. The sum is corrected for the length of the quote. At most
+  two quotes above a fixed bar are kept, about 60 words together. The values are
+  fixed numbers in the code (src/wscontext/index/reasons.py:17-33, 119-136,
+  158-231).
+- **Where it is kept.** `history.db` has `reasons`, one row for each quote (sha,
+  rank, session, date, question, text), and `reason_basis`, one row for each
+  commit looked at, with or without quotes
+  (src/wscontext/index/db.py:41-50; → ADR-099).
+- **When it is made.** An index refresh chooses the reason of each commit that
+  has none or whose basis changed: the rule version, its sessions' transcripts
+  or their commits (src/wscontext/index/build.py:411-478). The capture worker,
+  the fetch worker, `ctx find` and `ctx why` refresh the index, so sessions
+  captured or imported before 0.10.0 get reasons too. A commit made in a running turn is
+  looked at again after the turn ends.
 
 ### Commands and settings
 
@@ -464,12 +504,12 @@ folder records for the working tree of that folder
   graph is missing or has another format (→ ADR-094). `graph/start.py` holds the
   claim and the start (src/wscontext/graph/start.py:30-59).
 - **Refresh.** `ctx map`, and `ctx why` on a name, refresh within a fixed time
-  budget of 5 seconds before they answer (src/wscontext/cli/data.py:164-195;
+  budget of 5 seconds before they answer (src/wscontext/cli/data.py:165-196;
   → ADR-041). While another process holds the graph lock, the command waits:
   for a first build up to the rest of that budget, and for a finished graph that
   is being refreshed at most 1 second. Then it answers from the graph as it is.
   The answer carries `graph-busy` or `graph-incomplete` when it may be missing
-  results (src/wscontext/cli/data.py:198).
+  results (src/wscontext/cli/data.py:199).
 - **Graph worker.** `python -m wscontext.graph.worker refresh <root>` runs a
   full refresh in its own process (src/wscontext/graph/worker.py:22-56;
   → ADR-039). `index/graph.worker` is its claim: while it is there, no second
@@ -581,21 +621,25 @@ Every record carries a schema version and the Git author who produced it.
 | History ref | Plumbing writer, union merge, fetch and push of `refs/wscontext/history` (→ ADR-007, ADR-008, ADR-031) | `src/wscontext/history/` | 1 |
 | Git hooks | Shims plus handlers for commit links, checkpoint, rewrite, push; chaining installer | `src/wscontext/githooks/` | 1 |
 | Stats | The one screen of `ctx stats`, and the developer views `data`, `turns`, `queries`, `hooks`, `code` and `session` (→ ADR-018, ADR-019, ADR-080) | `src/wscontext/stats/` | 1+ |
-| History index | SQLite FTS5, with vectors; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors) |
+| History index | SQLite FTS5, with vectors and reasons; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors), 8 (reasons) |
+| Reasons | The user's words behind each commit, shown by `ctx why` (→ ADR-098, ADR-099) | `src/wscontext/index/reasons.py`, `src/wscontext/index/build.py`, `src/wscontext/cli/why.py` | 8 |
+| Reason check | Picks past changes to older code and collects what a reviewer needs to judge each reason ([developing.md](developing.md)) | `acceptance/reason_check.py` | 8 |
 | Prompt brief | Related past sessions on a session's first prompt (→ ADR-048) | `src/wscontext/capture/brief.py` | 2 |
 | Eval | `ctx dev eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py` | 2 |
 | Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014, ADR-092); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039, ADR-094) | `src/wscontext/graph/` | 3 |
 | Change map and plan hint | One ranking, `ctx map`, and the hint after a plan is written (→ ADR-090, ADR-093) | `src/wscontext/graph/rank.py`, `src/wscontext/cli/map.py`, `src/wscontext/capture/plan_hint.py` | 7 |
 | Map replay | Replays finished plans against their commits and checks the limits of the ranking ([developing.md](developing.md#change-map)) | `acceptance/map_replay.py`, `eval/map/` | 7 |
 | Benchmark | The task set and its runner, without and with wscontext (→ ADR-047, ADR-084) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
-| Speed, system and release checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5, stage 6 and stage 7 scenarios; the replay of commit links ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py`, `acceptance/stage6.py`, `acceptance/stage7.py`, `acceptance/commit_links.py` | 5, 6, 7 |
+| Speed, system and release checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5 to stage 8 scenarios; the replay of commit links ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py`, `acceptance/stage6.py`, `acceptance/stage7.py`, `acceptance/stage8.py`, `acceptance/commit_links.py` | 5, 6, 7, 8 |
 | Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017, ADR-070) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
 
 ## Stages
 
 Stages 1 to 5 and the import stage are built and passed their acceptance gates
 (stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stages 6
-and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md).
+to 8 are built and passed their gates; they are in [roadmap.md](roadmap.md). In
+stage 8 the history hint failed the check before the build and was not built
+(→ ADR-100).
 
 | Stage | Delivers | Requirements | Status |
 |---|---|---|---|
@@ -607,6 +651,7 @@ and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md).
 | 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](hist/wscontext-phase-5.md) | built |
 | 6 — Slim down | Version 0.8.0: links to the sessions that took part, fewer parts, commands and settings, search by meaning apart, one-screen statistics, the import question in `ctx init` | [wscontext-phase-6.md](hist/wscontext-phase-6.md) | built |
 | 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](hist/wscontext-phase-7.md) | built |
+| 8 — History without asking | Version 0.10.0: `ctx why` starts with the reason behind a commit. No history hint | [wscontext-phase-8.md](wscontext-phase-8.md) | built, not released |
 
 ## Known issues / accepted debt
 
@@ -640,7 +685,7 @@ and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md).
   (→ ADR-088).
 - `ctx why` falls back to a regex match for the first definition of a name in
   a file the graph does not parse, or when the graph fails
-  (src/wscontext/cli/why.py:43).
+  (src/wscontext/cli/why.py:57-79, 303-304).
 - Removing a session after it was pushed requires rewriting and force-pushing
   the history branch (→ ADR-007).
 - Host squash-merges may drop `AI-Session` trailers; checkpoints then exist only
@@ -664,11 +709,18 @@ and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md).
   (src/wscontext/graph/rank.py:33).
 - No real Claude Code session has run on Linux. The offline suite and the
   unpaid acceptance scripts pass there.
-- Windows on ARM and Intel Macs have not been tried. Neither 0.8.0 nor 0.9.0 is
-  tested on Windows (→ ADR-085).
+- Windows on ARM and Intel Macs have not been tried. Versions 0.8.0, 0.9.0 and
+  0.10.0 are not tested on Windows (→ ADR-085).
 - A fetch or push worker holds no lock, so `ctx uninstall --data` cannot detect
   it. It can write files again; a second run removes them.
 - `ctx why` fails when Git's `i18n.logOutputEncoding` is not UTF-8.
+- A reason belongs to a commit, so it can be about another file of that commit.
+  An answer that the user reversed later can still be quoted (→ ADR-098).
+- Some pasted program output and some questions of the user pass as a reason.
+  Some decisions that Claude asked as "Should I ...?" are dropped as approvals
+  (src/wscontext/index/reasons.py:87-97).
+- Search, the prompt brief and `ctx map` still use automatic messages: they are
+  indexed, and one can be a session's title.
 - If `CLAUDE.md` had no final line end, `ctx init` and then `ctx uninstall`
   leave one.
 - `.claude-plugin/plugin.json` has no author field; plugin validation warns.
