@@ -68,7 +68,7 @@ Each one works fully without the other. Together they are more useful.
 | # | Stage | Result for the user | Status |
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
-| 7 | Change map | Claude sees what a planned change touches | Not started |
+| 7 | Change map | Claude sees what a planned change touches | Requirements in review: [wscontext-phase-7.md](wscontext-phase-7.md) |
 | 8 | History without asking | Claude sees why code exists, without calling `ctx` | Not started |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |

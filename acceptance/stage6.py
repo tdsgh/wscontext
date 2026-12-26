@@ -1,4 +1,4 @@
-"""Stage-6 acceptance run: docs/wscontext-phase-6.md §13 to §15 against the code of this working tree.
+"""Stage-6 acceptance run: docs/hist/wscontext-phase-6.md §13 to §15 against the code of this working tree.
 
     .venv/bin/python acceptance/stage6.py [--only NAME ...] [--no-claude] [--list] [--keep]
 

@@ -93,9 +93,9 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Install the plugin | [README.md](README.md) § Install and get a first answer |
 | Try a plugin change, test on Linux, run acceptance or the benchmark | [docs/developing.md](docs/developing.md) |
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
-| See stage 6, the next stages and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
+| See stage 7, the next stages and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
 | See the finished stages, up to 0.7.0 | [docs/hist/roadmap-0.7.0.md](docs/hist/roadmap-0.7.0.md) |
-| Read a stage's requirements | Finished stages, up to stage 5, are in [docs/hist/](docs/hist/). Stage 6 (released as 0.8.0): [docs/wscontext-phase-6.md](docs/wscontext-phase-6.md). Later stages are listed in [docs/roadmap.md](docs/roadmap.md) and have no requirements yet |
+| Read a stage's requirements | Finished stages, up to stage 6, are in [docs/hist/](docs/hist/). Stage 7 (draft): [docs/wscontext-phase-7.md](docs/wscontext-phase-7.md). Later stages are listed in [docs/roadmap.md](docs/roadmap.md) and have no requirements yet |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 
