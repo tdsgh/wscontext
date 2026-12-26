@@ -12,6 +12,8 @@ uv sync
 ```
 
 The suite runs offline. Test gates are in [CLAUDE.md](../CLAUDE.md) § Test gates.
+`uv sync` also installs the packages of search by meaning (the `meaning` group,
+`pyproject.toml`), so the suite needs no extra step and no model.
 
 ### Linux, in Docker
 
@@ -39,11 +41,43 @@ downloads once. It spends no API usage. Run nothing else at the same time.
 ### Search quality
 
 ```bash
-.venv/bin/ctx eval --words-only
+.venv/bin/ctx dev eval --words-only
 ```
 
 It scores search on the fixed corpus in `eval/stage2/`. `--words-only` loads no
 model.
+
+Without `--words-only` the model is needed. This downloads it into the Hugging
+Face cache in your home folder, and leaves the installed plugin's data folder
+alone:
+
+```bash
+bin/ctx --plugin-root "$PWD" --plugin-data ~/.cache/wscontext-dev meaning add
+.venv/bin/ctx dev eval
+```
+
+## Developer commands
+
+`ctx --help` does not list them.
+
+```bash
+.venv/bin/ctx dev eval                                  # score search
+.venv/bin/ctx dev stats data                            # or turns, queries, hooks, code
+.venv/bin/ctx dev stats session <session-id>
+```
+
+`ctx dev stats` takes `--since 7d` and `--json`.
+
+## Commit links on past commits
+
+```bash
+.venv/bin/python acceptance/commit_links.py --known acceptance/commit_links_known.txt
+```
+
+It applies the commit-link rule to the linked commits of a repository (`--repo`,
+default: this one), from its stored sessions. It reads only and spends no API
+usage. It exits 1 when a commit loses every session it links to today and
+`--known` does not list it.
 
 ## Acceptance runs
 
@@ -62,9 +96,19 @@ needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
 
 Without `--no-claude` a run spends API usage.
 
+The `stage4.py` scenarios about search by meaning report SKIP unless the model is
+on the machine and `ctx meaning add` was run for the plugin's data folder.
+
 ## Benchmark
 
-The benchmark runs each task with retrieval off and on.
+The benchmark runs each task twice:
+
+- **on:** the plugin is enabled, the store holds the subject's recorded sessions,
+  and `CLAUDE.md` has the wscontext block;
+- **off:** no plugin, no block, no store, history ref or Git hooks, and no
+  `AI-Session` lines in the commit messages.
+
+Reports made with another "off" side do not compare.
 
 ```bash
 .venv/bin/python acceptance/benchmark.py --list           # the tasks
@@ -76,13 +120,16 @@ The benchmark runs each task with retrieval off and on.
 `--tasks A,B` picks tasks. `--max-budget-usd` caps each session. `--subject DIR`
 names a folder with the tasks, checks and reports; the default is `eval/bench/`.
 The report goes to `<subject>/runs/`. It is written after the last session, so a
-run that is killed loses its results.
+run that is killed loses its results. Run nothing else heavy at the same time,
+and never two benchmarks at once: a slow computer can mark a good solution as
+failed.
 
 ## Try a plugin change
 
-- A local-folder marketplace runs the plugin straight from the folder. Change
-  the version in `.claude-plugin/plugin.json` to make an installed plugin take
-  the change.
+- A local-folder marketplace runs the plugin straight from the folder. The
+  launcher rebuilds the environment when `uv.lock`, `.claude-plugin/plugin.json`
+  or the `meaning` marker changes. A change under `src/` alone does not rebuild
+  it: change the version in `plugin.json`.
 - To test an update like a user gets it, use a Git-backed marketplace: a local
   `marketplace.json` whose plugin source is
   `{"source": "url", "url": "file:///.../wscontext.git"}`. It installs into

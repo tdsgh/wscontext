@@ -1,5 +1,97 @@
 # Changelog
 
+## 0.8.0 - 2026-12-26
+
+A smaller wscontext: fewer parts, commands and settings, and more exact commit
+links.
+
+### Action needed if you used 0.7.0
+
+1. **Finish your open Claude Code sessions before you update**, and do not resume
+   old shared sessions after it. A shared session that goes on after the update
+   can keep an older copy in the shared history.
+2. [Update the plugin](README.md#update-to-a-newer-version).
+3. **Run `ctx init` again** in each repository. It replaces the `CLAUDE.md` block
+   with the new one. `ctx doctor` says when the block is old.
+4. **Add search by meaning again** with `ctx meaning add`, if you used it. It is
+   no longer part of the normal install. Without it, `ctx find` matches words
+   only.
+
+The update deletes no captured session, commit link or decision record. An old
+settings file or an old `CLAUDE.md` block causes no error.
+
+### Removed
+
+- **The session-start brief** and the `ctx brief` command. A new session no longer
+  gets a list of recent work, also not after `/clear` or compaction. The
+  first-prompt brief and the notices stay.
+- **Search in Markdown documents.** `ctx find` searches sessions and commits, and
+  `ctx import` offers sessions only. Your documents are not changed.
+- **Decision records**, with the `ctx decisions` and `ctx distill` commands. No
+  part of wscontext spends Claude usage by itself any more, also where this was
+  switched on. Records that exist stay in the stored history, and accepted ones
+  stay in `.wscontext/decisions/`. wscontext does not read them. With sharing on,
+  records in the history are still shared. `ctx forget` and
+  `ctx uninstall --data` still delete records made from the removed data.
+- `ctx eval` and the detailed views of `ctx stats`. They are developer tools now:
+  `ctx dev eval` and `ctx dev stats`.
+
+### Settings that have no effect any more
+
+wscontext now reads six settings: `[redaction] extra_patterns`, `[sync] remote`,
+`[retention] raw_days`, `[capture] tool_result_max_chars`,
+`[retrieval] prompt_brief` and `[graph] exclude`. Every other value is fixed. Your
+settings file is not rewritten, and `ctx doctor` names the settings that it
+ignores, changed ones first.
+
+| Section | Ignored settings |
+|---|---|
+| `[capture]` | `precompact_snapshot`, `stale_session_minutes` |
+| `[retrieval]` | `enabled`, `brief` |
+| `[sync]` | `fetch_throttle_seconds` |
+| `[hooks]` | `time_budget_ms` |
+| `[logs]` | `max_bytes` |
+| `[store]` | `session_warn_bytes`, `store_warn_bytes` |
+| `[graph]` | `languages`, `query_budget_ms`, `cochange_commits` |
+| `[documents]` | `paths` |
+| `[distill]` | all |
+| `[search]` | all |
+
+`[retrieval] enabled = false` no longer switches search off. It only keeps the
+first-prompt brief off.
+
+### Changed
+
+- **Commit links.** A commit is linked to the session that made it, and to each
+  session that edited a file in it, if that edit was not committed yet. A session
+  that is only open gets no link. This also works for a commit that you make outside Claude Code. Existing
+  links do not change.
+- `ctx init` asks whether to add earlier sessions of the repository.
+- `ctx stats` is one screen: is it working, what was captured, was it used.
+- `ctx --help` shows the everyday commands first.
+- Sessions with no prompts are not listed, searched or counted. `ctx show` still
+  opens them.
+- Claude is no longer told to run `ctx` before it changes or searches code. It is
+  told that `ctx` results are history, and that code and documents win.
+- The normal install is much smaller: the plugin's Python environment takes 7 MB
+  on a Mac, down from 164 MB.
+
+### Added
+
+- `ctx meaning add` and `ctx meaning remove`.
+- `ctx doctor` and `ctx stats` warn when recent Claude Code transcripts hold
+  entries that wscontext does not know.
+
+### Fixed
+
+- Tool calls made while Claude's shell was in a folder inside `.git/` are
+  captured.
+- `ctx forget` also removes the session's text from the search index.
+
+### Systems
+
+0.8.0 is not tested on Windows. 0.7.0 was.
+
 ## 0.7.0 - 2026-12-24
 
 The first published release. It installs from GitHub
