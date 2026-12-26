@@ -56,16 +56,25 @@ def test_skills_state_their_triggers():
         assert front and front[1] == name and front[2].startswith("Use ")
 
 
-def test_skill_text_covers_search_and_the_new_figures():
+def test_skill_text_covers_search_and_the_one_screen():
     ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
-    assert "before starting on a topic" in description and "done or discussed before" in description
-    assert len(description) < 1536
-    for command in ("ctx find", "ctx brief", "ctx rebuild", "ctx eval"):
+    assert "done or discussed before" in description and len(description) < 1536
+    for command in ("ctx find", "ctx show", "ctx rebuild", "--kind session|commit]"):
         assert command in ctx
     stats = (ROOT / "skills" / "stats" / "SKILL.md").read_text()
-    for figure in ("stored volume", "size warnings", "the search", "retrieval switch"):
-        assert figure in stats
+    for part in ("`Working`", "`Captured`", "`Used`", "`Problem`", "unknown transcript entries"):
+        assert part in stats
+
+
+def test_skills_state_how_far_to_trust_results_and_order_no_ctx_call():
+    ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
+    assert "captured and linked to commits" in ctx
+    assert "the code and the documents win. Say that they disagree." in ctx
+    for name in ("ctx", "init", "stats"):
+        text = " ".join((ROOT / "skills" / name / "SKILL.md").read_text().lower().split())
+        assert not re.search(r"\buse (it )?before\b|\bbefore [^.]*\brun `ctx", text), name
+    assert "Never answer for the user" in (ROOT / "skills" / "init" / "SKILL.md").read_text()
 
 
 def test_plugin_version_is_0_7_0():
@@ -79,7 +88,7 @@ def test_skill_text_covers_the_graph_commands():
     assert "where something is defined" in description and "what a change affects" in description
     assert len(description) < 1536
     for text in ("ctx code <name|path>", "ctx impact <target>", "ctx why #<name>", "ctx rebuild [--index | --graph]",
-                 "name match", "graph-incomplete", "switched off"):
+                 "name match", "graph-incomplete"):
         assert text in ctx
 
 
@@ -492,11 +501,11 @@ def test_an_interrupted_add_changes_nothing(meaning, adding):
     assert process.returncode == 130 and meaning[1]() == (False, False, False)
 
 
-def test_skill_text_covers_decisions_and_distilling():
+def test_skill_text_covers_why_and_the_search_flags():
     ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
     assert "decided and why" in description and len(description) < 1536
-    for text in ("ctx decisions", "ctx distill", "--kind session|commit|document|decision", "ask the user",
-                 "code-changed", "code-gone", "meaning-off", "meaning-partial", "distill-spend"):
+    for text in ("meaning-off", "meaning-partial", "ctx meaning add"):
         assert text in ctx
-    assert "`decisions`" in (ROOT / "skills" / "stats" / "SKILL.md").read_text()
+    for gone in ("decision record", "ctx distill", "ctx decisions", "distill-spend", "code-changed"):
+        assert gone not in ctx

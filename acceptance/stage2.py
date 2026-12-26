@@ -208,13 +208,14 @@ def triggers(acc: Acc) -> str:
     (repo / "CLAUDE.md").write_text(f"# mine\n\n{old}\ntrailing text\n")
     acc.ctx(repo, "init")
     text = (repo / "CLAUDE.md").read_text()
-    check(all(f"`ctx {c} " in text for c in ("why", "find", "code", "impact")), "the re-initialized block lacks a trigger")
+    check(all(f"`ctx {c} " in text for c in ("why", "find", "show")), "the re-initialized block lacks a command")
+    check("Before " not in text and " run `ctx" not in text, f"the block still orders a ctx call: {text!r}")
     check(text.count("<!-- wscontext:begin -->") == 1, "re-init duplicated the block")
     check(text.startswith("# mine") and text.rstrip().endswith("trailing text"), f"own text around the block lost: {text!r}")
     check(len(text.split("<!-- wscontext:begin -->")[1].split("<!-- wscontext:end -->")[0]) < 600, "the block grew into a manual")
     item = doctor_item(acc, repo, "claude.md block")
     check(item["status"] == "ok", f"doctor on the upgraded block: {item}")
-    return "re-init replaced a stage-1 block in place with the search trigger, kept the text around it, doctor ok"
+    return "re-init replaced a stage-1 block in place with the block that names the commands, kept the text around it, doctor ok"
 
 
 def idle(acc: Acc) -> str:
@@ -411,7 +412,6 @@ SCENARIOS = [
 
 MANUAL = [
     "A VS Code conversation closed without ending is listed as finalized after the idle window, on the next ctx call or commit (§7).",
-    "The agent runs `ctx find` before starting on a topic, prompted by the CLAUDE.md block and the ctx skill (§6).",
 ]
 
 

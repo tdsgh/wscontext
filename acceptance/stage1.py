@@ -150,7 +150,8 @@ class Acc:
     def run(self, cmd: list[str], cwd: Path, stdin: str | None = None, timeout: float = 120,
             env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         # bytes: in text mode Windows sends `\n` as `\r\n`, and Git reads the `\r` as part of a path
-        done = subprocess.run(cmd, cwd=cwd, input=None if stdin is None else stdin.encode("utf-8"),
+        # never the terminal of whoever runs the script: `ctx init` would ask its question there
+        done = subprocess.run(cmd, cwd=cwd, input=(stdin or "").encode("utf-8"),
                               capture_output=True, timeout=timeout, env={**self.env, **(env or {})})
         done.stdout, done.stderr = (out.decode("utf-8").replace("\r\n", "\n") for out in (done.stdout, done.stderr))
         return done
@@ -623,7 +624,6 @@ MANUAL = [
     "A commit made from an IDE source-control panel, of a file a session edited, carries the trailer (§6).",
     "Compaction in a long interactive session leaves one stored copy of it (§5), unless capture-compaction passed.",
     "Enable the plugin for the team by hand in committed project settings; a teammate without it commits normally (§4).",
-    "The agent actually runs `ctx why` before changing unfamiliar code, prompted by the CLAUDE.md block and the ctx skill (§7).",
 ]
 
 

@@ -125,9 +125,6 @@ def test_dev_without_a_tool_lists_them(capsys):
 
 # `ctx name` in backticks, after a `!`, or in a usage line; `ctx dev name` and `ctx stats view` whole
 _NAMED = re.compile(r"(?:`!?|^)ctx ((?:dev |stats (?=[a-z]))?[a-z][a-z-]*)", re.M)
-# skills still name these; WP10 rewrites the skills, and this set goes to empty with it
-STALE_IN_SKILLS = {"brief", "decisions", "distill", "eval", "stats decisions"}
-
 
 def _unknown(texts) -> set[str]:
     known = {*ctx_main.COMMANDS, "dev", *(f"dev {name}" for name in ctx_main.DEV), "hook",
@@ -148,7 +145,9 @@ def test_every_command_a_message_or_the_help_names_exists():
 
 def test_every_command_the_skills_name_exists():
     skills = [p.read_text(encoding="utf-8") for p in (ROOT / "skills").rglob("SKILL.md")]
-    assert _unknown(skills) == STALE_IN_SKILLS
+    assert _unknown(skills) == set()
+    # `ctx stats` takes no view any more; `_NAMED` does not see a placeholder such as `[view]`
+    assert not [text for text in skills if re.search(r"ctx stats [\[<]", text)]
 
 
 def test_a_command_imports_only_its_own_module(world):

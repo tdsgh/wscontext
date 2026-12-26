@@ -440,20 +440,27 @@ def stats_apart(acc: ImportAcc) -> str:
 def init_line(acc: ImportAcc) -> str:
     quiet = acc.repo("init-quiet")
     out = acc.ctx(quiet, "init").stdout
-    check("Past work found" not in out, f"init with nothing to find printed the line: {out[-300:]}")
+    check("earlier Claude Code session" not in out and "Add them?" not in out,
+          f"init with nothing to find asked about past sessions: {out[-300:]}")
     repo = acc.repo("init-line")
     sid = new_sid()
     transcript(acc, repo, sid, "work before ctx was set up")
     out = acc.ctx(repo, "init").stdout
-    line = "Past work found: 1 session. Run `ctx import` to see it."
-    check(line in out, f"init prints no singular found line for one session: {out[-400:]}")
-    last = out.rstrip().splitlines()
-    check(last[-1] == line, f"the found line does not close init: {last[-2:]}")
+    token = preview(acc, repo)["token"]
+    check("Found 1 earlier Claude Code session of this repository, from " in out,
+          f"init does not say how many sessions there are and from when: {out[-400:]}")
+    last = [line.strip() for line in out.rstrip().splitlines()[-2:]]
+    wanted = [f"Yes: `ctx import --offer {token} --all`", f"No:  `ctx import --offer {token} --not-now`"]
+    check(last == wanted, f"init without a terminal does not end with the two commands: {last}")
     check(not records(acc, repo), "init wrote a session record")
     check(not (acc.store(repo) / "raw" / "sessions").exists() or not list((acc.store(repo) / "raw" / "sessions").iterdir()),
           "init copied a transcript")
     check(offered_ids(preview(acc, repo)) == [sid], "the session is not offered after init")
-    return f"init printed {line!r} as its last line and imported nothing; none when nothing is found"
+    acc.ctx(repo, "import", "--offer", token, "--not-now")
+    out = acc.ctx(repo, "init").stdout
+    check("Add them?" not in out, f"init asked again after --not-now: {out[-400:]}")
+    check(offered_ids(preview(acc, repo)) == [sid], "ctx import no longer offers the session after --not-now")
+    return "init without a terminal added nothing and named both commands; after --not-now it did not ask again"
 
 
 @dataclass
@@ -474,7 +481,7 @@ SCENARIOS = [
     Scenario("show_and_why", show_and_why, False, "sessions, show, find, why and impact show the imported session and its mark (§4, §5)"),
     Scenario("sync_shared", sync_shared, False, "clone B is not offered what clone A imported and pushed (§4, §9)"),
     Scenario("stats_apart", stats_apart, False, "stats data counts imported sessions; adoption is unchanged (§9)"),
-    Scenario("init_line", init_line, False, "ctx init prints the found line and imports nothing (§7)"),
+    Scenario("init_line", init_line, False, "ctx init without a terminal imports nothing and names both answers (§7)"),
 ]
 
 MANUAL = [

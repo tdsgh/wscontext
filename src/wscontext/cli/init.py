@@ -1,7 +1,8 @@
 """`ctx init`: wire a repository for wscontext. Runs only when the user asks for it.
 
 Creates `.wscontext/config.toml`, chains the Git hooks, adds the CLAUDE.md block and
-switches capture on in the clone's Git config.
+switches capture on in the clone's Git config. Then, when Claude Code still has earlier
+sessions of the repository, asks whether to add them; only a clear yes adds one (D9).
 The Git hooks call a stable launcher in the plugin data directory, not the versioned
 plugin cache: `<data>/plugin-root` always names the newest plugin root, because every
 launcher run refreshes it, so an update does not strand the hooks.
@@ -9,10 +10,12 @@ launcher run refreshes it, so an update does not strand the hooks.
 
 import os
 import re
+import sys
 from pathlib import Path
 
 from wscontext.capture import importer
 from wscontext.capture.state import CAPTURE_KEY
+from wscontext.cli.import_ import summary_reply
 from wscontext.cli.output import Reply, error
 from wscontext.config import Config, load_config
 from wscontext.githooks.install import install
@@ -26,15 +29,13 @@ BLOCK_END = "<!-- wscontext:end -->"
 
 
 def claude_block() -> str:
-    """The CLAUDE.md block: triggers only."""
+    """The CLAUDE.md block: what `ctx` holds and how far to trust it, with no order to run it."""
     return (f"{BLOCK_BEGIN}\n## wscontext\n\n"
-            "Past agent sessions in this repository are captured and linked to commits.\n"
-            "Before changing code you did not write, run `ctx why <file>:<line>` to see the\n"
-            "session that produced it.\n"
-            "Before starting on a topic, or when asked whether something was done or\n"
-            "discussed before, run `ctx find <words>`.\n"
-            "Before searching for where something is defined, run `ctx code <name>`.\n"
-            "Before changing a function that other code calls, run `ctx impact <name>`.\n"
+            "Past Claude Code sessions in this repository are captured and linked to commits.\n"
+            "`ctx why <file>:<line>` shows the session behind a line, `ctx find <words>`\n"
+            "searches past sessions and commits, and `ctx show <id>` opens one.\n"
+            "These results are history. When they disagree with the code or the project's\n"
+            "documents, the code and the documents win. Say that they disagree.\n"
             f"{BLOCK_END}\n")
 
 
@@ -164,9 +165,39 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     lines.append("Run `ctx doctor` to check the setup.")
     try:
         offer = importer.find(store, configured)
+        asked = importer.asked(store)
     except Exception:  # a failed read-only search adds nothing and keeps the exit code
-        offer = None
-    if offer and offer.items:
-        n = len(offer.sessions)
-        lines.append(f"Past work found: {n} session{'s' * (n != 1)}. Run `ctx import` to see it.")
+        return Reply("\n".join(lines), code, report=True)
+    new = {n: s for n, s in enumerate(offer.sessions, 1) if s.transcript.session_id not in asked}
+    if not new:
+        return Reply("\n".join(lines), code, report=True)
+    days = sorted(s.started_at[:10] for s in new.values() if s.started_at)
+    period = "" if not days else (f", from {days[0]}" if days[0] == days[-1] else
+                                  f", from {days[0]} to {days[-1]}")
+    lines.append(f"Found {len(new)} earlier Claude Code session{'s' * (len(new) != 1)} "
+                 f"of this repository{period}.")
+    answer = None
+    if not args.json and sys.stdin is not None and sys.stdin.isatty():
+        print("\n".join(lines), flush=True)  # the setup report comes before the question
+        lines = []
+        try:
+            answer = input("Add them? [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+    if answer is None:
+        # `--all` would also add sessions the user already said no to
+        yes = "--all" if len(new) == len(offer.sessions) else f"--take {','.join(map(str, new))}"
+        lines += ["Add them? Nothing was added, because no answer could be read here.",
+                  f"  Yes: `ctx import --offer {offer.token} {yes}`",
+                  f"  No:  `ctx import --offer {offer.token} --not-now`"]
+    elif answer.strip().lower() in ("y", "yes"):
+        added = summary_reply(configured, importer.run(store, configured, offer, list(new.values()), []),
+                              args.json)
+        lines.append(added.text)
+        code = code or added.code
+    else:
+        importer.remember_asked(store, configured, list(new.values()))
+        lines.append("Nothing was added. `ctx init` will not ask about "
+                     f"{'this session' if len(new) == 1 else 'these sessions'} again; "
+                     "`ctx import` still offers " + ("it." if len(new) == 1 else "them."))
     return Reply("\n".join(lines), code, report=True)

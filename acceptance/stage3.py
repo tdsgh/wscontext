@@ -2,13 +2,12 @@
 
     .venv/bin/python acceptance/stage3.py [--only NAME ...] [--no-claude] [--list] [--keep]
 
-Not part of the offline suite (pytest never collects `acceptance/`). One scenario drives a real
-session through headless Claude Code (`claude -p`) and spends API usage; `--no-claude` runs only the
-ones that do not. The others drive the real `ctx` commands, real Git and the real hook entrypoint
-with hand-written hook inputs and transcripts, as stages 1 and 2 do. Every repository lives under
+Not part of the offline suite (pytest never collects `acceptance/`). No scenario starts Claude
+Code, so the run spends nothing. They drive the real `ctx` commands, real Git and the real hook
+entrypoint with hand-written hook inputs and transcripts, as stages 1 and 2 do. Every repository lives under
 one temporary directory; `ctx init` and `ctx rebuild` only ever target paths inside it.
 
-It reuses the plugin lookup, the headless-session driver and the throwaway-repository helpers of
+It reuses the plugin lookup and the throwaway-repository helpers of
 `stage1.py` and `stage2.py`, which sit beside it, and runs `ctx` through the installed plugin's own
 launcher. It does not run those two scripts; the stage gate runs them separately, unchanged.
 """
@@ -501,25 +500,6 @@ def stats_code(acc: Acc) -> str:
     return f"{py['files']} files and {py['symbols']} definitions match the outlines; doctor and changed-files follow an edit; adoption counts code, impact and why on a name"
 
 
-def adoption(acc: Acc) -> str:
-    repo = python_repo(acc, "adoption")
-    name = "settle_" + uuid.uuid4().hex[:8]
-    write(repo, "pkg/billing.py", f"def {name}(invoice):\n    return invoice\n")
-    commit_all(acc, repo, "billing")
-    acc.ctx(repo, "code", name)  # the graph is built; the session pays for the answer, not the build
-    prompt = f"In this repository, where is `{name}` defined? Answer with the file path and the line number only."
-    done = acc.claude(repo, prompt, tools="Read Bash(ctx:*) Bash(git status:*)")
-    check(not done.is_error, f"claude reported an error: {done.text[:300]}")
-    check("pkg/billing.py" in done.text, f"the answer does not name the file: {done.text[:200]}")
-    acc.wait_ended(repo, done.session_id)
-    record = wait_for(lambda: (d := stats_session(acc, repo, done.session_id)) and d["ended_by"] and d, "the session record")
-    calls = record["ctx_calls"]
-    check(calls.get("code", 0) >= 1, f"the session did not call ctx code (tools used: {done.tools}, ctx calls: {calls})")
-    adopted = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
-    check(adopted["with_code"] == 1, f"adoption does not count the session: {adopted}")
-    return f"asked where {name} is defined, the session ran ctx code {calls['code']} time(s); tools {done.tools}"
-
-
 @dataclass
 class Scenario:
     name: str
@@ -543,12 +523,10 @@ SCENARIOS = [
     Scenario("languages", languages, False, "TypeScript and JavaScript: kinds, imports, callers (§8)"),
     Scenario("tool-names", search_tool_names, False, "a tool's name no longer makes a session match (§12)"),
     Scenario("stats-code", stats_code, False, "ctx dev stats code and doctor agree with the run; adoption counts (§13)"),
-    Scenario("adoption", adoption, True, "a headless session asked where something is defined calls ctx code (§9, §13)"),
 ]
 
 MANUAL = [
     "In VS Code, switch branches, then run `ctx code <name>` from the agent or a terminal: the answer carries no `graph-incomplete` (§7).",
-    "The agent runs `ctx impact` before changing a function that other code calls, prompted by the CLAUDE.md block and the ctx skill (§9).",
     "The `ctx` skill's text for `ctx code`, `ctx impact` and `ctx why` on a name reads correctly against real output (§9).",
 ]
 

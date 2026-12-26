@@ -24,6 +24,8 @@ def add_arguments(parser) -> None:
     chosen = parser.add_mutually_exclusive_group()
     chosen.add_argument("--all", action="store_true", help="import every offered session")
     chosen.add_argument("--take", metavar="N,N-N", help="import these item numbers")
+    chosen.add_argument("--not-now", action="store_true",
+                        help="add nothing, and stop `ctx init` asking about the offered sessions")
     parser.add_argument("--decline", metavar="N,N-N",
                         help="never offer these item numbers again")
 
@@ -92,7 +94,7 @@ def _note(store: StorePaths, offer: importer.Offer, command: str) -> str:
     return "\n".join(lines)
 
 
-def _summary(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
+def summary_reply(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
     failed = bool(summary.errors)
     if as_json:
         return Reply(json.dumps({
@@ -113,11 +115,11 @@ def _summary(config: Config, summary: importer.Summary, as_json: bool) -> Reply:
 def run(args, store: StorePaths, config: Config) -> Reply:
     if not (store.root / ".wscontext" / "config.toml").is_file():
         return error(NOT_SET_UP, args.json)
-    writes = args.all or args.take or args.decline
+    writes = args.all or args.take or args.decline or args.not_now
     if writes and not args.offer:
         return error("choosing items needs --offer TOKEN from a preview", args.json)
     if args.offer and not writes:
-        return error("--offer needs --all, --take or --decline", args.json)
+        return error("--offer needs --all, --take, --decline or --not-now", args.json)
     offer = importer.find(store, config, include_declined=args.declined)
     if not writes:
         if not offer.items:
@@ -138,6 +140,14 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         return Reply(text, results=len(offer.items))
     if args.offer != offer.token:
         return error(STALE, args.json)
+    if args.not_now:
+        if args.decline:
+            return error("--not-now adds and declines nothing; drop --decline", args.json)
+        importer.remember_asked(store, config, offer.sessions)
+        note = (f"Nothing was added. `ctx init` will not ask about {_count(len(offer.sessions), 'session')} again; "
+                f"`ctx import` still offers {'it' if len(offer.sessions) == 1 else 'them'}.")
+        return Reply(json.dumps({"command": "ctx import", "asked": [s.transcript.session_id for s in offer.sessions],
+                                 "note": note}, indent=2) if args.json else note, report=True)
     items = offer.items
     try:
         declined = [items[n - 1] for n in numbers(args.decline, len(items), "--decline")] \
@@ -150,4 +160,4 @@ def run(args, store: StorePaths, config: Config) -> Reply:
             raise ValueError("an item cannot be both taken and declined")
     except ValueError as e:
         return error(str(e), args.json)
-    return _summary(config, importer.run(store, config, offer, taken, declined), args.json)
+    return summary_reply(config, importer.run(store, config, offer, taken, declined), args.json)

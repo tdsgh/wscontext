@@ -114,6 +114,21 @@ def _declined(store: StorePaths) -> dict:
     return sessions if isinstance(sessions, dict) else {}
 
 
+def asked(store: StorePaths) -> set[str]:
+    """The sessions `ctx init` was told not to add. `ctx import` still offers them."""
+    sessions = read_json(state_path(store)).get("asked_sessions")
+    return set(sessions) if isinstance(sessions, dict) else set()
+
+
+def remember_asked(store: StorePaths, config: Config, sessions: list["OfferedSession"]) -> None:
+    def remember(d: dict) -> None:
+        entries = d.get("asked_sessions") if isinstance(d.get("asked_sessions"), dict) else {}
+        stamp = now_iso()
+        d["asked_sessions"] = entries | {s.transcript.session_id: stamp for s in sessions}
+
+    update_json(state_path(store), remember, config)
+
+
 def _norm(path) -> PurePath:
     return PurePath(os.path.normcase(Path(path).resolve()))
 

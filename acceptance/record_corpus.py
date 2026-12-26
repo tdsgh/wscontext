@@ -79,8 +79,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "eval" / "stage2"
 IDENTITY = ("Corpus Recorder", "corpus@example.invalid")
 KINDS = {"feature", "rejected", "bugfix", "refactor"}
-# the stories run their own code to measure and test it, look around, and use ctx as the
-# CLAUDE.md block ctx init writes tells them to; a compound command needs every part allowed
+# the stories run their own code to measure and test it, look around, and may use ctx, which the
+# CLAUDE.md block ctx init writes names; a compound command needs every part allowed
 STORY_TOOLS = TOOLS + "".join(f" Bash({c}:*)" for c in (
     "python3", "ctx", "ls", "cat", "head", "tail", "grep", "find", "pwd", "wc",
     "git log", "git diff", "git show", "git rm", "git mv"))

@@ -1,5 +1,7 @@
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -577,17 +579,27 @@ def test_doctor_stale_tracking_refs_and_the_history_move(shared_remote, opts, mo
     assert f"[  OK] history ref: {HISTORY_REF}" in out
 
 
-def test_doctor_flags_a_block_without_the_graph_triggers(repo, opts, capsys):
-    ctx(capsys, *opts, "init")
+def test_doctor_flags_the_block_of_0_7_0_and_init_replaces_it(repo, opts, capsys):
     claude = repo / "CLAUDE.md"
-    lines = claude.read_text().splitlines(keepends=True)
-    claude.write_text("".join(x for x in lines if "`ctx code " not in x and "`ctx impact " not in x))
+    claude.write_text(f"{ctx_init.BLOCK_BEGIN}\n## wscontext\n\n"
+                      "Before changing code you did not write, run `ctx why <file>:<line>` to see the\n"
+                      f"session that produced it.\n{ctx_init.BLOCK_END}\n")
+    (repo / ".wscontext").mkdir()
+    (repo / ".wscontext" / "config.toml").write_text(ctx_init.default_config_toml())
     _, out, _ = ctx(capsys, *opts, "doctor")
     line = _doctor_line(out, "claude.md block")
     assert line.startswith("[WARN]") and "out of date" in line
-    ctx(capsys, *opts, "init")
+    assert "run `ctx init` in this repository, which replaces it" in out
+    assert "CLAUDE.md block updated" in ctx(capsys, *opts, "init")[1]
     _, out, _ = ctx(capsys, *opts, "doctor")
     assert _doctor_line(out, "claude.md block").startswith("[  OK]")
+
+
+def test_the_block_states_and_does_not_order():
+    block = " ".join(ctx_init.claude_block().split())
+    assert "captured and linked to commits" in block
+    assert "the code and the documents win. Say that they disagree." in block
+    assert not re.search(r"before (you|changing|starting|searching)|run `ctx", block.lower())
 
 
 def test_doctor_reports_the_parser_languages_and_graph(repo, opts, capsys):
@@ -615,29 +627,144 @@ def test_doctor_reports_a_language_whose_grammar_is_unavailable(repo, opts, caps
     assert line.startswith("[WARN]") and "grammar is unavailable" in line
 
 
-def test_init_reports_past_work_when_found(repo, opts, tmp_path, capsys):
-    from import_support import add_docs, transcript
-    add_docs(repo)
-    transcript("sess-past", repo, "add a retry to the fetcher")
-    code, out, _ = ctx(capsys, *opts, "init")
-    assert code == 0
-    assert out.splitlines()[-1] == "Past work found: 1 session. Run `ctx import` to see it."
+class Keyboard(io.StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
-def test_init_without_past_work_adds_no_line(repo, opts, capsys):
-    code, out, _ = ctx(capsys, *opts, "init")
-    assert code == 0 and "Past work" not in out
+@pytest.fixture
+def keyboard(monkeypatch):
+    """`keyboard(text)` types `text` at a terminal, `terminal=False` pipes it in. Every test with
+    earlier sessions sets the input, so none depends on where the suite runs."""
+    def type_(text: str, terminal: bool = True):
+        monkeypatch.setattr(sys, "stdin", (Keyboard if terminal else io.StringIO)(text))
+    return type_
 
 
-def test_init_ignores_a_failing_past_work_search(repo, opts, monkeypatch, capsys):
+QUESTION = "Add them? [y/N] "
+
+
+def _past(repo, *sessions):
+    """Earlier Claude Code sessions, one per (ID, start date)."""
     from import_support import transcript
-    transcript("sess-past", repo, "add a retry to the fetcher")
+    for sid, day in sessions:
+        transcript(sid, repo, f"work of {sid}", start=f"{day}T10:00:00+00:00")
+
+
+def _sessions(repo) -> set[str]:
+    return {p.stem for p in (StorePaths.resolve(repo).records / "sessions").glob("*.json")}
+
+
+def _asked(repo) -> set[str]:
+    path = StorePaths.resolve(repo).state / "import.json"
+    return set(json.loads(path.read_text()).get("asked_sessions", {})) if path.exists() else set()
+
+
+def _token(out: str) -> str:
+    return out.split("ctx import --offer ")[1].split()[0]
+
+
+@pytest.mark.parametrize("typed", ["y\n", " YES \n"])
+def test_init_adds_the_earlier_sessions_on_yes(repo, opts, capsys, keyboard, typed):
+    _past(repo, ("sess-a", "2026-01-01"), ("sess-b", "2026-02-01"))
+    keyboard(typed)
+    code, out, _ = ctx(capsys, *opts, "init")
+    assert code == 0 and _sessions(repo) == {"sess-a", "sess-b"}
+    # the setup is reported before the question
+    assert out.index("Run `ctx doctor`") < out.index(
+        "Found 2 earlier Claude Code sessions of this repository, from 2026-01-01 to 2026-02-01.\n"
+        + QUESTION)
+    assert out.splitlines()[-1] == QUESTION + "Imported 2 sessions, linked 0 commits."
+    assert _asked(repo) == set()
+
+
+@pytest.mark.parametrize("typed", ["n\n", "\n", "maybe\n"], ids=["no", "enter", "other"])
+def test_init_adds_nothing_and_does_not_ask_again_after_no(repo, opts, capsys, keyboard, typed):
+    _past(repo, ("sess-a", "2026-01-01"))
+    keyboard(typed)
+    code, out, _ = ctx(capsys, *opts, "init")
+    assert code == 0 and not _sessions(repo) and _asked(repo) == {"sess-a"}
+    assert "Found 1 earlier Claude Code session of this repository, from 2026-01-01.\n" in out
+    assert out.splitlines()[-1] == (QUESTION + "Nothing was added. `ctx init` will not ask about this "
+                                    "session again; `ctx import` still offers it.")
+    keyboard("y\n")
+    _, out, _ = ctx(capsys, *opts, "init")
+    assert "Add them?" not in out and "earlier Claude Code" not in out and not _sessions(repo)
+    assert "work of sess-a" in ctx(capsys, "import")[1]
+
+
+@pytest.mark.parametrize("terminal", [True, False], ids=["end-of-input", "no-terminal"])
+def test_init_without_an_answer_names_both_commands_and_remembers_nothing(repo, opts, capsys, keyboard,
+                                                                          terminal):
+    _past(repo, ("sess-a", "2026-01-01"))
+    keyboard("" if terminal else "y\n", terminal=terminal)
+    code, out, _ = ctx(capsys, *opts, "init")
+    token = _token(out)
+    assert code == 0 and not _sessions(repo) and _asked(repo) == set()
+    assert (QUESTION in out) == terminal
+    assert out.splitlines()[-3:] == [
+        "Add them? Nothing was added, because no answer could be read here.",
+        f"  Yes: `ctx import --offer {token} --all`",
+        f"  No:  `ctx import --offer {token} --not-now`"]
+    keyboard("", terminal=False)
+    assert "Add them?" in ctx(capsys, *opts, "init")[1]  # asked again
+
+
+def test_the_two_commands_do_what_they_say(repo, opts, capsys, keyboard):
+    _past(repo, ("sess-a", "2026-01-01"))
+    keyboard("", terminal=False)
+    token = _token(ctx(capsys, *opts, "init")[1])
+    code, out, _ = ctx(capsys, "import", "--offer", token, "--not-now")
+    assert code == 0 and not _sessions(repo) and _asked(repo) == {"sess-a"}
+    assert out.startswith("Nothing was added. `ctx init` will not ask about 1 session again")
+    assert "Add them?" not in ctx(capsys, *opts, "init")[1]
+    code, out, _ = ctx(capsys, "import", "--offer", token, "--all")  # `ctx import` still offers it
+    assert code == 0 and _sessions(repo) == {"sess-a"}
+
+
+def test_init_asks_about_new_sessions_only_and_its_yes_leaves_the_refused_ones(repo, opts, capsys,
+                                                                               keyboard):
+    _past(repo, ("sess-a", "2026-01-01"))
+    keyboard("n\n")
+    ctx(capsys, *opts, "init")
+    _past(repo, ("sess-b", "2026-02-01"))
+    keyboard("", terminal=False)
+    _, out, _ = ctx(capsys, *opts, "init")
+    assert "Found 1 earlier Claude Code session of this repository, from 2026-02-01." in out
+    # not `--all`, which would add the refused session too
+    assert f"  Yes: `ctx import --offer {_token(out)} --take 1`" in out.splitlines()
+    keyboard("y\n")
+    _, out, _ = ctx(capsys, *opts, "init")
+    assert "Imported 1 session" in out and _sessions(repo) == {"sess-b"}
+
+
+def test_not_now_needs_a_fresh_token_and_declines_nothing(repo, opts, capsys, keyboard):
+    _past(repo, ("sess-a", "2026-01-01"))
+    keyboard("", terminal=False)
+    token = _token(ctx(capsys, *opts, "init")[1])
+    assert ctx(capsys, "import", "--not-now")[0] == 1
+    code, _, err = ctx(capsys, "import", "--offer", "00000000", "--not-now")
+    assert code == 1 and "the list changed" in err
+    assert ctx(capsys, "import", "--offer", token, "--not-now", "--decline", "1")[0] == 1
+    assert _asked(repo) == set()
+
+
+def test_init_without_past_work_asks_nothing(repo, opts, capsys, keyboard):
+    keyboard("y\n")
+    code, out, _ = ctx(capsys, *opts, "init")
+    assert code == 0 and "Add them?" not in out and "earlier Claude Code" not in out
+    assert out.splitlines()[-1] == "Run `ctx doctor` to check the setup."
+
+
+def test_init_ignores_a_failing_past_work_search(repo, opts, monkeypatch, capsys, keyboard):
+    _past(repo, ("sess-past", "2026-01-01"))
+    keyboard("y\n")
 
     def boom(*_a, **_k):
         raise RuntimeError("unreadable")
     monkeypatch.setattr(ctx_init.importer, "find", boom)
     code, out, _ = ctx(capsys, *opts, "init")
-    assert code == 0 and "Past work" not in out
+    assert code == 0 and "Add them?" not in out
     assert out.splitlines()[-1].startswith("Run `ctx doctor`")
 
 

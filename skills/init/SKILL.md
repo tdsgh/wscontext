@@ -1,6 +1,6 @@
 ---
 name: init
-description: Use when the user asks to set up, enable, initialize or check wscontext in a repository, or when `ctx why` reports that nothing is captured because the repository is not set up. Runs `ctx init` and `ctx doctor` and explains the result.
+description: Use when the user asks to set up, enable, initialize or check wscontext in a repository, or when `ctx why` reports that nothing is captured because the repository is not set up. Runs `ctx init` and `ctx doctor`, explains the result, and leaves it to the user whether earlier sessions are added.
 ---
 
 # init
@@ -12,11 +12,19 @@ this repository.
    after any existing ones, adds a short wscontext block to `CLAUDE.md`, and
    switches capture on for this clone. Running it again
    replaces the block in place, which is how an older block is upgraded.
-2. Run `ctx doctor` and explain each line. Every failure comes with its fix.
-3. Tell the user to commit `.wscontext/config.toml` and the `CLAUDE.md` block,
+2. When the output ends with `Add them?` and a `Yes` and a `No` command,
+   earlier Claude Code sessions of this repository were found and none was
+   added. Show the user how many there are and from when, and ask whether to
+   add them. Run the `Yes` command only after a clear yes, and the `No` command
+   after a no: `ctx init` then stops asking about those sessions, and
+   `ctx import` still offers them. Never answer for the user. With no answer,
+   run neither. To add only some, use `ctx import`. When a command says the
+   list changed, run `ctx init` again.
+3. Run `ctx doctor` and explain each line. Every failure comes with its fix.
+4. Tell the user to commit `.wscontext/config.toml` and the `CLAUDE.md` block,
    and to start a new session (`/clear`) so that it is captured from its first
    message.
-4. If the user wants the whole team to get the plugin, tell them to add it to
+5. If the user wants the whole team to get the plugin, tell them to add it to
    the repository's committed `.claude/settings.json` themselves:
    `"enabledPlugins": {"wscontext@wscontext": true}`, plus
    `"extraKnownMarketplaces": {"wscontext": {"source": {"source": "github",
@@ -29,13 +37,15 @@ Reading the output:
   a shared directory; the user adds each line by hand.
 - `not installed, an original is already parked`: resolve the old
   `<hook>.pre-wscontext` file by hand, then rerun.
+- `claude.md block` out of date in `ctx doctor`: the block is from an older
+  version; `ctx init` replaces it.
+- `transcript entries` in `ctx doctor`: recent transcripts hold entries this
+  version of wscontext does not know. The stored copy keeps them. Updating
+  wscontext is the fix.
 
 Related commands:
 - `ctx sync --setup [--remote NAME]` turns on sharing through a Git remote
   name, not a URL. Nothing is shared before this.
-- `[retrieval] enabled = false` in `.wscontext/config.toml` turns the briefs,
-  `ctx find`, `ctx code`, `ctx impact` and `ctx decisions` off; run `ctx init`
-  again so the block drops their lines.
 - `ctx uninstall` switches capture off for this clone, removes the hooks and the
   block, and keeps captured data. `ctx init` switches it on again.
 - `ctx uninstall --data` previews also deleting this repository's captured data,

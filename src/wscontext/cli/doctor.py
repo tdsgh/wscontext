@@ -224,7 +224,7 @@ def _block(store: StorePaths) -> dict:
     if block is None:
         return _item("claude.md block", WARN, "no wscontext block in CLAUDE.md", REINIT)
     if block != claude_block():
-        return _item("claude.md block", WARN, "the block is out of date", REINIT)
+        return _item("claude.md block", WARN, "the block is out of date", f"{REINIT}, which replaces it")
     return _item("claude.md block", OK, "up to date")
 
 
