@@ -268,11 +268,14 @@ compares the suggestions with the files the commit changed.
   stages before stage 6; stage 6 adds its own.
 - **A missed file.** A file that the commit changed, that existed before, and
   that the plan did not name. Documents do not count.
+- **What counts for one step.** At most as many missed files as the list can show:
+  10 files and 5 tests for the map, 5 files for the hint. A step that removes a whole
+  feature can miss far more files than a short list holds.
 - **A right suggestion.** A suggested file that the commit changed.
 
 **The limits:**
 
-| | Missed files the list names | Suggestions that are right |
+| | Missed files the list names, of those that count | Suggestions that are right |
 |---|---|---|
 | The map, default length | at least 40% | at least 20% |
 | The hint, strong suggestions only | at least 20% | at least 30% |
@@ -306,8 +309,10 @@ plugin.
 - **Not checked.**
   - Whether the hint for plan mode reaches Claude before or after the user
     approves the plan. Both are useful; before is better.
-  - Whether the limits in § 13 can be met. The first check had no list limit
-    and no ranking.
+  - Whether the limits in § 13 hold in other work. A trial ranking on 28 steps, stage 6
+    included, meets all four: 46% and 23% for the map, 37% and 36% for the hint. It was
+    chosen on the same steps. On the 23 steps before stage 6, only 16% of the map's
+    suggestions were right.
   - Windows.
 
 ## 15. Open questions
@@ -316,7 +321,8 @@ None. All three were answered on 2026-12-26 with the recommended choice:
 
 1. **What counts as a plan.** The plan Claude presents in plan mode, and
    Markdown files Claude writes whose name contains `plan` (§ 6).
-2. **The limits.** The values in § 13.
+2. **The limits.** The values in § 13. After the trial, the user also decided on
+   2026-12-26 how many missed files count for one step.
 3. **Languages.** The more accurate links in all four languages (§ 5).
 
 ## 16. Beyond stage 7
