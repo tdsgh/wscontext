@@ -90,9 +90,9 @@ def test_skills_state_how_far_to_trust_results_and_order_no_ctx_call():
     assert "Never answer for the user" in (ROOT / "skills" / "init" / "SKILL.md").read_text()
 
 
-def test_plugin_version_is_0_8_0():
-    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.9.0"
-    assert 'version = "0.9.0"' in (ROOT / "pyproject.toml").read_text()
+def test_plugin_version_is_0_10_0():
+    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.10.0"
+    assert 'version = "0.10.0"' in (ROOT / "pyproject.toml").read_text()
 
 
 def test_skill_text_covers_the_graph_commands():

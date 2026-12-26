@@ -523,15 +523,26 @@ def _word_hits(acc: Box, repo: Path, *args: str) -> list[tuple]:
                   if not r.get("by_meaning") and r["type"] != "decision")
 
 
+def without_reason(block: dict) -> dict:
+    """A `ctx why` result without the reason 0.10.0 puts first. A line that says the reason was not looked
+    up stays, so it shows as a difference."""
+    kept = {k: v for k, v in block.items() if k != "reason"}
+    if "body" in kept:
+        kept["body"] = [line for line in kept["body"]
+                        if not line.startswith(("reason (", "no reason found in the user's words"))]
+    return kept
+
+
 def _answers(acc: Box, repo: Path, sids: list[str]) -> dict:
-    """What the read commands answer about the captured work, without the decision records 0.8.0 removed."""
+    """What the read commands answer about the captured work, without the decision records 0.8.0 removed
+    and the reason 0.10.0 added."""
     listed = sorted(acc.ctx_json(repo, "sessions", "--full")["results"], key=lambda s: s["id"])
     ids = [s["id"] for s in listed]
     check(set(sids) <= set(ids), f"sessions {sorted(set(sids) - set(ids))} are not listed")
     return {
         "sessions": listed,
         "shown": {sid: acc.ctx_json(repo, "--full", "show", sid)["results"] for sid in ids},
-        "why": {rel: [r for r in acc.ctx_json(repo, "--full", "why", f"{rel}:1")["results"]
+        "why": {rel: [without_reason(r) for r in acc.ctx_json(repo, "--full", "why", f"{rel}:1")["results"]
                       if r["type"] != "decisions"]
                 for rel in ("first.py", "second.py") if (repo / rel).exists()},
         "find": {query: _word_hits(acc, repo, *query.split())

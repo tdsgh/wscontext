@@ -268,3 +268,10 @@ def test_the_readmes_github_address_reaches_the_local_repository(tmp_path, monke
         done = box.run(["git", "ls-remote", url, "refs/heads/release"], tmp_path,
                        env={"HTTPS_PROXY": s5.DEAD_PROXY})
         assert done.stdout.startswith(sha), (url, done.stderr)
+
+
+def test_a_why_result_loses_only_the_reason_an_update_adds():
+    block = {"reason": [], "title": "work", "body": ["no reason found in the user's words", 'reason (2026-01-01): "x"',
+                                                    "reason not looked up: busy", "lines 1 (1) by a: work"]}
+    assert s5.without_reason(block) == {"title": "work", "body": ["reason not looked up: busy", "lines 1 (1) by a: work"]}
+    assert s5.without_reason({"title": "work"}) == {"title": "work"}
