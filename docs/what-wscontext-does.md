@@ -40,8 +40,8 @@ they win.
 - `ctx why src/auth.py:42` shows the commits that last changed a line, the
   sessions behind them, and the prompts that led to the change.
 - `ctx find "<topic>"` answers "has this been done or discussed before?" It
-  lists the past sessions and commits that discuss the topic. You can narrow
-  the list by branch, author, date, file or kind.
+  lists the past sessions, and the commits linked to them, that discuss the
+  topic. You can narrow the list by branch, author, date, file or kind.
 - `ctx show <id>` pages through one session's redacted transcript.
 
 **Special cases**

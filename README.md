@@ -95,7 +95,7 @@ Run them with `!`, or ask Claude. Each has `--help`.
 
 - `ctx init`: set up this repository.
 - `ctx why <file>:<line>`: the commits and sessions behind the code.
-- `ctx find <words>`: search past sessions and commits.
+- `ctx find <words>`: search past sessions and the commits linked to them.
 - `ctx show <session-id>`: read one session.
 
 ## Privacy
