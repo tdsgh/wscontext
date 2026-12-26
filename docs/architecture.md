@@ -5,8 +5,7 @@ What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
 Stages 1 to 8 and the import stage are built. § Stages tracks what each stage delivers.
-This document describes version 0.10.0, stage 8. It is not released yet; the
-current release is 0.9.0.
+This document describes release 0.10.0, stage 8.
 
 ## Purpose and data flow
 
@@ -651,7 +650,7 @@ stage 8 the history hint failed the check before the build and was not built
 | 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](hist/wscontext-phase-5.md) | built |
 | 6 — Slim down | Version 0.8.0: links to the sessions that took part, fewer parts, commands and settings, search by meaning apart, one-screen statistics, the import question in `ctx init` | [wscontext-phase-6.md](hist/wscontext-phase-6.md) | built |
 | 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](hist/wscontext-phase-7.md) | built |
-| 8 — History without asking | Version 0.10.0: `ctx why` starts with the reason behind a commit. No history hint | [wscontext-phase-8.md](wscontext-phase-8.md) | built, not released |
+| 8 — History without asking | Version 0.10.0: `ctx why` starts with the reason behind a commit. No history hint | [wscontext-phase-8.md](wscontext-phase-8.md) | built |
 
 ## Known issues / accepted debt
 

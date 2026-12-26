@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 - unreleased
+## 0.10.0 - 2026-12-26
 
 `ctx why` now starts with the reason behind a commit, in your own words.
 

@@ -5,8 +5,7 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes version 0.10.0, which is not released yet. The current
-release is 0.9.0. The effects on quality, speed and cost
+This document describes release 0.10.0. The effects on quality, speed and cost
 are expected outcomes, not measured results. The benchmark runs of earlier
 versions are reported in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 

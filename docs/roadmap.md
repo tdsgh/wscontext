@@ -3,7 +3,7 @@
 **Status:** Draft, in review.
 
 The stages after release 0.7.0. Stage 6 is released as
-0.8.0, stage 7 as 0.9.0. Stage 8 is built as 0.10.0 and is not released yet.
+0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -70,7 +70,7 @@ Each one works fully without the other. Together they are more useful.
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
-| 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Built as 0.10.0, not released yet |
+| 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
@@ -284,7 +284,7 @@ inside their time budget.
 
 **Requirements:** [wscontext-phase-8.md](wscontext-phase-8.md), reviewed 2026-12-26.
 
-**Status:** built as 0.10.0 on 2026-12-26, not released yet.
+**Status:** released as 0.10.0 on 2026-12-26.
 
 **Gate result, 2026-12-26**, for what was built:
 
