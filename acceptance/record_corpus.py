@@ -7,7 +7,7 @@
 Plays eval/stage2/tasks.toml, one `claude -p` session per task, in a throwaway repository under a
 temporary directory with a fixed Git identity, each task committed. It then copies into
 eval/stage2/corpus/ the store's `raw/` and `records/` files of the accepted sessions and the story's
-commits, and saves the story's branches as eval/stage2/repo.bundle, so `ctx eval` can index the
+commits, and saves the story's branches as eval/stage2/repo.bundle, so `ctx dev eval` can index the
 sessions and the commit messages. It fails, writing nothing, when the corpus or the bundle holds
 the home directory path, the operator's email or an account identifier key (`accountUuid`, `organizationUuid`).
 

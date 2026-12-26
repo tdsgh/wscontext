@@ -111,27 +111,33 @@ def _git_hooks(args, store: StorePaths) -> list[dict]:
     return items
 
 
+def _runs(check: str, runs: list[dict]) -> dict:
+    """What the hook log says about these runs, with the last error of a failed one."""
+    failed = [r for r in runs if r.get("ok") is False]
+    detail = f"{len(runs)} runs, {len(failed)} failed, last {runs[-1].get('ts')}"
+    if failed:
+        error = " ".join(str(failed[-1].get("error") or "no reason recorded").split())
+        detail += f"; last error, in {failed[-1].get('event')} at {failed[-1].get('ts')}: {error}"
+    return _item(check, WARN if failed else OK, detail,
+                 "one failure can be passing; if it happens again, report the error above")
+
+
 def _claude_hooks(store: StorePaths) -> dict:
     runs = [r for r in read_log(store, HOOKS_LOG, None)
             if not str(r.get("event", "")).startswith(("git:", "worker:git-"))]
     if not runs:
         return _item("claude code hooks", WARN, "no run recorded in this repository",
                      "start a Claude Code session here; if still empty, check the plugin is enabled (`/plugin`) and `/hooks` lists wscontext")
-    failures = sum(r.get("ok") is False for r in runs)
-    return _item("claude code hooks", OK if not failures else WARN,
-                 f"{len(runs)} runs, {failures} failed, last {runs[-1].get('ts')}",
-                 "see `ctx stats hooks` for the failures")
+    return _runs("claude code hooks", runs)
 
 
-def _git_workers(store: StorePaths) -> dict:
-    runs = [r for r in read_log(store, HOOKS_LOG, None)
-            if str(r.get("event", "")).startswith("worker:git-")]
-    if not runs:
-        return _item("git workers", OK, "no run recorded")
-    failures = [r for r in runs if r.get("ok") is False]
-    return _item("git workers", OK if not failures else WARN,
-                 f"{len(runs)} runs, {len(failures)} failed, last {runs[-1].get('ts')}",
-                 "see `ctx stats hooks` for the failures")
+def _git_workers(store: StorePaths) -> list[dict]:
+    """The workers of the Git hooks, and the Git hooks themselves when one failed."""
+    runs = read_log(store, HOOKS_LOG, None)
+    workers = [r for r in runs if str(r.get("event", "")).startswith("worker:git-")]
+    hooks = [r for r in runs if str(r.get("event", "")).startswith("git:")]
+    items = [_runs("git workers", workers) if workers else _item("git workers", OK, "no run recorded")]
+    return items + ([_runs("git hook runs", hooks)] if any(r.get("ok") is False for r in hooks) else [])
 
 
 def _store(store: StorePaths) -> dict:
@@ -289,13 +295,14 @@ def _measured(store: StorePaths, config: Config) -> list[dict]:
     try:
         figures = collect(store, config, None)
     except (GitError, OSError):
-        return [_item("size limits", WARN, "could not measure the store", "run `ctx stats data`")]
+        return [_item("size limits", WARN, "could not measure the store",
+                      "check that the repository's wscontext folder under .git can be read")]
     unknown = figures["unknown_entries"]
     entries = _item("transcript entries", OK, "all known in recent sessions") if unknown is None else \
         _item("transcript entries", WARN, unknown_line(unknown),
               "update wscontext; the stored copy keeps these entries meanwhile")
-    return [entries, *([_item("size limits", WARN, _warning_line(w), "see `ctx stats data`; lower `capture.tool_result_max_chars` "
-                              "to cut long tool results, or prune with `retention.raw_days`") for w in figures["warnings"]]
+    return [entries, *([_item("size limits", WARN, _warning_line(w), "lower `capture.tool_result_max_chars` to cut long tool results, "
+                              "or `retention.raw_days` to keep local copies for less time") for w in figures["warnings"]]
                        or [_item("size limits", OK, "no session or store over its limit")])]
 
 
@@ -321,7 +328,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     items += _git_hooks(args, store)
     if state == "on":  # elsewhere the hooks do nothing, so their runs say nothing
         items.append(_claude_hooks(store))
-    items += [_git_workers(store), _store(store), _sync(store, config)]
+    items += [*_git_workers(store), _store(store), _sync(store, config)]
     if state == "on":
         items += [_parser(), *_languages(config), _graph(store, config), _fts5(), _search_index(store), _history_layout(store, config),
                   _block(store), *_settings(store), *_measured(store, config), *_stale_tracking(store)]

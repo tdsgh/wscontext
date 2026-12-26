@@ -340,7 +340,7 @@ def capture_compaction(acc: Acc) -> str:
     sid = first.session_id
     second = acc.claude(repo, "/compact", session=sid, resume=True)
     ended = acc.wait_ended(repo, sid)
-    hooks = acc.ctx_json(repo, "stats", "hooks")["results"][0]["events"]
+    hooks = acc.ctx_json(repo, "dev", "stats", "hooks")["results"][0]["events"]
     if not any(e["event"] == "PreCompact" for e in hooks):
         raise Manual(f"headless `/compact` did not run the PreCompact hook (claude said: "
                      f"{second.text.strip()[:120]!r}); compact a long session interactively")
@@ -574,22 +574,22 @@ def stats(acc: Acc) -> str:
     sid = done.session_id
     acc.wait_ended(repo, sid)
     calls = len(done.tools)
-    detail = wait_for(lambda: (d := acc.ctx_json(repo, "stats", "session", sid)["results"])
+    detail = wait_for(lambda: (d := acc.ctx_json(repo, "dev", "stats", "session", sid)["results"])
                       and sum(d[0]["tool_calls"].values()) == calls and d,
                       f"{calls} tool calls in stats (the session ran {done.tools})")
     check(len(detail[1]["turns"]) == 1, f"session has {len(detail[1]['turns'])} turns, wanted 1")
-    data = acc.ctx_json(repo, "stats", "data")["results"][0]
+    data = acc.ctx_json(repo, "dev", "stats", "data")["results"][0]
     check(data["sessions"] == 1 and data["turns"] == 1, f"data: sessions {data['sessions']}, turns {data['turns']}")
     check(data["commits"] == 2 and data["linked"] == 1, f"data: {data['linked']} of {data['commits']} commits linked")
-    turns = acc.ctx_json(repo, "stats", "turns")["results"][0]
+    turns = acc.ctx_json(repo, "dev", "stats", "turns")["results"][0]
     check(sum(turns["tool_calls"].values()) == calls, f"turns view: {turns['tool_calls']} vs {calls} calls")
-    health = acc.ctx_json(repo, "stats", "hooks")["results"][0]
+    health = acc.ctx_json(repo, "dev", "stats", "hooks")["results"][0]
     events = {e["event"] for e in health["events"]}
     missing = {"SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"} - events
     check(not missing and health["failures"] == 0, f"hooks: missing {missing}, failures {health['failures']}")
     for _ in range(2):
         acc.ctx(repo, "why", "a.txt:1")
-    seen = acc.ctx_json(repo, "stats", "queries")["results"][0]["by_command"].get("why")
+    seen = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["by_command"].get("why")
     check(seen == 2, f"queries view counted {seen} why calls, ran 2")
     return f"{calls} tool calls, 1 turn, 1 of 2 commits linked, hooks healthy, 2 why calls counted"
 
@@ -615,7 +615,7 @@ SCENARIOS = [
     Scenario("trace-merge", trace_merge, False, "a merge commit a session makes is linked, blame unchanged (§6)"),
     Scenario("why-show-forget", why_show_forget, True, "why, show, sessions and forget (§7, §8)"),
     Scenario("sharing", sharing, True, "two clones of one bare remote (§9)"),
-    Scenario("stats", stats, True, "ctx stats agrees with what the scenarios did (§10)"),
+    Scenario("stats", stats, True, "ctx dev stats agrees with what the scenarios did (§10)"),
 ]
 
 MANUAL = [

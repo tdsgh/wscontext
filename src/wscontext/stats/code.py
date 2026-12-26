@@ -1,4 +1,4 @@
-"""`ctx stats code`: what the code graph holds. Read-only: never refreshes, locks or starts a worker."""
+"""`ctx dev stats code`: what the code graph holds. Read-only: never refreshes, locks or starts a worker."""
 
 import sqlite3
 

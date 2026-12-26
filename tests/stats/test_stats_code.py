@@ -14,7 +14,7 @@ from wscontext.store.records import SessionRecord, write_session
 
 
 def stats(world, capsys, *argv):
-    return run_json(world, capsys, "stats", *argv)["results"]
+    return run_json(world, capsys, "dev", "stats", *argv)["results"]
 
 
 def test_code_view_without_a_graph_says_so_and_still_lists_languages(world, capsys):
@@ -23,7 +23,7 @@ def test_code_view_without_a_graph_says_so_and_still_lists_languages(world, caps
     assert d["languages"]["supported"] == ["javascript", "python", "rust", "typescript"]
     assert d["languages"]["enabled"] == ["python", "typescript", "javascript", "rust"]
     assert d["languages"]["unavailable"] == []
-    _, out, _ = world.ctx(capsys, "stats", "code")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "code")
     assert "switched on: python, typescript, javascript, rust" in out
     assert "no graph yet" in out and "files changed" not in out
 
@@ -38,13 +38,13 @@ def test_code_view_figures_text_and_json_parity(world, capsys):
     assert d["graph"]["by_status"]["ok"] == 1 and d["graph"]["bytes"] > 0
     assert d["changed_files"] == 0
     assert d["graph"]["last_build"]["parsed"] == 1
-    _, out, _ = world.ctx(capsys, "stats", "code")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "code")
     assert "python    1      2            0        0" in out
     assert "files changed since the graph last read them: 0" in out
     assert "files by status: ok 1, error 0, skipped 0" in out
     (world.repo / "src" / "new.py").write_text("def gamma():\n    pass\n")
     assert stats(world, capsys, "code")[0]["changed_files"] == 1
-    _, out, _ = world.ctx(capsys, "stats", "code")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "code")
     assert "files changed since the graph last read them: 1" in out
 
 
@@ -52,7 +52,7 @@ def test_unknown_changed_files_is_not_shown_as_zero(world, capsys, monkeypatch):
     build.rebuild(world.store, Config())
     monkeypatch.setattr(build, "changed_files", lambda store, config: None)
     assert stats(world, capsys, "code")[0]["changed_files"] is None
-    _, out, _ = world.ctx(capsys, "stats", "code")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "code")
     assert "files changed since the graph last read them: unknown" in out
 
 
@@ -61,7 +61,7 @@ def test_an_unavailable_language_is_listed(world, capsys, monkeypatch):
     monkeypatch.setitem(languages.REGISTRY, "python", "wscontext.graph.languages.missing")
     d = stats(world, capsys, "code")[0]
     assert d["languages"]["unavailable"] == ["python"]
-    assert "unavailable: python" in world.ctx(capsys, "stats", "code")[1]
+    assert "unavailable: python" in world.ctx(capsys, "dev", "stats", "code")[1]
 
 
 def test_stats_code_never_refreshes_locks_or_starts_a_worker(world, capsys, monkeypatch):
@@ -80,8 +80,8 @@ def test_stats_code_never_refreshes_locks_or_starts_a_worker(world, capsys, monk
     real = db.connect
     monkeypatch.setattr(db, "connect", lambda store, readonly=False: real(store, readonly=True)
                         if readonly else boom())
-    assert world.ctx(capsys, "stats", "code")[0] == 0
-    assert world.ctx(capsys, "stats", "code", "--json")[0] == 0
+    assert world.ctx(capsys, "dev", "stats", "code")[0] == 0
+    assert world.ctx(capsys, "dev", "stats", "code", "--json")[0] == 0
     assert not lock.exists()
     assert (graph_file.read_bytes(), graph_file.stat().st_mtime_ns) == before
 
@@ -100,7 +100,7 @@ def test_adoption_of_the_graph_commands(world, capsys):
     assert a["sessions"] == 4  # the fixture's own session counts
     assert (a["with_code"], a["with_impact"], a["with_why_name"]) == (1, 1, 1)
     assert a["with_code_share"] == 0.25
-    _, out, _ = world.ctx(capsys, "stats", "queries")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
     assert "sessions with ctx code: 1 (25%); with ctx impact: 1 (25%); " \
            "with ctx why on a name: 1 (25%)" in out
 
@@ -125,5 +125,5 @@ def test_share_of_sessions_that_opened_with_code_or_impact(world, capsys):
     # sess-one (fixture) opens with a Read: four sessions considered
     assert (q["sessions_considered"], q["ctx_first"], q["graph_first"]) == (4, 3, 2)
     assert q["graph_first_share"] == 0.5
-    _, out, _ = world.ctx(capsys, "stats", "queries")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
     assert "before any other search, read or ctx call: 2 of 4 sessions (50%)" in out

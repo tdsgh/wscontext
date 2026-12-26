@@ -102,11 +102,11 @@ class Case:
         found = build_prompt(self.store, Config(), "sess-next", PROMPT)
         assert (found[1] if found else []) == ([SID] if listed else [])
 
-        data = {k: v for block in self.ctx("stats", "data")["results"] for k, v in block.items()}
+        data = {k: v for block in self.ctx("dev", "stats", "data")["results"] for k, v in block.items()}
         assert (data["sessions"], data["index"]["sessions"], data["index"]["lag"]) == (count, count, 0)
         assert data["imported_sessions"] == imported
         assert sum(w["sessions"] for w in data["growth"]["sessions"]) == count
-        turns, queries = self.ctx("stats", "turns")["results"], self.ctx("stats", "queries")["results"][0]
+        turns, queries = self.ctx("dev", "stats", "turns")["results"], self.ctx("dev", "stats", "queries")["results"][0]
         assert turns[0]["sessions"] == queries["adoption"]["sessions"] == count - imported
         assert (SID in [r["session_id"] for r in turns[1]["per_session"]]) is (listed and not imported)
 
@@ -210,7 +210,7 @@ def test_running_appears_in_the_lists_and_counts_before_its_first_answer(case):
     case.open()
     case.hook("UserPromptSubmit", prompt=ASKED)
     assert SID in [r["id"] for r in case.ctx("sessions")["results"]]
-    assert case.ctx("stats", "turns")["results"][0]["sessions"] == len(OTHERS) + 1
+    assert case.ctx("dev", "stats", "turns")["results"][0]["sessions"] == len(OTHERS) + 1
 
 
 def test_a_closed_session_that_goes_on_appears_with_its_first_prompt(case):
@@ -295,7 +295,7 @@ def test_a_session_without_a_prompt_is_left_out_of_pending_and_still_shared(shar
     capsys.readouterr()
     assert main(["sessions", "--pending", "--json"]) == 0
     assert [r["id"] for r in json.loads(capsys.readouterr().out)["results"]] == ["sess-asked"]
-    assert main(["stats", "data", "--json"]) == 0
+    assert main(["dev", "stats", "data", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["results"][0]["sync"]["pending_sessions"] == 1
     assert sync.pending(store, on) == ["sess-asked", "sess-empty"]
     assert sync.push(store, on)

@@ -83,11 +83,11 @@ def hits(acc: Acc, repo: Path, *args: str) -> list[dict]:
 
 
 def stats_data(acc: Acc, repo: Path) -> dict:
-    return acc.ctx_json(repo, "stats", "data")["results"][0]
+    return acc.ctx_json(repo, "dev", "stats", "data")["results"][0]
 
 
 def stats_session(acc: Acc, repo: Path, sid: str) -> dict:
-    return acc.ctx_json(repo, "stats", "session", sid)["results"][0]
+    return acc.ctx_json(repo, "dev", "stats", "session", sid)["results"][0]
 
 
 def doctor_item(acc: Acc, repo: Path, name: str) -> dict:
@@ -253,7 +253,7 @@ def idle(acc: Acc) -> str:
     hook(acc, repo, "SessionEnd", sid)
     wait_for(lambda: stats_session(acc, repo, sid)["ended_by"] == "session-end", "the resumed session to end")
     check(status()["status"] == "finished", "the resumed session is not listed as finished")
-    turns = len(acc.ctx_json(repo, "stats", "session", sid)["results"][1]["turns"])
+    turns = len(acc.ctx_json(repo, "dev", "stats", "session", sid)["results"][1]["turns"])
     check(turns == 2, f"resumed session holds {turns} turns, wanted the first one kept plus the new one")
     return "idle past the window, finalized by the next ctx call with ended_by idle; resumed, linked to a commit, 2 turns"
 
@@ -381,7 +381,7 @@ def stats(acc: Acc) -> str:
     first = stats_session(acc, repo, caller)
     check(first["ctx_calls"] == {"find": 2, "why": 1} and first["tool_calls"] == {"ctx": 3},
           f"session ctx calls {first['ctx_calls']}, tool calls {first['tool_calls']}")
-    adoption = acc.ctx_json(repo, "stats", "queries")["results"][0]["adoption"]
+    adoption = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
     check((adoption["sessions"], adoption["with_ctx"], adoption["with_find"]) == (2, 1, 1), f"adoption: {adoption}")
     acc.ctx(repo, "find", "hello")
     data = stats_data(acc, repo)
@@ -406,7 +406,7 @@ SCENARIOS = [
     Scenario("volume", volume, True, "stored share, by-kind figures, size warning, pruning with sync off (§8)"),
     Scenario("prune-shared", prune_shared, True, "pruning with sync on waits for the remote (§8)"),
     Scenario("ref-move", ref_move, False, "a stage-1-layout remote migrates; a plain clone has no history (§8)"),
-    Scenario("stats", stats, False, "ctx stats agrees with what the sessions did (§11)"),
+    Scenario("stats", stats, False, "ctx dev stats agrees with what the sessions did (§11)"),
 ]
 
 MANUAL = [

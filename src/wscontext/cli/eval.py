@@ -1,4 +1,4 @@
-"""`ctx eval`: score search against a fixed corpus and question set.
+"""`ctx dev eval`: score search against a fixed corpus and question set.
 
 The corpus is indexed into a temporary store; the repository's own store is never touched. A
 `repo.bundle` beside the corpus is cloned into that store first, so linked commit messages are
@@ -219,6 +219,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         failed.append(f"meaning adds {gain} paraphrase questions over words alone, "
                       f"need {args.min_paraphrase_gain}")
     note = "Below the minimum: " + "; ".join(failed) + "." if failed else ""
-    text = render("ctx eval", blocks, full=True, as_json=args.json, note=note,
+    text = render("ctx dev eval", blocks, full=True, as_json=args.json, note=note,
                   meta={"corpus": str(corpus), "questions_file": str(questions_file)})
     return Reply(text, 1 if failed else 0, results=len(pairs), report=True)

@@ -1,4 +1,4 @@
-"""`ctx` calls: the CLI-side log joined to sessions through the hook-side log."""
+"""`ctx` calls: the CLI-side log, joined with the hook-side log."""
 
 from datetime import datetime
 
@@ -24,31 +24,47 @@ def _seconds(row: dict) -> float:
 
 
 def join_calls(store: StorePaths, since: datetime | None) -> list[dict]:
-    """Every logged call, oldest first; a CLI line gets its session ID from the matching hook line.
+    """Every logged call, oldest first, with the session that made it.
 
-    A hook line pairs with the unused CLI line of the same argv nearest in time, within
-    JOIN_WINDOW_SECONDS. Calls made by a person in a terminal have no hook line and no session.
+    A CLI line names that session itself when one ran it. A hook line of the same call pairs with
+    it, so the call counts once: first by the same argv, then, within one session, by the same
+    command, as the hook sees the text before the shell expands it (`ctx show $id`). Either way
+    the two lie within JOIN_WINDOW_SECONDS and nearest in time wins. A CLI line without a session,
+    as written before 0.8.0, gets the one of its hook line. A call with neither is a person's.
     """
     rows = read_log(store, CTX_CALLS_LOG, since)
     cli = [r for r in rows if r.get("source") == "cli"]
-    hook = [r for r in rows if r.get("source") == "hook"]
+    hooks = sorted((r for r in rows if r.get("source") == "hook"), key=_seconds)
+
+    def same_argv(c: dict, h: dict) -> bool:
+        return (c.get("session_id") in (None, h.get("session_id"))
+                and _key(c.get("argv", [])) == _key(h.get("argv", [])))
+
+    def same_command(c: dict, h: dict) -> bool:
+        return (c.get("session_id") is not None and c.get("session_id") == h.get("session_id")
+                and c.get("argv", [])[:1] == h.get("argv", [])[:1])
+
     taken: set[int] = set()
+    paired: set[int] = set()
     joined: list[dict] = []
-    for h in sorted(hook, key=_seconds):
-        near = [(abs(_seconds(c) - _seconds(h)), i) for i, c in enumerate(cli)
-                if i not in taken and _key(c.get("argv", [])) == _key(h.get("argv", []))
-                and abs(_seconds(c) - _seconds(h)) <= JOIN_WINDOW_SECONDS]
-        if near:
-            i = min(near)[1]
-            taken.add(i)
-            joined.append({**cli[i], "session_id": h.get("session_id")})
-        else:
-            joined.append({**h, "unmatched": "hook"})
+    for same in (same_argv, same_command):
+        for n, h in enumerate(hooks):
+            if n in paired:
+                continue
+            near = [(abs(_seconds(c) - _seconds(h)), i) for i, c in enumerate(cli)
+                    if i not in taken and same(c, h)
+                    and abs(_seconds(c) - _seconds(h)) <= JOIN_WINDOW_SECONDS]
+            if near:
+                i = min(near)[1]
+                taken.add(i)
+                paired.add(n)
+                joined.append({**cli[i], "session_id": h.get("session_id")})
+    joined += [{**h, "unmatched": "hook"} for n, h in enumerate(hooks) if n not in paired]
     joined += [c for i, c in enumerate(cli) if i not in taken]
     calls = []
     for row in sorted(joined, key=_seconds):
         argv = [str(a) for a in row.get("argv", [])]
-        if not argv or argv[0] == "stats":  # reading the report is not a query
+        if not argv or argv[0] in ("stats", "dev"):  # reading a report is not a query
             continue
         calls.append({"ts": row.get("ts"), "session_id": row.get("session_id"),
                       "command": argv[0], "query": " ".join(a for a in argv[1:] if not a.startswith("-")),

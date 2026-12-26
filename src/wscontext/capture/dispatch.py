@@ -10,6 +10,7 @@ from pathlib import Path
 from wscontext.capture.handlers import HANDLERS, close_session
 from wscontext.capture.state import active_path, read_json, setup_state, worktree_key
 from wscontext.config import Config, load_config
+from wscontext.gitutil import GitError, git
 from wscontext.redact.account import with_account_ids
 from wscontext.logs import HOOKS_LOG, append_log, now_iso
 from wscontext.stdio import use_utf8
@@ -64,6 +65,22 @@ def run_budgeted(event: str, work: Callable[[dict, dict], None]) -> dict:
     return entry
 
 
+def _store_at(cwd: Path) -> StorePaths:
+    """The store for the folder a hook names. That is the shell's current folder, and a `cd` can
+    leave it inside the Git folder, where Git names no working tree: the call then belongs to the
+    working tree of that Git folder."""
+    try:
+        return StorePaths.resolve(cwd)
+    except GitError:
+        git_dir = Path(git("rev-parse", "--absolute-git-dir", cwd=cwd).strip())
+        link = git_dir / "gitdir"  # a linked worktree's names its `.git` file
+        if link.is_file():
+            return StorePaths.resolve((git_dir / link.read_text(encoding="utf-8").strip()).parent)
+        if git_dir.name != ".git":
+            raise
+        return StorePaths.resolve(git_dir.parent)
+
+
 def run(event: str, raw: str) -> dict:
     """Run one Claude Code hook; returns the hook-run log entry. Never raises."""
 
@@ -79,7 +96,7 @@ def run(event: str, raw: str) -> dict:
             raise ValueError(f"unknown hook event {event!r}")
         if not isinstance(sid, str) or not is_safe_name(sid):
             raise ValueError("missing or unsafe session_id")
-        store = StorePaths.resolve(Path(payload.get("cwd") or "."))
+        store = _store_at(Path(payload.get("cwd") or "."))
         setup = setup_state(store)
         if setup != "on":  # `store` is not in `ctx` yet: no log line either
             # a session that was open when capture went off must not count as active until it goes idle

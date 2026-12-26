@@ -400,7 +400,7 @@ def test_show_reads_a_pruned_session_from_the_history_branch(world, capsys):
         "add a retry to the fetcher", "now add a test"]
 
 
-@pytest.mark.parametrize("command", ["sessions", "stats"])
+@pytest.mark.parametrize("command", ["sessions", "dev stats"])
 def test_history_commands_move_a_stage_1_branch_first(world, capsys, command):
     from conftest import run_git
 
@@ -408,7 +408,7 @@ def test_history_commands_move_a_stage_1_branch_first(world, capsys, command):
     run_git(world.repo, "update-ref", LEGACY_REF, HISTORY_REF)
     run_git(world.repo, "update-ref", "-d", HISTORY_REF)
     assert read_tip(world.store) is None
-    assert world.ctx(capsys, command)[0] == 0
+    assert world.ctx(capsys, *command.split())[0] == 0
     assert read_tip(world.store) is not None and read_tip(world.store, LEGACY_REF) is None
 
 

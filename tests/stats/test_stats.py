@@ -27,21 +27,21 @@ def stamp(minutes_ago: float = 0, seconds_ago: float = 0) -> str:
 
 
 def stats(world, capsys, *argv: str) -> dict:
-    return run_json(world, capsys, "stats", *argv)["results"]
+    return run_json(world, capsys, "dev", "stats", *argv)["results"]
 
 
 def test_empty_store_prints_zeros_not_an_error(git_repo, monkeypatch, capsys):
     monkeypatch.chdir(git_repo)
     for view in ("data", "turns", "queries", "hooks"):
-        assert main(["stats", view]) == 0
+        assert main(["dev", "stats", view]) == 0
         out = capsys.readouterr().out
         assert "RETRIEVED DATA" in out and "Traceback" not in out
-    main(["stats", "data", "--json"])
+    main(["dev", "stats", "data", "--json"])
     data = json.loads(capsys.readouterr().out)["results"][0]
     assert (data["sessions"], data["turns"], data["linked"], data["store_bytes"],
             data["branch_bytes"], data["redaction_hits"]) == (0, 0, 0, 0, 0, 0)
     assert data["commits"] == 1 and data["linked_share"] == 0
-    main(["stats", "queries", "--json"])
+    main(["dev", "stats", "queries", "--json"])
     queries = json.loads(capsys.readouterr().out)["results"][0]
     assert queries["calls"] == 0 and queries["ctx_first_share"] is None
 
@@ -52,7 +52,7 @@ def test_data_view_golden(world, capsys):
         {"ts": stamp(), "event": "worker:copy", "ok": True, "redactions": 2, "ms": 5},
         {"ts": stamp(), "event": "worker:final", "ok": True, "redactions": 1, "ms": 5},
         {"ts": stamp(), "event": "worker:fetch", "ok": True, "ms": 5})
-    code, out, _ = world.ctx(capsys, "stats", "data")
+    code, out, _ = world.ctx(capsys, "dev", "stats", "data")
     assert code == 0
     lines = out.splitlines()
     assert lines[2] == "[stats data] collected data"
@@ -68,7 +68,7 @@ def test_data_view_golden(world, capsys):
 def test_data_window_and_bad_since(world, capsys):
     assert stats(world, capsys, "data", "--since", "2026-06-01")[0]["sessions"] == 0
     assert stats(world, capsys, "data", "--since", "2026-01-01")[0]["sessions"] == 1
-    code, _, err = world.ctx(capsys, "stats", "--since", "soon")
+    code, _, err = world.ctx(capsys, "dev", "stats", "--since", "soon")
     assert code == 1 and "not a date or duration" in err
 
 
@@ -83,7 +83,7 @@ def test_data_reports_sync_status_and_starts_the_fetch(shared_remote, capsys, mo
     sync.push(store, Config(sync=SyncConfig(remote="origin")))
     commit_paths(store, add_session(store, "sess-two", started="2026-02-01T10:00:00Z"), "two")
     capsys.readouterr()
-    assert main(["stats", "data", "--json"]) == 0
+    assert main(["dev", "stats", "data", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)["results"][0]
     assert data["sync"] == {"sharing": True, "remote": "origin", "ahead": 1, "behind": 0,
                             "pending_sessions": 1}
@@ -103,7 +103,7 @@ def test_turns_view(world, capsys):
     assert (t["turn_seconds_p50"], t["turn_seconds_p95"]) == (4, 20)
     assert t["tool_calls"] == {"read": 2, "edit": 1, "search": 1, "ctx": 2}
     assert t["tokens"] == {"input": 7}
-    _, out, _ = world.ctx(capsys, "stats", "turns")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "turns")
     assert "tool calls: ctx 2, edit 1, read 2, search 1" in out
     assert "sess-timed  2026-01-02  3      24s   ctx 2, search 1" in out
 
@@ -137,6 +137,8 @@ def test_queries_join_calls_to_sessions_and_find_ctx_first(world, capsys):
          "output_bytes": 50, "results": None, "flags": []},
         # reading the report is not a query
         {"ts": now, "source": "cli", "argv": ["stats", "queries"], "exit": 0, "ms": 1,
+         "output_bytes": 1},
+        {"ts": now, "source": "cli", "argv": ["dev", "stats", "queries"], "exit": 0, "ms": 1,
          "output_bytes": 1})
     # an older generation, outside the join window of the live one
     log(store, "ctx-calls.jsonl",
@@ -154,7 +156,7 @@ def test_queries_join_calls_to_sessions_and_find_ctx_first(world, capsys):
     assert summary["ctx_first_share"] == 0.5
     assert [c["query"] for c in stats(world, capsys, "queries", "--since", "10m")[1]["calls"]] == [
         "src/app.py", "a b", "x.py"]
-    _, out, _ = world.ctx(capsys, "stats", "queries")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
     assert "ctx before first search or read: 1 of 2 sessions (50%)" in out
     assert "sess-ctx" in out
 
@@ -182,7 +184,7 @@ def test_hooks_view(world, capsys):
     assert by["Stop"] == {"event": "Stop", "runs": 11, "failures": 1, "p50_ms": 60, "p95_ms": 2000}
     assert by["SessionStart"]["runs"] == 1
     assert h[1]["recent_failures"][0]["error"] == "timeout after 2000 ms"
-    _, out, _ = world.ctx(capsys, "stats", "hooks")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "hooks")
     assert "Stop          11" in out and "recent failures" in out
 
 
@@ -195,17 +197,17 @@ def test_session_view_and_errors(world, capsys):
     assert r[0]["id"] == "sess-one" and r[0]["first_tool"] == "read"
     assert [t["index"] for t in r[1]["turns"]] == [0, 1]
     assert [c["query"] for c in r[2]["calls"]] == ["src/app.py"]
-    _, out, _ = world.ctx(capsys, "stats", "session", "sess-one")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "session", "sess-one")
     assert "first search, read or ctx call: read" in out
     add_session(world.store, "sess-two")
-    code, _, err = world.ctx(capsys, "stats", "session", "sess")
+    code, _, err = world.ctx(capsys, "dev", "stats", "session", "sess")
     assert code == 1 and "sess-one, sess-two" in err
-    assert world.ctx(capsys, "stats", "session", "nope")[0] == 1
-    assert world.ctx(capsys, "stats", "session")[0] == 1
+    assert world.ctx(capsys, "dev", "stats", "session", "nope")[0] == 1
+    assert world.ctx(capsys, "dev", "stats", "session")[0] == 1
 
 
 def test_code_view(world, capsys):
-    _, out, _ = world.ctx(capsys, "stats", "code")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "code")
     assert "no graph yet" in out and "available from stage 3" not in out
 
 
@@ -216,7 +218,7 @@ def test_stats_writes_nothing_but_its_call_log(world, capsys):
 
     before = files()
     for view in ("data", "turns", "queries", "hooks", "session sess-one"):
-        world.ctx(capsys, "stats", *view.split())
+        world.ctx(capsys, "dev", "stats", *view.split())
     assert files() == before
     assert (world.store.logs / "ctx-calls.jsonl").exists()
 
@@ -273,7 +275,7 @@ def test_data_view_reports_the_prompt_brief(world, capsys):
     # sess-one, from the fixture, has turns, so 4 sessions have a prompt
     assert (r["sessions_with_prompt_brief"], r["prompt_brief_tokens"]) == (2, 200)
     assert r["prompt_brief_share"] == 0.5
-    _, out, _ = world.ctx(capsys, "stats", "data")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "data")
     assert "prompt brief: on; sessions given one: 2 (50% of sessions); " \
            "prompt brief tokens given: 200" in out
 
@@ -285,7 +287,7 @@ def test_queries_view_reports_prompt_brief_follow_through(world, capsys):
     _prompted(world, "f-nobrief", None, ctx={"find": 1})  # no prompt brief: not counted
     p = stats(world, capsys, "queries")[0]["prompt_brief"]
     assert p == {"sessions_given": 3, "followed": 2, "share": 2 / 3}
-    _, out, _ = world.ctx(capsys, "stats", "queries")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "queries")
     assert "that then ran ctx show or ctx find: 2 of 3 (67%)" in out
 
 
@@ -294,10 +296,10 @@ def test_session_view_reports_the_prompt_brief(world, capsys):
     _prompted(world, "s-none", 0)
     r = stats(world, capsys, "session", "s-given")[0]
     assert (r["prompt_brief_tokens"], r["prompt_brief_sessions"]) == (150, ["sess-one", "sess-two"])
-    _, out, _ = world.ctx(capsys, "stats", "session", "s-given")
+    _, out, _ = world.ctx(capsys, "dev", "stats", "session", "s-given")
     assert "prompt brief: 150 tokens, named sess-one, sess-two" in out
-    assert "prompt brief: none given" in world.ctx(capsys, "stats", "session", "s-none")[1]
-    assert "prompt brief: not recorded" in world.ctx(capsys, "stats", "session", "sess-one")[1]
+    assert "prompt brief: none given" in world.ctx(capsys, "dev", "stats", "session", "s-none")[1]
+    assert "prompt brief: not recorded" in world.ctx(capsys, "dev", "stats", "session", "sess-one")[1]
 
 
 def test_imported_sessions_are_counted_apart(world, capsys):
@@ -307,7 +309,7 @@ def test_imported_sessions_are_counted_apart(world, capsys):
                         turns=[TurnRecord(session_id="sess-imp", author="t", index=0,
                                           started_at=stamp(minutes_ago=60))])
     write_session(world.store, rec, Config())
-    code, out, _ = world.ctx(capsys, "stats", "data")
+    code, out, _ = world.ctx(capsys, "dev", "stats", "data")
     assert "  sessions: 2 (1 imported); turns: 3;" in out
     data = stats(world, capsys, "data")[0]
     assert data["sessions"] == 2 and data["imported_sessions"] == 1
@@ -315,5 +317,5 @@ def test_imported_sessions_are_counted_apart(world, capsys):
     assert turns["sessions"] == 1 and "sess-imp" not in json.dumps(turns)
     adoption = stats(world, capsys, "queries")[0]["adoption"]
     assert adoption["sessions"] == 1 and adoption["with_ctx"] == 0
-    code, out, _ = world.ctx(capsys, "stats", "session", "sess-imp")
+    code, out, _ = world.ctx(capsys, "dev", "stats", "session", "sess-imp")
     assert "imported on " in out

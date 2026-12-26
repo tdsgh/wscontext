@@ -1,61 +1,43 @@
-"""`ctx stats [data|turns|queries|hooks|session <id>] [--since <date|duration>]`: terminal report."""
+"""`ctx stats [--since <date|duration>]`: one screen on whether wscontext works, what it holds and
+whether it is used. Offline, and it writes nothing, not even the call log."""
 
-from wscontext.cli.data import find_session, parse_since
-from wscontext.cli.output import Reply, error, render
+from wscontext.cli.data import parse_since
+from wscontext.cli.output import Reply, error
 from wscontext.config import Config
-from wscontext.stats import data, hooks, queries, render as views, turns
+from wscontext.stats import screen
 from wscontext.store.paths import StorePaths
 
-VIEWS = ["data", "turns", "queries", "hooks", "session", "code"]
-DEFAULT_CALLS = 20
+# the views of 0.7.0, now under `ctx dev stats`
+VIEWS = ("data", "turns", "queries", "hooks", "session", "code")
 
 
 def add_arguments(parser) -> None:
-    parser.add_argument("view", nargs="?", default="data", choices=VIEWS,
-                        help="what to report (default: data)")
-    parser.add_argument("session_id", nargs="?", help="session ID or prefix, for `session`")
-    parser.add_argument("--since", help="only the window since a date or a duration like 7d")
+    parser.add_argument("view", nargs="*", help="none: the views of 0.7.0 are under `ctx dev stats`")
+    parser.add_argument("--since", help="count lookups and first-prompt briefs since a date or a "
+                                        f"duration like 7d (default: {screen.USE_DAYS}d)")
+
+
+def _moved(view: list[str], as_json: bool) -> Reply:
+    given = " ".join(view)
+    if view[0] in VIEWS:
+        reply = error(f"`ctx stats {given}` is a developer view since 0.8.0: run `ctx dev stats {given}`.",
+                      as_json)
+    elif view[0] == "decisions":
+        reply = error("`ctx stats decisions` was removed in 0.8.0.", as_json)
+    else:
+        reply = error(f"`ctx stats` takes no view: {given!r}", as_json)
+    reply.code, reply.log = 2, False
+    return reply
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    since = None
-    if args.since:
-        try:
-            since = parse_since(args.since)
-        except ValueError as e:
-            return error(str(e), args.json)
-    command = f"ctx stats {args.view}"
-    meta = {"view": args.view, "since": since.isoformat() if since else None}
-    if args.view == "code":
-        from wscontext.stats import code  # loads the graph package, so only this view
-        blocks = code.render(code.collect(store, config))
-    elif args.view == "data":
-        blocks = views.data_blocks(data.collect(store, config, since))
-    elif args.view == "turns":
-        blocks = views.turns_blocks(turns.summarize(data.window_sessions(store, since, imported=False), since))
-    elif args.view == "hooks":
-        blocks = views.hooks_blocks(hooks.summarize(store, since))
-    elif args.view == "queries":
-        calls = queries.join_calls(store, since)
-        sessions = data.window_sessions(store, since, imported=False)
-        summary = queries.summarize(calls, queries.ctx_first(store, sessions),
-                                    queries.adoption(sessions),
-                                    queries.prompt_follow_through(sessions))
-        blocks = views.queries_blocks(summary, calls,
-                                      len(calls) if args.full else args.limit or DEFAULT_CALLS)
-    else:
-        if not args.session_id:
-            return error("`ctx stats session` needs a session ID", args.json)
-        record = find_session(store, args.session_id)
-        if record is None:
-            return error(f"no session matches {args.session_id!r}", args.json)
-        if isinstance(record, list):
-            return error(f"{args.session_id!r} matches several sessions: {', '.join(record)}",
-                         args.json, candidates=record)
-        command = f"ctx stats session {record.session_id}"
-        calls = [c for c in queries.join_calls(store, since) if c["session_id"] == record.session_id]
-        blocks = views.session_blocks(turns.session_detail(record), calls,
-                                      queries.first_tool(store, record),
-                                      data.session_volume(store, record))
-    return Reply(render(command, blocks, full=args.full, as_json=args.json,
-                        hint="Rerun with --full.", meta=meta))
+    if args.view:
+        return _moved(args.view, args.json)
+    try:
+        since = parse_since(args.since) if args.since else None
+    except ValueError as e:
+        reply = error(str(e), args.json)
+        reply.log = False
+        return reply
+    figures = screen.collect(store, config, since)
+    return Reply(screen.as_json(figures) if args.json else screen.render(figures), log=False)

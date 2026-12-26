@@ -25,7 +25,7 @@ def meaning(fake_model, fixed_values, monkeypatch):
 def _args(tmp_path, tables: str, corpus: Path = EVAL / "corpus") -> list[str]:
     questions = tmp_path / "q.toml"
     questions.write_text(tables)
-    return ["eval", "--corpus", str(corpus), "--questions", str(questions)]
+    return ["dev", "eval", "--corpus", str(corpus), "--questions", str(questions)]
 
 
 def test_eval_without_the_model_fails_and_says_how_to_go_on(world, capsys, tmp_path):

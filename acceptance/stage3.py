@@ -213,7 +213,7 @@ def code_unparsable(acc: Acc) -> str:
     check("fine_zq" in [d["name"] for d in results(doc, "definition")], "the definitions the parser did find were dropped")
     shown = acc.ctx(repo, "code", "fine_zq").stdout
     check("parse-errors" in shown, f"the text answer does not carry the flag: {shown[-300:]}")
-    check(acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_status"]["error"] >= 1,
+    check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_status"]["error"] >= 1,
           "stats code counts no file that could not be parsed")
     write(repo, "pkg/bad.py", "def broken():\n    pass\n")
     check("parse-errors" not in acc.ctx_json(repo, "code", "broken")["flags"], "the flag stayed after the file was fixed")
@@ -344,13 +344,13 @@ def freshness_branch(acc: Acc) -> str:
     commit_all(acc, repo, "feature work")
     acc.git(repo, "switch", "-q", "main")
     acc.ctx(repo, "code", "helper")  # builds graph.db, the sign that a graph exists here
-    files = lambda: acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
+    files = lambda: acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
     on_main = files()
     started = time.monotonic()
     acc.git(repo, "switch", "-q", "feature")
     took = time.monotonic() - started
     check(took < 10, f"the branch switch took {took:.1f}s")
-    # `ctx stats code` never refreshes, so only the background worker can bring the new file in
+    # `ctx dev stats code` never refreshes, so only the background worker can bring the new file in
     wait_for(lambda: files() == on_main + 1, "the graph to follow the branch switch in the background", 60)
     doc = acc.ctx_json(repo, "code", "on_feature_zq")
     check(where(results(doc, "definition")) == ["pkg/feature.py:1"] and code_complete(doc),
@@ -381,7 +381,7 @@ def freshness_large(acc: Acc) -> str:
     final = wait_for(lambda: (d := acc.ctx_json(repo, "code", "fn_3_4_105")) and code_complete(d) and d,
                      "a later call to be complete", 300)
     check(where(results(final, "definition")) == ["m3/f4.py:421"], f"the complete answer: {where(results(final, 'definition'))}")
-    files = acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
+    files = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
     check(files == LARGE_FILES, f"the graph holds {files} of {LARGE_FILES} files")
     return f"first call on {LARGE_FILES} files returned in {took:.1f}s flagged graph-incomplete; a later call was complete"
 
@@ -413,7 +413,7 @@ def languages(acc: Acc) -> str:
     check("src/main.js" in str(results(acc.ctx_json(repo, "code", "src/util.js"), "file")[0]["imported_by"]), "a require() is not resolved")
     callers = {c["qualname"] for c in results(acc.ctx_json(repo, "impact", "src/util.js#scale"), "caller")}
     check("start_js" in callers, f"a JavaScript caller: {callers}")
-    by_language = acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"]
+    by_language = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]["by_language"]
     check(set(by_language) == {"python", "typescript", "javascript"} and by_language["typescript"]["files"] == 2
           and by_language["javascript"]["files"] == 2 and by_language["python"]["files"] == 1, f"stats by language: {by_language}")
     return "TypeScript kinds, imports and callers; JavaScript require and callers; stats counts each language"
@@ -463,7 +463,7 @@ def stats_code(acc: Acc) -> str:
     acc.ctx(repo, "code", "helper")
     listed = acc.git(repo, "ls-files", "-co", "--exclude-standard", "*.py").splitlines()
     outlines = sum(len(results(acc.ctx_json(repo, "code", f), "definition")) for f in listed)
-    graph = acc.ctx_json(repo, "stats", "code")["results"][0]
+    graph = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]
     py = graph["graph"]["by_language"]["python"]
     check(py["files"] == len(listed) and py["symbols"] == outlines, f"stats {py} vs {len(listed)} files and {outlines} definitions in the outlines")
     check(sum(graph["graph"]["by_status"].values()) == len(listed), f"by status {graph['graph']['by_status']} vs {len(listed)} files")
@@ -474,11 +474,11 @@ def stats_code(acc: Acc) -> str:
     for name in ("code parser", "language python", "language typescript", "language javascript", "language rust", "code graph"):
         check(name in names and names[name]["status"] == "ok", f"doctor {name}: {names.get(name)}")
     write(repo, "pkg/core.py", (repo / "pkg/core.py").read_text() + "\n\ndef late_zq():\n    return 4\n")
-    check(acc.ctx_json(repo, "stats", "code")["results"][0]["changed_files"] == 1, "stats code does not count the edited file")
+    check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["changed_files"] == 1, "stats code does not count the edited file")
     check(doctor_item(acc, repo, "code graph")["status"] == "warn", "doctor does not warn about a file changed since the last read")
     time.sleep(2.5)  # a file written in the last two seconds is only rehashed, not yet counted as read
     acc.ctx(repo, "code", "late_zq")
-    check(acc.ctx_json(repo, "stats", "code")["results"][0]["changed_files"] == 0, "the refresh did not bring changed files to 0")
+    check(acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["changed_files"] == 0, "the refresh did not bring changed files to 0")
     check(doctor_item(acc, repo, "code graph")["status"] == "ok", "doctor still warns after the refresh")
     # adoption: ctx calls a session ran, counted from its hook inputs
     caller, quiet = "adopt-" + uuid.uuid4().hex[:8], "adopt-" + uuid.uuid4().hex[:8]
@@ -492,7 +492,7 @@ def stats_code(acc: Acc) -> str:
     acc.wait_ended(repo, caller)
     done = wait_for(lambda: (d := stats_session(acc, repo, caller)) and d["ctx_calls"] and d, "the session's ctx calls")
     check(done["ctx_calls"] == {"code": 1, "impact": 1, "why#name": 2, "why": 1}, f"session ctx calls: {done['ctx_calls']}")
-    queries = acc.ctx_json(repo, "stats", "queries")["results"][0]
+    queries = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]
     adoption = queries["adoption"]
     check((adoption["sessions"], adoption["with_code"], adoption["with_impact"], adoption["with_why_name"]) == (2, 1, 1, 1),
           f"adoption: {adoption}")
@@ -515,7 +515,7 @@ def adoption(acc: Acc) -> str:
     record = wait_for(lambda: (d := stats_session(acc, repo, done.session_id)) and d["ended_by"] and d, "the session record")
     calls = record["ctx_calls"]
     check(calls.get("code", 0) >= 1, f"the session did not call ctx code (tools used: {done.tools}, ctx calls: {calls})")
-    adopted = acc.ctx_json(repo, "stats", "queries")["results"][0]["adoption"]
+    adopted = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
     check(adopted["with_code"] == 1, f"adoption does not count the session: {adopted}")
     return f"asked where {name} is defined, the session ran ctx code {calls['code']} time(s); tools {done.tools}"
 
@@ -542,7 +542,7 @@ SCENARIOS = [
     Scenario("freshness-large", freshness_large, False, "a first call on a large repository answers within the budget, flagged incomplete (§7)"),
     Scenario("languages", languages, False, "TypeScript and JavaScript: kinds, imports, callers (§8)"),
     Scenario("tool-names", search_tool_names, False, "a tool's name no longer makes a session match (§12)"),
-    Scenario("stats-code", stats_code, False, "ctx stats code and doctor agree with the run; adoption counts (§13)"),
+    Scenario("stats-code", stats_code, False, "ctx dev stats code and doctor agree with the run; adoption counts (§13)"),
     Scenario("adoption", adoption, True, "a headless session asked where something is defined calls ctx code (§9, §13)"),
 ]
 

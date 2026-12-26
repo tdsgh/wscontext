@@ -422,8 +422,8 @@ def stats_apart(acc: ImportAcc) -> str:
     hook(acc, repo, "Stop", caller)
     hook(acc, repo, "SessionEnd", caller)
     acc.wait_ended(repo, caller)
-    wait_for(lambda: acc.ctx_json(repo, "stats", "session", caller)["results"][0]["ctx_calls"], "the live session's ctx calls")
-    before = acc.ctx_json(repo, "stats", "queries")["results"][0]["adoption"]
+    wait_for(lambda: acc.ctx_json(repo, "dev", "stats", "session", caller)["results"][0]["ctx_calls"], "the live session's ctx calls")
+    before = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
     count = stats_data(acc, repo)["sessions"]
     check(before["sessions"] == 1 and before["with_code"] == 1, f"adoption before: {before}")
     for n in range(2):  # these two ran `ctx code` and `ctx impact`; counted, they would change adoption
@@ -431,8 +431,8 @@ def stats_apart(acc: ImportAcc) -> str:
     do_import(acc, repo, preview(acc, repo), "--all")
     data = stats_data(acc, repo)
     check(data["sessions"] == count + 2 and data["imported_sessions"] == 2, f"stats data: {data}")
-    check("(2 imported)" in acc.ctx(repo, "stats", "data").stdout, "the text of stats data does not show the imported count")
-    after = acc.ctx_json(repo, "stats", "queries")["results"][0]["adoption"]
+    check("(2 imported)" in acc.ctx(repo, "dev", "stats", "data").stdout, "the text of stats data does not show the imported count")
+    after = acc.ctx_json(repo, "dev", "stats", "queries")["results"][0]["adoption"]
     check(after == before, f"adoption changed: before {before}, after {after}")
     return f"stats data shows {data['sessions']} sessions, 2 imported; adoption unchanged: {after}"
 

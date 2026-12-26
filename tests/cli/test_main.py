@@ -1,6 +1,11 @@
+import importlib.util
 import json
+import re
 import subprocess
 import sys
+from pathlib import Path
+
+import pytest
 
 from cli_support import spawned, world  # noqa: F401
 
@@ -8,6 +13,8 @@ from wscontext.cli import main as ctx_main
 from wscontext.cli.main import main
 from wscontext.cli.output import (DEFAULT_BUDGET_TOKENS, Block, estimate_tokens, fit, quote,
                                   render)
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_unknown_command_and_missing_command(capsys):
@@ -45,9 +52,103 @@ def test_internal_commands_are_wired_to_their_modules(monkeypatch):
 
 
 def test_command_table():
-    assert set(ctx_main.COMMANDS) == {"why", "sessions", "show", "forget", "stats", "init", "doctor",
-                                      "uninstall", "sync", "find", "rebuild",
-                                      "eval", "code", "impact", "import", "meaning"}
+    assert list(ctx_main.EVERYDAY) == ["init", "why", "find", "show"]
+    assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
+                                     "uninstall", "rebuild", "code", "impact", "meaning"}
+    assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
+    assert set(ctx_main.DEV) == {"eval", "stats"}
+
+
+HELP = """usage: ctx [--json] [--limit N] [--full] <command> ...
+
+Everyday
+  init       set up wscontext in this repository
+  why        the sessions behind a line or a file
+  find       search past sessions and commits
+  show       open one session
+
+Special cases
+  sessions   list captured sessions, to browse by branch or file
+  stats      see whether capture works, what it holds and whether it is used
+  doctor     check the setup when something looks wrong
+  import     add Claude Code sessions from before the setup
+  forget     remove a session that should not be kept
+  sync       share history with a team through a Git remote
+  uninstall  switch capture off here, and remove its data if you want
+  rebuild    rebuild the search index or the code graph when it looks wrong
+  code       find where a name is defined
+  impact     see what depends on a name before you change it
+  meaning    add or remove search by meaning, for the whole machine
+
+`ctx <command> --help` lists the options of a command."""
+
+
+def test_help_and_bare_ctx_print_the_two_groups(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)  # no repository is needed
+    for argv in (["--help"], ["-h"], ["--json", "--help"]):
+        assert main(argv) == 0
+        assert capsys.readouterr().out == HELP + "\n"
+    assert main([]) == 2
+    assert capsys.readouterr().err == HELP + "\n"
+
+
+@pytest.mark.parametrize("argv, said", [
+    (["brief"], "`ctx brief` was removed in 0.8.0. `ctx sessions` lists"),
+    (["decisions", "accept", "x"], "`ctx decisions` was removed in 0.8.0. The records you accepted"),
+    (["distill", "--offer", "t"], "`ctx distill` was removed in 0.8.0. Nothing replaces it"),
+    (["eval", "--words-only"], "run `ctx dev eval`"),
+])
+def test_a_removed_command_says_so(tmp_path, monkeypatch, capsys, argv, said):
+    monkeypatch.chdir(tmp_path)
+    assert main(argv) == 2
+    assert said in capsys.readouterr().err
+    assert main([*argv, "--json"]) == 2
+    assert said in json.loads(capsys.readouterr().out)["error"]
+
+
+@pytest.mark.parametrize("view", ["data", "turns", "queries", "hooks", "code", "session abc"])
+def test_a_view_of_stats_names_its_new_place(world, capsys, view):
+    code, _, err = world.ctx(capsys, "stats", *view.split())
+    assert code == 2 and f"run `ctx dev stats {view}`" in err
+
+
+def test_stats_views_that_are_gone(world, capsys):
+    code, _, err = world.ctx(capsys, "stats", "decisions")
+    assert code == 2 and "removed in 0.8.0" in err
+
+
+def test_dev_without_a_tool_lists_them(capsys):
+    for argv in (["dev"], ["dev", "nope"]):
+        assert main(argv) == 2
+        assert "usage: ctx dev eval|stats" in capsys.readouterr().err
+
+
+# `ctx name` in backticks, after a `!`, or in a usage line; `ctx dev name` and `ctx stats view` whole
+_NAMED = re.compile(r"(?:`!?|^)ctx ((?:dev |stats (?=[a-z]))?[a-z][a-z-]*)", re.M)
+# skills still name these; WP10 rewrites the skills, and this set goes to empty with it
+STALE_IN_SKILLS = {"brief", "decisions", "distill", "eval", "stats decisions"}
+
+
+def _unknown(texts) -> set[str]:
+    known = {*ctx_main.COMMANDS, "dev", *(f"dev {name}" for name in ctx_main.DEV), "hook",
+             "git-hook", "worker"}
+    return {name for text in texts for name in _NAMED.findall(text)} - known
+
+
+def test_every_command_a_message_or_the_help_names_exists():
+    sources = [p.read_text(encoding="utf-8") for p in (ROOT / "src").rglob("*.py")]
+    # the messages about a removed or moved command name it on purpose
+    old = {"brief", "decisions", "distill", "eval", "stats decisions"}
+    assert _unknown(sources) <= old
+    assert _unknown([ctx_main._usage()]) == set()
+    for name in [*ctx_main.COMMANDS, *(f"dev {n}" for n in ctx_main.DEV)]:
+        assert importlib.util.find_spec({**ctx_main.COMMANDS, **{f"dev {n}": m for n, m in
+                                                                ctx_main.DEV.items()}}[name])
+
+
+def test_every_command_the_skills_name_exists():
+    skills = [p.read_text(encoding="utf-8") for p in (ROOT / "skills").rglob("SKILL.md")]
+    assert _unknown(skills) == STALE_IN_SKILLS
 
 
 def test_a_command_imports_only_its_own_module(world):

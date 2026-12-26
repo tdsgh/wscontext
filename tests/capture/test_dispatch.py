@@ -4,6 +4,10 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+import pytest
+from conftest import run_git
 
 from wscontext.capture import dispatch, handlers
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
@@ -130,3 +134,21 @@ def test_why_on_a_name_counts_under_its_own_key():
     assert key("ctx why") == ["why"]
     assert key("ctx find #tag") == ["find"]
     assert key("ctx why #a && ctx why b.py:1") == ["why#name", "why"]
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_shell_left_inside_the_git_folder_loses_no_call(hook, linked, tmp_path, monkeypatch):
+    """Claude Code gives the shell's current folder, and a `cd` into the Git folder keeps it there."""
+    repo = main_tree = hook.store.root
+    if linked:
+        repo = tmp_path / "tree"
+        run_git(main_tree, "worktree", "add", "-q", str(repo))
+    git_dir = Path(run_git(repo, "rev-parse", "--absolute-git-dir").strip())
+    deeper = git_dir / "info" if not linked else git_dir
+    deeper.mkdir(exist_ok=True)
+    payload = {"session_id": "sess-cd", "cwd": str(deeper), "tool_name": "Bash",
+               "tool_input": {"command": "ls"}}
+    entry = dispatch.run("PostToolUse", json.dumps(payload))
+    assert entry["ok"], entry
+    state = json.loads((hook.store.state / "turns" / "sess-cd.json").read_text())
+    assert state["tool_calls"] == {"shell": 1}

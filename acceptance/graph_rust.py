@@ -350,7 +350,7 @@ def rust_limits(acc: Acc) -> str:
     check(not definitions(acc, repo, "vendored_zq"), "a definition in an excluded path was found")
     check("not in the graph" in acc.ctx(repo, "code", "vendor/dep/lib.rs").stdout, "an excluded file is not reported as outside the graph")
     check(not definitions(acc, repo, "built_zq"), "a definition in a path Git ignores was found")
-    status = acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]
+    status = acc.ctx_json(repo, "dev", "stats", "code")["results"][0]["graph"]
     check(status["by_status"]["skipped"] == 1 and status["by_language"]["rust"]["files"] == 2, f"stats: {status}")
     return "a .rs file over 1 MiB is recorded as skipped with no definitions; an excluded path and a Git-ignored path are absent"
 

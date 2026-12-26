@@ -12,31 +12,44 @@ from pathlib import Path
 
 from wscontext.stdio import use_utf8
 
-# Read and admin commands: name -> module with `add_arguments(parser)` and `run(args, store, config)`.
-COMMANDS = {
-    "why": "wscontext.cli.why",
-    "sessions": "wscontext.cli.sessions",
-    "show": "wscontext.cli.show",
-    "forget": "wscontext.cli.forget",
-    "stats": "wscontext.cli.stats",
-    "init": "wscontext.cli.init",
-    "doctor": "wscontext.cli.doctor",
-    "uninstall": "wscontext.cli.uninstall",
-    "sync": "wscontext.cli.sync",
-    "find": "wscontext.cli.find",
-    "code": "wscontext.cli.code",
-    "impact": "wscontext.cli.impact",
-    "rebuild": "wscontext.cli.rebuild",
-    "eval": "wscontext.cli.eval",
-    "import": "wscontext.cli.import_",
-    "meaning": "wscontext.cli.meaning",
+# Read and admin commands: name -> module with `add_arguments(parser)` and `run(args, store, config)`,
+# and the line `ctx --help` says about it. The two groups are what `ctx --help` prints.
+EVERYDAY = {
+    "init": "set up wscontext in this repository",
+    "why": "the sessions behind a line or a file",
+    "find": "search past sessions and commits",
+    "show": "open one session",
+}
+SPECIAL = {
+    "sessions": "list captured sessions, to browse by branch or file",
+    "stats": "see whether capture works, what it holds and whether it is used",
+    "doctor": "check the setup when something looks wrong",
+    "import": "add Claude Code sessions from before the setup",
+    "forget": "remove a session that should not be kept",
+    "sync": "share history with a team through a Git remote",
+    "uninstall": "switch capture off here, and remove its data if you want",
+    "rebuild": "rebuild the search index or the code graph when it looks wrong",
+    "code": "find where a name is defined",
+    "impact": "see what depends on a name before you change it",
+    "meaning": "add or remove search by meaning, for the whole machine",
+}
+COMMANDS = {name: "wscontext.cli.import_" if name == "import" else f"wscontext.cli.{name}"
+            for name in (*EVERYDAY, *SPECIAL)}
+# Developer tools, run as `ctx dev <name>`; `ctx --help` does not list them.
+DEV = {"eval": "wscontext.cli.eval", "stats": "wscontext.cli.dev_stats"}
+# Commands removed in 0.8.0: name -> what to use instead.
+REMOVED = {
+    "brief": " `ctx sessions` lists the recent sessions.",
+    "decisions": " The records you accepted are still files in .wscontext/decisions/.",
+    "distill": " Nothing replaces it: no part of wscontext spends Claude usage by itself.",
 }
 # Read commands that start the throttled background fetch when a sync remote is set (ADR-008).
 # They also spawn the `sweep` worker when a session is idle or the last sweep is a day old.
-FETCHING = {"why", "sessions", "show", "stats", "find", "code", "impact"}
+# `ctx stats` is not one: it works offline and changes nothing.
+FETCHING = {"why", "sessions", "show", "find", "code", "impact", "dev stats"}
 # Commands that read history refs: an upgraded repository with no write since still has its
 # history under the stage-1 ref until this moves it.
-MIGRATING = {"forget", "sync", "stats", "sessions"}
+MIGRATING = {"forget", "sync", "sessions", "dev stats"}
 # Commands about the machine: they need no repository, get no store and are not logged.
 MACHINE_WIDE = {"meaning"}
 INTERNAL = {"hook", "worker", "git-hook"}
@@ -65,14 +78,21 @@ def _parser(name: str) -> argparse.ArgumentParser:
 
 
 def _usage() -> str:
-    return "usage: ctx [--json] [--limit N] [--full] <command> ...\ncommands: " + ", ".join(COMMANDS)
+    lines = ["usage: ctx [--json] [--limit N] [--full] <command> ..."]
+    for title, group in (("Everyday", EVERYDAY), ("Special cases", SPECIAL)):
+        lines += ["", title, *(f"  {name:<10} {what}" for name, what in group.items())]
+    return "\n".join([*lines, "", "`ctx <command> --help` lists the options of a command."])
 
 
 def _log_call(store, config, argv: list[str], reply, started: float) -> None:
-    """One `ctx-calls` line per call; the stats join it with the hook-side line by argv and time."""
+    """One `ctx-calls` line per call, with the session whose shell ran it, when one did; the stats
+    join it with the hook-side line."""
+    from wscontext.adapters.claude_home import calling_session
     from wscontext.logs import CTX_CALLS_LOG, append_log, now_iso
+    session = calling_session()
     try:
         append_log(store, config, CTX_CALLS_LOG, {
+            **({"session_id": session} if session else {}),
             "ts": now_iso(), "source": "cli", "cwd": str(Path.cwd()), "argv": argv, "exit": reply.code,
             "ms": round((time.monotonic() - started) * 1000),
             "output_bytes": len(reply.text.encode("utf-8", "backslashreplace")),
@@ -113,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
             lead += [option, argv.pop(0)]
         elif option in SHARED_FLAGS:
             lead.append(option)
+        elif option in ("-h", "--help"):
+            print(_usage())
+            return 0
         else:
             print(_usage(), file=sys.stderr)
             return 2
@@ -122,10 +145,25 @@ def main(argv: list[str] | None = None) -> int:
     name, rest = argv[0], argv[1:]
     if name in INTERNAL:
         return _internal(name, rest)
-    if name not in COMMANDS:
+    if name in REMOVED or name == "eval":
+        text = f"`ctx {name}` was removed in 0.8.0.{REMOVED[name]}" if name in REMOVED else \
+            "`ctx eval` is a developer tool since 0.8.0: run `ctx dev eval`."
+        if "--json" in [*lead, *rest]:
+            import json
+            print(json.dumps({"error": text}))
+        else:
+            print(f"ctx: {text}", file=sys.stderr)
+        return 2
+    path, called = COMMANDS.get(name), [name, *rest]
+    if name == "dev":
+        if not rest or rest[0] not in DEV:
+            print(f"usage: ctx dev {'|'.join(DEV)} ...", file=sys.stderr)
+            return 2
+        name, path, rest = f"dev {rest[0]}", DEV[rest[0]], rest[1:]
+    if path is None:
         print(f"ctx: unknown command {name!r}\n{_usage()}", file=sys.stderr)
         return 2
-    module = importlib.import_module(COMMANDS[name])
+    module = importlib.import_module(path)
     parser = _parser(name)
     module.add_arguments(parser)
     args = parser.parse_args([*lead, *rest])
@@ -156,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     # Errors go to stderr, except as JSON, which a caller parses from stdout.
     print(reply.text, file=sys.stderr if reply.code and not (args.json or reply.report) else sys.stdout)
     if store is not None and reply.log:
-        _log_call(store, config, [name, *rest], reply, started)
+        _log_call(store, config, called, reply, started)
     return reply.code
 
 

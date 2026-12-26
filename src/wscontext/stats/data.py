@@ -351,8 +351,9 @@ def _public(fig: dict) -> dict:
             "snapshots": {"bytes": snap["bytes"], "files": snap["files"]}}
 
 
-def _volume(store: StorePaths, config: Config, since: datetime | None,
-            window: list[SessionRecord]) -> dict:
+def _stored(store: StorePaths) -> tuple[str | None, dict, dict, dict, dict[str, dict]]:
+    """The history tip; the sizes of the local store, the history branch and the shared history;
+    and the stored sizes of every session."""
     tip = read_tip(store)
     branch = _branch_blobs(store, tip)
     shared: dict[str, int] = {}
@@ -382,6 +383,18 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
                                   "snapshot_bytes": snap_local.get(r.session_id)
                                   or snap_branch.get(r.session_id, 0)}
                    for r in list_sessions(store)}
+    return tip, local_fig, branch_fig, shared_fig, all_volumes
+
+
+def size_warnings(store: StorePaths, config: Config) -> list[dict]:
+    """The sessions and stores over their size limit."""
+    _, local, _, shared, volumes = _stored(store)
+    return _warnings(config, list(volumes.values()), local, shared)
+
+
+def _volume(store: StorePaths, config: Config, since: datetime | None,
+            window: list[SessionRecord]) -> dict:
+    tip, local_fig, branch_fig, shared_fig, all_volumes = _stored(store)
     windowed = [all_volumes[r.session_id] for r in window]
 
     kinds: dict[str, int] = {}
