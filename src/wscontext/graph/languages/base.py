@@ -81,7 +81,7 @@ class RepoFiles:
 class LanguagePart(ABC):
     """One language: its grammar, its fact extraction and its import resolution."""
 
-    # the name used in `[graph] languages`
+    # the name used in `config.graph.languages`
     name: str
     # raise it whenever extraction changes: that language's files reparse on the next refresh
     version: int

@@ -27,13 +27,13 @@ from pathlib import Path
 
 from record_corpus import isolation
 from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin, wait_for
-from stage2 import (doctor_item, hook, set_config, stats_data, stats_session, synthetic_session,
+from stage2 import (doctor_item, hook, stats_data, stats_session, synthetic_session,
                     unique_word)
 
-TRIGGER_CODE = "ctx code"
-TRIGGER_IMPACT = "ctx impact"
-SMALL_BUDGET_MS = 300  # the graph budget the freshness scenario sets, so a first call is incomplete
+GRAPH_BUDGET_MS = 5000  # fixed in wscontext.config
+# together about 17 s of parsing on the Mac this was written on, so a first call is incomplete
 LARGE_FILES = 3600
+LARGE_FILE_FUNCTIONS = 250
 
 
 # --- helpers -----------------------------------------------------------------------------------
@@ -366,20 +366,21 @@ def freshness_large(acc: Acc) -> str:
     repo = acc.repo("large")
     for d in range(LARGE_FILES // 100):
         for f in range(100):
-            body = "".join(f"def fn_{d}_{f}_{k}(x):\n    return fn_{d}_{f}_{(k + 1) % 8}(x) + {k}\n\n\n" for k in range(8))
+            body = "".join(f"def fn_{d}_{f}_{k}(x):\n    return fn_{d}_{f}_{(k + 1) % LARGE_FILE_FUNCTIONS}(x) + {k}\n\n\n"
+                           for k in range(LARGE_FILE_FUNCTIONS))
             write(repo, f"m{d}/f{f}.py", body)
     commit_all(acc, repo, "generated")
     init_repo(acc, repo)
-    set_config(repo, "graph", "query_budget_ms", str(SMALL_BUDGET_MS))
     started = time.monotonic()
-    first = acc.ctx_json(repo, "code", "fn_3_4_5")
+    # not the start of another function's name: `ctx code` lists those too
+    first = acc.ctx_json(repo, "code", "fn_3_4_105")
     took = time.monotonic() - started
     check("graph-incomplete" in first["flags"], f"a first call on {LARGE_FILES} files was not flagged incomplete (flags {first['flags']}, {took:.1f}s)")
-    check(took < SMALL_BUDGET_MS / 1000 + 5, f"the first call took {took:.1f}s with a {SMALL_BUDGET_MS} ms budget")
+    check(took < GRAPH_BUDGET_MS / 1000 + 5, f"the first call took {took:.1f}s with a {GRAPH_BUDGET_MS} ms budget")
     check("still being built" in first["note"], f"the flag has no explanation: {first['note']!r}")
-    final = wait_for(lambda: (d := acc.ctx_json(repo, "code", "fn_3_4_5")) and code_complete(d) and d,
-                     "a later call to be complete", 120)
-    check(where(results(final, "definition")) == ["m3/f4.py:21"], f"the complete answer: {where(results(final, 'definition'))}")
+    final = wait_for(lambda: (d := acc.ctx_json(repo, "code", "fn_3_4_105")) and code_complete(d) and d,
+                     "a later call to be complete", 300)
+    check(where(results(final, "definition")) == ["m3/f4.py:421"], f"the complete answer: {where(results(final, 'definition'))}")
     files = acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"]["python"]["files"]
     check(files == LARGE_FILES, f"the graph holds {files} of {LARGE_FILES} files")
     return f"first call on {LARGE_FILES} files returned in {took:.1f}s flagged graph-incomplete; a later call was complete"
@@ -415,60 +416,7 @@ def languages(acc: Acc) -> str:
     by_language = acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"]
     check(set(by_language) == {"python", "typescript", "javascript"} and by_language["typescript"]["files"] == 2
           and by_language["javascript"]["files"] == 2 and by_language["python"]["files"] == 1, f"stats by language: {by_language}")
-    # answers for the languages that stay on, before the switch
-    keep = {"js outline": acc.ctx_json(repo, "code", "src/main.js")["results"],
-            "js impact": acc.ctx_json(repo, "impact", "src/main.js#start_js")["results"],
-            "py outline": acc.ctx_json(repo, "code", "py/mod.py")["results"],
-            "py impact": acc.ctx_json(repo, "impact", "py/mod.py#only_py")["results"]}
-    set_config(repo, "graph", "languages", '["python", "javascript"]')
-    gone = acc.ctx_json(repo, "code", "src/model.ts")
-    check(not gone["results"] and "not in the graph" in gone["note"], f"TypeScript answers after switching it off: {gone}")
-    check(not definitions(acc, repo, "Shape") and not definitions(acc, repo, "run_ts"), "TypeScript definitions remain after switching it off")
-    after = {"js outline": acc.ctx_json(repo, "code", "src/main.js")["results"],
-             "js impact": acc.ctx_json(repo, "impact", "src/main.js#start_js")["results"],
-             "py outline": acc.ctx_json(repo, "code", "py/mod.py")["results"],
-             "py impact": acc.ctx_json(repo, "impact", "py/mod.py#only_py")["results"]}
-    for name in keep:
-        check(keep[name] == after[name], f"{name} changed when TypeScript was switched off")
-    stats = acc.ctx_json(repo, "stats", "code")["results"][0]
-    check("typescript" not in stats["graph"]["by_language"] and stats["languages"]["enabled"] == ["python", "javascript"], f"stats after: {stats['languages']}")
-    check(doctor_item(acc, repo, "language typescript")["detail"] == "off", "doctor does not show TypeScript as off")
-    cochange_only = acc.ctx_json(repo, "impact", "src/app.ts", code=None)
-    check("flags" in cochange_only, "impact on a switched-off language's file printed no document")
-    set_config(repo, "graph", "languages", '["python", "typescript", "javascript"]')
-    check(len(definitions(acc, repo, "Shape")) == 1, "TypeScript did not return when switched on again")
-    return "TypeScript kinds, imports and callers; JavaScript require; switching TypeScript off changes only its answers, and on again restores them"
-
-
-def retrieval_off(acc: Acc) -> str:
-    repo = python_repo(acc, "off")
-    block = (repo / "CLAUDE.md").read_text()
-    check(TRIGGER_CODE in block and TRIGGER_IMPACT in block and "ctx find" in block, f"the block lacks a trigger with retrieval on: {block!r}")
-    check(len(block.split("<!-- wscontext:begin -->")[1].split("<!-- wscontext:end -->")[0]) < 900, "the block grew into a manual")
-    check(doctor_item(acc, repo, "claude.md block")["status"] == "ok", "doctor flags a fresh block")
-    on = acc.ctx_json(repo, "code", "helper")["results"]
-    set_config(repo, "retrieval", "enabled", "false")
-    for command in ("code", "impact"):
-        out = acc.ctx(repo, command, "helper", code=0).stdout
-        check("switched off" in out, f"ctx {command} with retrieval off: {out[:200]}")
-        doc = acc.ctx_json(repo, command, "helper")
-        check(doc["enabled"] is False and not doc.get("results"), f"ctx --json {command} with retrieval off: {doc}")
-    check(acc.ctx(repo, "why", "pkg/core.py#helper").stdout.count("RETRIEVED DATA") >= 1, "why stopped working with retrieval off")
-    check(acc.ctx_json(repo, "why", "#helper_two")["results"], "why #name stopped working on the graph with retrieval off")
-    check(acc.ctx_json(repo, "stats", "code")["results"][0]["graph"]["by_language"], "stats code stopped with retrieval off")
-    stale = doctor_item(acc, repo, "claude.md block")
-    check(stale["status"] == "warn", f"doctor does not flag a block whose triggers disagree with the switch: {stale}")
-    acc.ctx(repo, "init")
-    text = (repo / "CLAUDE.md").read_text()
-    check(TRIGGER_CODE not in text and TRIGGER_IMPACT not in text and "ctx find" not in text and "ctx why" in text,
-          f"the block after init with retrieval off: {text!r}")
-    check(doctor_item(acc, repo, "claude.md block")["status"] == "ok", "doctor flags the block after re-init")
-    set_config(repo, "retrieval", "enabled", "true")
-    acc.ctx(repo, "init")
-    text = (repo / "CLAUDE.md").read_text()
-    check(TRIGGER_CODE in text and TRIGGER_IMPACT in text, "init did not restore the graph triggers")
-    check(acc.ctx_json(repo, "code", "helper")["results"] == on, "answers differ after switching retrieval back on")
-    return "ctx code and ctx impact answer 'switched off', why and stats go on, the block loses and regains its triggers"
+    return "TypeScript kinds, imports and callers; JavaScript require and callers; stats counts each language"
 
 
 def search_tool_names(acc: Acc) -> str:
@@ -523,7 +471,7 @@ def stats_code(acc: Acc) -> str:
     check(graph["languages"]["enabled"] == ["python", "typescript", "javascript", "rust"] and not graph["languages"]["unavailable"], f"languages: {graph['languages']}")
     # the health check: parser, one line per language, the graph; it never refreshes
     names = {c["check"]: c for c in acc.ctx_json(repo, "doctor", code=None)["checks"]}
-    for name in ("code parser", "language python", "language typescript", "language javascript", "code graph"):
+    for name in ("code parser", "language python", "language typescript", "language javascript", "language rust", "code graph"):
         check(name in names and names[name]["status"] == "ok", f"doctor {name}: {names.get(name)}")
     write(repo, "pkg/core.py", (repo / "pkg/core.py").read_text() + "\n\ndef late_zq():\n    return 4\n")
     check(acc.ctx_json(repo, "stats", "code")["results"][0]["changed_files"] == 1, "stats code does not count the edited file")
@@ -592,8 +540,7 @@ SCENARIOS = [
     Scenario("why-name", why_name, False, "ctx why on Class.method and #name, sessions after lines moved, ambiguity (§6)"),
     Scenario("freshness-branch", freshness_branch, False, "a branch switch refreshes the graph in the background (§7)"),
     Scenario("freshness-large", freshness_large, False, "a first call on a large repository answers within the budget, flagged incomplete (§7)"),
-    Scenario("languages", languages, False, "TypeScript and JavaScript; switching one language off changes only its answers (§8)"),
-    Scenario("retrieval-off", retrieval_off, False, "both commands off, block without triggers, why and stats go on (§9, §10)"),
+    Scenario("languages", languages, False, "TypeScript and JavaScript: kinds, imports, callers (§8)"),
     Scenario("tool-names", search_tool_names, False, "a tool's name no longer makes a session match (§12)"),
     Scenario("stats-code", stats_code, False, "ctx stats code and doctor agree with the run; adoption counts (§13)"),
     Scenario("adoption", adoption, True, "a headless session asked where something is defined calls ctx code (§9, §13)"),

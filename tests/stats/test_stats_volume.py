@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cli"))
 from cli_support import add_session, checkpoint, isolated_git, run_json, spawned, world  # noqa: F401
 from test_stats import stats
 
-from wscontext.config import Config
+from wscontext.config import Config, StoreConfig
 from wscontext.history.branch import commit_paths
 from wscontext.index import build
 from wscontext.store.paths import StorePaths
@@ -20,11 +20,6 @@ def stats(world, capsys, *argv: str) -> list[dict]:
     for block in run_json(world, capsys, "stats", *argv)["results"]:
         merged.update(block)
     return [merged]
-
-
-def set_config(world, text: str) -> None:
-    (world.repo / ".wscontext").mkdir(exist_ok=True)
-    (world.repo / ".wscontext" / "config.toml").write_text(text)
 
 
 def schema2(world, sid: str, **fields) -> None:
@@ -58,8 +53,8 @@ def test_recorded_bytes_compare_with_the_source(world, capsys):
     assert "bulk 700 B, prompt 425 B" in out
 
 
-def test_size_warnings_name_the_kind_and_the_session(world, capsys):
-    set_config(world, "[store]\nsession_warn_bytes = 500\nstore_warn_bytes = 1000\n")
+def test_size_warnings_name_the_kind_and_the_session(world, capsys, fixed_values):
+    fixed_values(store=StoreConfig(session_warn_bytes=500, store_warn_bytes=1000))
     schema2(world, "sess-big", transcript_bytes={"prompt": 100, "bulk": 90000,
                                                 "stored": 90100, "source": 90100})
     warnings = stats(world, capsys, "data")[0]["warnings"]
@@ -106,17 +101,6 @@ def test_index_figures_and_lag_without_a_refresh(world, capsys):
     assert "lag: 2 sources behind captured history" in out
 
 
-def test_retrieval_state(world, capsys):
-    schema2(world, "sess-brief", retrieval=True)
-    schema2(world, "sess-quiet", retrieval=False)
-    set_config(world, "[retrieval]\nenabled = false\n")
-    r = stats(world, capsys, "data")[0]["retrieval"]
-    assert r["enabled"] is False and r["sessions_with_switch"] == 2
-    assert r["sessions_retrieval_on"] == 1
-    _, out, _ = world.ctx(capsys, "stats", "data", "--full")
-    assert "retrieval switch: off; sessions captured with retrieval on: 1 of 2" in out
-
-
 def test_adoption_over_the_window(world, capsys):
     schema2(world, "sess-find", ctx_calls={"find": 2, "why": 1})
     schema2(world, "sess-why", ctx_calls={"why": 1})
@@ -135,12 +119,12 @@ def test_session_view_shows_brief_retrieval_ended_by_and_bytes(world, capsys):
     assert (d["ended_by"], d["retrieval"], d["brief_tokens"]) == ("idle", True, 210)
     assert d["volume"]["kinds"] == {"prompt": 40, "reply": 60} and d["volume"]["source"] == 400
     _, out, _ = world.ctx(capsys, "stats", "session", "sess-new")
-    assert "ended by: idle; retrieval: on; session-start brief (before 0.8.0): 210 tokens" in out
+    assert "ended by: idle; retrieval (a switch before 0.8.0): on; session-start brief (before 0.8.0): 210 tokens" in out
     assert "stored: 100 B (source 400 B); by kind: reply 60 B, prompt 40 B" in out
     old = stats(world, capsys, "session", "sess-one")[0]
     assert old["ended_by"] is None and old["volume"]["measured"] is True
     _, out, _ = world.ctx(capsys, "stats", "session", "sess-one")
-    assert "ended by: not recorded; retrieval: not recorded\n" in out and "session-start brief" not in out
+    assert "ended by: not recorded\n" in out and "session-start brief" not in out
     assert "measured on the stored copy" in out
 
 
@@ -153,15 +137,16 @@ def test_every_text_figure_is_in_json(world, capsys):
     assert blocks is None or "data" in blocks
 
 
-def test_shared_history_is_counted_apart_from_the_local_store(shared_remote, capsys, monkeypatch, spawned):
+def test_shared_history_is_counted_apart_from_the_local_store(
+        shared_remote, capsys, monkeypatch, spawned, fixed_values):
     from wscontext.cli.main import main
     from wscontext.config import SyncConfig
     from wscontext.history import sync
     _, a, _ = shared_remote
     monkeypatch.chdir(a)
     (a / ".wscontext").mkdir()
-    (a / ".wscontext" / "config.toml").write_text(
-        '[sync]\nremote = "origin"\n[store]\nstore_warn_bytes = 100\n')
+    (a / ".wscontext" / "config.toml").write_text('[sync]\nremote = "origin"\n')
+    fixed_values(store=StoreConfig(store_warn_bytes=100))
     store = StorePaths.resolve(a)
     commit_paths(store, add_session(store, "sess-one"), "one")
     sync.push(store, Config(sync=SyncConfig(remote="origin")))
@@ -214,8 +199,8 @@ def test_snapshot_bytes_per_session(world, capsys):
     assert stats(world, capsys, "session", "sess-none")[0]["volume"]["snapshot_bytes"] == 0
 
 
-def test_local_store_warning_can_name_snapshots(world, capsys):
-    set_config(world, "[store]\nstore_warn_bytes = 5000\n")
+def test_local_store_warning_can_name_snapshots(world, capsys, fixed_values):
+    fixed_values(store=StoreConfig(store_warn_bytes=5000))
     snapshot(world, "sess-one", "20260101T100000Z", 50000)
     warning = next(w for w in stats(world, capsys, "data")[0]["warnings"]
                    if w["scope"] == "local store")

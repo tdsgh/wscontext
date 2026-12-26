@@ -7,6 +7,7 @@ import time
 import warnings
 from pathlib import Path
 
+from wscontext.config import CaptureConfig
 from wscontext.history.branch import ls_blobs, read_tip
 from wscontext.store.records import read_session
 
@@ -70,16 +71,15 @@ def test_resume_keeps_session_record(hook):
     assert read_session(hook.store, "sess-cap1") == first
 
 
-def test_precompact_snapshot_follows_flag(hook, git_repo):
-    (git_repo / ".wscontext").mkdir()
-    (git_repo / ".wscontext" / "config.toml").write_text("[capture]\nprecompact_snapshot = true\n")
+def test_precompact_snapshot_follows_flag(hook, fixed_values):
+    fixed_values(capture=CaptureConfig(precompact_snapshot=True))
     hook("PreCompact", "pre_compact")
     assert len(list((hook.store.raw / "sessions").glob("*-pc*-sess-cap1.jsonl"))) == 1
 
 
-def test_precompact_flag_off(hook, git_repo):
+def test_precompact_makes_no_snapshot_whatever_an_old_file_says(hook, git_repo):
     (git_repo / ".wscontext").mkdir()
-    (git_repo / ".wscontext" / "config.toml").write_text("[capture]\nprecompact_snapshot = false\n")
+    (git_repo / ".wscontext" / "config.toml").write_text("[capture]\nprecompact_snapshot = true\n")
     assert hook("PreCompact", "pre_compact")["ok"]
     assert not (hook.store.raw / "sessions").exists()
 
@@ -338,6 +338,24 @@ def test_old_session_is_pruned_and_stays_readable_through_the_branch(hook):
     assert sorted(line["pruned"]) == sorted(rel)
     (store.state / "pruned.json").unlink()  # without the list, materialize writes them back
     assert materialize(store, load_config(store.root)) == 2 and raw.read_bytes() == content
+
+
+def test_the_settings_for_long_results_and_for_old_copies_take_effect_from_the_file(hook, transcript):
+    """`tool_result_max_chars` cuts what is stored, and `raw_days` prunes an earlier copy."""
+    store = hook.store
+    (store.root / ".wscontext").mkdir()
+    (store.root / ".wscontext" / "config.toml").write_text(
+        "[capture]\r\ntool_result_max_chars = 100\r\n[retention]\r\nraw_days = 1\r\n", newline="")
+    with transcript.open("a") as f:
+        f.write(json.dumps({"type": "user", "version": "2.0.5", "sessionId": "sess-cap1", "message": {
+            "role": "user", "content": [{"type": "tool_result", "tool_use_id": "t9", "content": "x" * 5000}]}})
+            + "\n")
+    run_session(hook)
+    [raw] = (store.raw / "sessions").glob("*-sess-cap1.jsonl")
+    assert b"x" * 90 in raw.read_bytes() and b"x" * 101 not in raw.read_bytes()
+    age(store, "sess-cap1", 2)
+    worker.run("sweep", "", "", str(store.root))
+    assert not raw.exists()
 
 
 def test_recent_and_active_sessions_are_not_pruned(hook):

@@ -103,7 +103,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "wscontext"
 
 # (module path under src/wscontext, function) -> why it may use the bare config
 UNWRAPPED_ALLOWED = {
-    ("cli/init.py", "run"): "reads only the retrieval switch and writes no stored content",
+    ("cli/init.py", "run"): "reads only the sync remote and writes no stored content",
 }
 
 

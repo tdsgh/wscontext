@@ -50,7 +50,7 @@ class SessionRecord:
     ctx_calls: dict[str, int] = field(default_factory=dict)
     tokens: dict[str, int] | None = None
     ended_by: str | None = None  # "session-end" or "idle"
-    retrieval: bool | None = None  # whether the first-prompt brief and `ctx find` were on
+    retrieval: bool | None = None  # a switch removed in 0.8.0: only read
     brief_tokens: int | None = None  # the session-start brief, removed in 0.8.0: only read
     # the prompt brief: tokens given, and the sessions it named (no prompt text)
     prompt_brief_tokens: int | None = None

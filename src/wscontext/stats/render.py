@@ -108,9 +108,7 @@ def data_blocks(d: dict) -> list[Block]:
                   f"{k} {v['embedded']} of {v['rows']} ({share(v['embedded'] / v['rows'] if v['rows'] else None)})"
                   for k, v in d["embeddings"].items()) or "none")]
              if ix["present"] else ["no index on this machine yet"])
-    brief = [f"retrieval switch: {'on' if r['enabled'] else 'off'}; sessions captured with retrieval on: "
-             f"{r['sessions_retrieval_on']} of {r['sessions_with_switch']}",
-             f"prompt brief: {'on' if r['enabled'] and r['prompt_brief'] else 'off'}; sessions given one: "
+    brief = [f"prompt brief: {'on' if r['prompt_brief'] else 'off'}; sessions given one: "
              f"{r['sessions_with_prompt_brief']} ({share(r['prompt_brief_share'])} of sessions); "
              f"prompt brief tokens given: {r['prompt_brief_tokens']}"]
     summary = {k: v for k, v in d.items() if k not in ("per_session", "growth")}
@@ -122,7 +120,7 @@ def data_blocks(d: dict) -> list[Block]:
                    {"per_session": d["per_session"]}),
             _block("data-growth", "growth per week", growth_body, {"growth": d["growth"]}),
             _block("data-index", "index", index, {"index": ix, "embeddings": d["embeddings"]}),
-            _block("data-brief", "brief and retrieval", brief, {"retrieval": r})]
+            _block("data-brief", "prompt brief", brief, {"retrieval": r})]
 
 
 def _top_kinds(kinds: dict[str, int]) -> list[dict]:
@@ -200,8 +198,9 @@ def session_blocks(d: dict, calls: list[dict], first: str | None, volume: dict) 
             f"ctx calls: {counts(d['ctx_calls'])}",
             "tokens: " + (counts(d["tokens"]) if d["tokens"] else "not exposed by the transcript"),
             f"first search, read or ctx call: {first or 'none or transcript unavailable'}",
-            f"ended by: {d['ended_by'] or 'not recorded'}; retrieval: "
-            f"{'not recorded' if d['retrieval'] is None else 'on' if d['retrieval'] else 'off'}"
+            f"ended by: {d['ended_by'] or 'not recorded'}"
+            + (f"; retrieval (a switch before 0.8.0): {'on' if d['retrieval'] else 'off'}"
+               if d["retrieval"] is not None else "")
             + (f"; session-start brief (before 0.8.0): {d['brief_tokens']} tokens" if d["brief_tokens"] else ""),
             "prompt brief: " + ("not recorded" if d["prompt_brief_tokens"] is None else "none given"
                                 if not d["prompt_brief_tokens"] else f"{d['prompt_brief_tokens']} tokens, named "

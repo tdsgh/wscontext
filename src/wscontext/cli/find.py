@@ -1,6 +1,5 @@
 """`ctx find <text>`: past sessions and commits that discuss a topic, best match first."""
 
-import json
 import logging
 import sqlite3
 import time
@@ -18,8 +17,6 @@ log = logging.getLogger(__name__)
 DEFAULT_LIMIT = 10
 FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
-OFF_MESSAGE = ("ctx find: search is switched off for this repository "
-               "([retrieval] enabled = false in .wscontext/config.toml).")
 MEANING_OFF = ("Search by meaning is off: its model is missing or does not load. "
                "`ctx meaning add` downloads it. These results match words only.")
 MEANING_BUSY = ("Search by meaning may miss the newest history: another process was updating the "
@@ -50,7 +47,7 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
 def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, str | None]:
     """The embedder for this search, after embedding what the budget allows, and the note when
     search by meaning is installed but has no model, or misses rows. Not installed: neither."""
-    if not (config.search.semantic and embed.runtime_installed()):
+    if not embed.runtime_installed():
         return None, None
     embedder = embed.load_model(config)
     if embedder is None:
@@ -89,11 +86,6 @@ def _block(hit, rank: int) -> Block:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    if not config.retrieval.enabled:
-        if args.json:
-            return Reply(json.dumps({"command": "ctx find", "enabled": False,
-                                     "message": OFF_MESSAGE}, indent=2), results=0)
-        return Reply(OFF_MESSAGE, results=0)
     since = None
     if args.since:
         try:

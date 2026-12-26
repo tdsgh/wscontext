@@ -40,7 +40,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from wscontext.adapters.claude_code import ClaudeCodeAdapter, prompt_without_wrappers  # noqa: E402
-from wscontext.cli.init import default_config_toml  # noqa: E402
 from wscontext.config import Config  # noqa: E402
 from wscontext.index import embed  # noqa: E402
 from wscontext.index.db import db_path  # noqa: E402
@@ -133,7 +132,7 @@ def hook_failures(name: str, entries: list[dict], wanted: int, budget_ms: int) -
 
 
 def silent_graph_overrun(name: str, call: dict, budget_ms: int) -> str | None:
-    """A graph command that took longer than `[graph] query_budget_ms` without saying that its
+    """A graph command that took longer than its graph budget without saying that its
     answer may be incomplete."""
     if call.get("ms", 0) > budget_ms and not GRAPH_FLAGS & set(call.get("flags", [])):
         return (f"{name}: took {call['ms']} ms, over its {budget_ms} ms graph budget, "
@@ -354,7 +353,6 @@ def prepare_clone(work: Work, source: Path) -> dict:
     git(work, work.repo, "clone", "--quiet", str(source), str(work.clone))
     git(work, work.clone, "remote", "remove", "origin")
     base = git(work, work.clone, "rev-parse", "HEAD")
-    write_config(work, semantic=False)
     print("Building the code graph for the first time ...", flush=True)
     ms, out = timed(work, ctx_cmd(work, "rebuild", "--graph"), work.clone)
     print("  " + out.strip())
@@ -378,16 +376,7 @@ def remove_tree(path: Path) -> None:
         shutil.rmtree(path, onexc=writable)
 
 
-def write_config(work: Work, semantic: bool) -> None:
-    path = work.clone / ".wscontext" / "config.toml"
-    path.parent.mkdir(exist_ok=True)
-    text = default_config_toml()
-    if not semantic:
-        text = text.replace("semantic = true", "semantic = false")
-    path.write_text(text, encoding="utf-8")
-
-
-def reset_clone(work: Work, base: str, semantic: bool) -> None:
+def reset_clone(work: Work, base: str) -> None:
     """The clone as it was after the first graph build, then set up with `ctx init`."""
     no_hooks = ["-c", f"core.hooksPath={work.home / 'no-hooks'}"]
     git(work, work.clone, *no_hooks, "reset", "--quiet", "--hard", base)
@@ -396,7 +385,6 @@ def reset_clone(work: Work, base: str, semantic: bool) -> None:
     remove_tree(work.store)
     (work.store / "index").mkdir(parents=True)
     shutil.copy(work.repo / "first-graph.db", work.store / "index" / "graph.db")
-    write_config(work, semantic)
     run_process(work, ctx_cmd(work, "init"), work.clone)
     git(work, work.clone, "add", "-f", ".wscontext/config.toml", "CLAUDE.md")
     git(work, work.clone, *no_hooks, "commit", "--quiet", "-m", "speed: wscontext setup")
@@ -525,7 +513,7 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
         if name == "find" and semantic:
             if unsaid:
                 cold.note = f"up to {max(unsaid)} rows left without a vector, not said"
-                failures.append(f"ctx find: stopped embedding at [search] embed_budget_ms "
+                failures.append(f"ctx find: stopped embedding at its budget "
                                 f"({Config().search.embed_budget_ms} ms) and did not say so: up to "
                                 f"{max(unsaid)} rows left without a vector, in {len(unsaid)} of "
                                 f"{COLD_RUNS} cold runs")
@@ -643,7 +631,7 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         run_process(work, ctx_cmd(work, "meaning", "add" if semantic else "remove"), work.root)
         facts = prepare_clone(work, source)
         print("Resetting the clone and copying in the corpus sessions ...", flush=True)
-        reset_clone(work, facts["base"], semantic)
+        reset_clone(work, facts["base"])
         targets = load_sessions(work, Path(args.corpus))
         # untimed: the graph takes in the linked commits
         ctx_call(work, "code", targets[0].name)
@@ -693,11 +681,11 @@ own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude 
     print(f"""
 Commands (whole process: sh, launcher, Python; inside: the command's own log)
   cold: for find, the search index is deleted before each run, so it is built again (and embedded
-        for up to [search] embed_budget_ms); for why, code and impact, a commit is made before each
+        for up to its embedding budget); for why, code and impact, a commit is made before each
         run. The operating system's file cache is NOT cleared, so this is not a cold disk.
   warm: the same call repeated with nothing changed.
-  budgets: code and impact, [graph] query_budget_ms = {config.graph.query_budget_ms} ms for the graph refresh; find,
-        [search] embed_budget_ms = {config.search.embed_budget_ms} ms for embedding; why FILE:LINE has none, and no command has
+  budgets: code and impact, {config.graph.query_budget_ms} ms for the graph refresh; find,
+        {config.search.embed_budget_ms} ms for embedding; why FILE:LINE has none, and no command has
         a budget for its whole run.""")
     print("\n".join(figure_line(f) for f in commands))
     print(f"\nThe measurements took {elapsed:.0f} s. Figures hold only if nothing else ran meanwhile.")

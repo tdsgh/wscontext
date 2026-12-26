@@ -64,11 +64,8 @@ def index_corpus(temp: StorePaths, corpus: Path, bundle: Path) -> dict:
     return build.refresh(temp)
 
 
-def _meaning_error(config: Config) -> str | None:
+def _meaning_error() -> str | None:
     """Why search by meaning cannot score this run, or None when the model is ready."""
-    if not (config.retrieval.enabled and config.search.semantic):
-        return ("search by meaning is switched off in .wscontext/config.toml "
-                "([retrieval] enabled or [search] semantic); run with --words-only to score words alone")
     if not embed.runtime_installed():
         return ("search by meaning is not installed; `ctx meaning add` installs it, or run with "
                 "--words-only to score words alone")
@@ -116,7 +113,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         return error(f"{questions_file} holds no [[paraphrase]] questions to score", args.json)
     embedder = None
     if not args.words_only:
-        why = _meaning_error(config)
+        why = _meaning_error()
         if why is None:
             embedder = embed.load_model(config)
             if embedder is None:

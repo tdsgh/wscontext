@@ -4,7 +4,7 @@ import re
 from cli_support import checkpoint, run_json, spawned, world  # noqa: F401
 
 from wscontext.cli import output
-from wscontext.config import Config
+from wscontext.config import Config, GraphConfig
 from wscontext.graph.build import Freshness
 
 
@@ -106,13 +106,13 @@ def test_code_flags_busy_and_incomplete_from_the_refresh(world, capsys, monkeypa
         assert flag in text
 
 
-def test_code_refresh_gets_the_query_budget(world, capsys, monkeypatch):
+def test_code_refresh_gets_the_query_budget(world, capsys, fixed_values, monkeypatch):
     from wscontext.graph import build
     seen = []
     real = build.refresh
     monkeypatch.setattr(build, "refresh", lambda s, c, budget_ms=None: seen.append(budget_ms)
                         or real(s, c, budget_ms))
-    _config(world, "[graph]\nquery_budget_ms = 1234\n")
+    fixed_values(graph=GraphConfig(query_budget_ms=1234))
     run_json(world, capsys, "code", "alpha")
     assert seen == [1234]
 
@@ -123,8 +123,12 @@ def test_code_answers_from_the_working_tree(world, capsys):
     assert run_json(world, capsys, "code", "alpha")["results"] == []
 
 
-def test_code_switched_off_says_so_in_one_line(world, capsys):
-    _config(world, "[retrieval]\nenabled = false\n")
+def test_code_answers_whatever_an_old_file_switched_off(world, capsys):
+    _config(world, "[retrieval]\nenabled = false\n[graph]\nlanguages = []\n")
     code, out, _ = world.ctx(capsys, "code", "alpha")
-    assert code == 0 and "\n" not in out and "switched off" in out
-    assert json.loads(world.ctx(capsys, "code", "alpha", "--json")[1])["enabled"] is False
+    assert code == 0 and out == GOLDEN
+
+
+def test_code_leaves_out_the_excluded_paths(world, capsys):
+    _config(world, '[graph]\nexclude = ["src/**"]\n')
+    assert run_json(world, capsys, "code", "alpha")["results"] == []

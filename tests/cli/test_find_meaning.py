@@ -2,6 +2,7 @@ from cli_support import checkpoint, run_json, spawned, world  # noqa: F401
 
 import pytest
 
+from wscontext.config import SearchConfig
 from wscontext.index import embed
 from wscontext.index.db import connect
 
@@ -36,18 +37,18 @@ def test_a_missing_model_flags_meaning_off_and_names_the_command(world, capsys, 
     assert spawned == [c for c in spawned if c[0] == "sweep"]  # no worker of its own
 
 
-def test_meaning_switched_off_answers_as_word_search_did(world, capsys, no_download, fake_model):
+def test_the_search_settings_of_an_old_file_change_nothing(world, capsys, no_download, fake_model):
     checkpoint(world.store, world.c1, ["sess-one"])
-    _config(world, "[search]\nsemantic = false\n")
-    code, out, _ = world.ctx(capsys, "find", "retry", "fetcher")
-    assert code == 0 and out == WORDS_ONLY_GOLDEN
+    _config(world, '[search]\nsemantic = false\nmodel = "BAAI/bge-base-en-v1.5"\n')
     data = run_json(world, capsys, "find", "retry", "fetcher")
-    assert data["flags"] == [] and fake_model.queries == []
+    assert data["flags"] == [] and fake_model.queries == ["retry fetcher"]
+    assert fake_model.model == "BAAI/bge-small-en-v1.5"
 
 
-def test_with_the_model_a_hit_found_only_by_meaning_is_marked(world, capsys, no_download, fake_model):
+def test_with_the_model_a_hit_found_only_by_meaning_is_marked(
+        world, capsys, no_download, fake_model, fixed_values):
     checkpoint(world.store, world.c1, ["sess-one"])
-    _config(world, "[search]\nmin_similarity = 0.0\n")  # the fake's cosines are not bge's
+    fixed_values(search=SearchConfig(min_similarity=0.0))  # the fake's cosines are not bge's
     fake_model.same = {"downloader": "fetcher", "backoff": "retry"}
     data = run_json(world, capsys, "find", "backoff", "downloader")
     assert data["flags"] == []
@@ -78,9 +79,9 @@ def test_find_embeds_new_rows_before_it_answers(world, capsys, fake_model):
     assert fake_model.embedded == embedded  # the same transcript: its vectors are reused
 
 
-def test_find_says_when_its_time_to_embed_ran_out(world, capsys, fake_model):
+def test_find_says_when_its_time_to_embed_ran_out(world, capsys, fake_model, fixed_values):
     checkpoint(world.store, world.c1, ["sess-one"])
-    _config(world, "[search]\nembed_budget_ms = 0\n")  # one row per call
+    fixed_values(search=SearchConfig(embed_budget_ms=0))  # one row per call
     data = run_json(world, capsys, "find", "retry", "fetcher")
     assert data["flags"] == ["meaning-partial"] and "run `ctx find` again" in data["note"]
     assert "sess-one" in [r["id"] for r in data["results"]]
@@ -94,13 +95,6 @@ def test_find_says_when_another_process_held_the_index(world, capsys, fake_model
     monkeypatch.setattr(embed, "embed_missing", lambda *a, **k: {"state": "busy", "left": 0})
     data = run_json(world, capsys, "find", "retry", "fetcher")
     assert data["flags"] == ["meaning-partial"] and "another process" in data["note"]
-
-
-def test_retrieval_off_neither_searches_nor_downloads(world, capsys, no_download, fake_model):
-    _config(world, "[retrieval]\nenabled = false\n")
-    code, out, _ = world.ctx(capsys, "find", "retry")
-    assert code == 0 and "switched off" in out
-    assert fake_model.embedded == [] and fake_model.queries == []
 
 
 def test_rebuild_embeds_every_row(world, capsys, fake_model):

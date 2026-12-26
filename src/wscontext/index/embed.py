@@ -35,7 +35,7 @@ BGE_QUERY = "Represent this sentence for searching relevant passages: "
 
 @dataclass(frozen=True)
 class ModelSpec:
-    model: str  # the name in `[search] model`
+    model: str  # the name in `config.search.model`
     repo: str  # the Hugging Face repository fastembed loads it from
     revision: str | None  # pinned commit; None takes the repository's current one at download
     dim: int
@@ -138,10 +138,8 @@ class FastembedEmbedder:
 
 
 def load_model(config: Config) -> Embedder | None:
-    """The embedder `[search]` names, or None when search by meaning is off, the runtime is not
-    installed or the model is not downloaded. Never touches the network."""
-    if not (config.retrieval.enabled and config.search.semantic):
-        return None
+    """The embedder for `config.search.model`, or None when the runtime is not installed or the
+    model is not downloaded. Never touches the network."""
     spec = spec_for(config.search.model)
     folder = snapshot(spec) if spec else None
     if folder is None or not runtime_installed():
@@ -220,13 +218,11 @@ def embed_missing(store: StorePaths, config: Config, budget_ms: int | None,
     whose text already has vectors (a deleted row's, or an identical row's) reuses them. Stops
     once `budget_ms` is spent, after at least one row; None embeds everything. When the
     embedder's identity or the chunk size differs from the one recorded, all vectors are dropped
-    first. Returns `state` (off, no-model, busy, done, partial) and counts."""
-    result = {"state": "off", "embedded": 0, "reused": 0, "left": 0}
-    if not (config.retrieval.enabled and config.search.semantic):
-        return result
+    first. Returns `state` (no-model, busy, done, partial) and counts."""
+    result = {"state": "no-model", "embedded": 0, "reused": 0, "left": 0}
     embedder = embedder or load_model(config)
     if embedder is None:
-        return {**result, "state": "no-model"}
+        return result
     deadline = None if budget_ms is None else time.monotonic() + budget_ms / 1000
     identity = json.dumps({**embedder.identity(), "chunk_chars": config.search.chunk_chars},
                           sort_keys=True)
@@ -280,7 +276,7 @@ def _embed(store, config, embedder, identity, deadline, result) -> None:
 
 
 def download(config: Config) -> Path:
-    """Fetch the model `[search]` names into the model cache, at its pinned revision."""
+    """Fetch `config.search.model` into the model cache, at its pinned revision."""
     from huggingface_hub import snapshot_download
 
     spec = spec_for(config.search.model)

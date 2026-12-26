@@ -95,7 +95,7 @@ def test_wscontext_failure_never_fails_a_push(repo, launcher, tmp_path):
     assert wait_log(store, "worker:git-push")[0]["ok"] is False
 
 
-def test_pre_push_never_waits_on_a_credential_prompt(repo, tmp_path, monkeypatch):
+def test_pre_push_never_waits_on_a_credential_prompt(repo, launcher, tmp_path, monkeypatch):
     """The history push may need credentials the user's push did not; it must not prompt.
 
     The user's push runs on a real terminal. The sync remote's transport asks Git for
@@ -104,8 +104,15 @@ def test_pre_push_never_waits_on_a_credential_prompt(repo, tmp_path, monkeypatch
     """
     bare = _with_remote(repo, tmp_path, sync_remote="history")
     # A budget long enough that a prompt inside the hook itself would show in the timing.
-    (repo / ".wscontext" / "config.toml").write_text(
-        '[sync]\nremote = "history"\n[hooks]\ntime_budget_ms = 20000\n')
+    patient = tmp_path / "patient.py"
+    patient.write_text("import dataclasses, sys\n"
+                       "from wscontext.config import HookConfig\n"
+                       "from wscontext.githooks import dispatch\n"
+                       "real = dispatch.load_config\n"
+                       "dispatch.load_config = lambda root: dataclasses.replace(\n"
+                       "    real(root), hooks=HookConfig(time_budget_ms=20000))\n"
+                       "sys.exit(dispatch.main(sys.argv[1:]))\n")
+    launcher.write_text(f"#!/bin/sh\nshift\nexec '{sys.executable}' '{patient}' \"$@\"\n")
     run_git(repo, "remote", "add", "history", "wsctest::needs-credentials")
     helpers = tmp_path / "helpers"
     helpers.mkdir()

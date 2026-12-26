@@ -68,8 +68,9 @@ def test_second_prompt_gets_nothing(store):
 
 
 @pytest.mark.parametrize("text", ["[retrieval]\nprompt_brief = false\n",
-                                  "[retrieval]\nenabled = false\n"])
-def test_nothing_when_the_prompt_brief_or_retrieval_is_off(store, text):
+                                  "[retrieval]\nenabled = false\n",
+                                  "[retrieval]\r\nenabled = false\r\nprompt_brief = true\r\n"])
+def test_nothing_when_the_prompt_brief_is_off_or_an_old_file_switched_retrieval_off(store, text):
     build_index(store)
     settings(store, text)
     entry = prompt(store)
@@ -77,7 +78,7 @@ def test_nothing_when_the_prompt_brief_or_retrieval_is_off(store, text):
     assert "prompt_brief_tokens" not in read_json(turn_state_path(store, "sess-new"))
 
 
-def test_brief_switch_does_not_turn_the_prompt_brief_off(store):
+def test_the_old_session_start_switch_does_not_turn_the_prompt_brief_off(store):
     build_index(store)
     settings(store, "[retrieval]\nbrief = false\n")
     assert "output" in prompt(store)

@@ -15,9 +15,9 @@ TITLE_CHARS = 120
 def build_prompt(store: StorePaths, config: Config, session_id: str,
                  prompt: str) -> tuple[str, list[str]] | None:
     """The prompt brief for a session's first prompt: its text and the session IDs it names, or
-    None: retrieval or the prompt brief is off, no past session clears the relevance floor, or
+    None: the prompt brief is off, no past session clears the relevance floor, or
     the index is missing or busy. The prompt is only searched with; nothing of it is kept."""
-    if not (config.retrieval.enabled and config.retrieval.prompt_brief):
+    if not config.retrieval.prompt_brief:
         return None
     frame = estimate_tokens(HEADER.format(command=PROMPT_COMMAND) + FOOTER) + 4
     hits = [h for h in prompt_hits(

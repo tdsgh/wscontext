@@ -11,7 +11,7 @@ from conftest import run_git, set_identity
 
 from wscontext.capture.handlers import user_prompt_submit
 from wscontext.capture.state import active_path, edits_path, read_json, worktree_key
-from wscontext.config import load_config
+from wscontext.config import HookConfig, load_config
 from wscontext.githooks import dispatch, handlers
 from wscontext.githooks.install import install
 from wscontext.history.branch import HISTORY_REF, read_tip
@@ -235,9 +235,8 @@ def test_handler_errors_and_bad_input_exit_zero(repo, monkeypatch, commits_by):
     assert log_lines(store, "git:nope")
 
 
-def test_slow_handler_stops_at_time_budget(repo, monkeypatch):
-    (repo / ".wscontext").mkdir()
-    (repo / ".wscontext" / "config.toml").write_text("[hooks]\ntime_budget_ms = 100\n")
+def test_slow_handler_stops_at_time_budget(repo, fixed_values, monkeypatch):
+    fixed_values(hooks=HookConfig(time_budget_ms=100))
     monkeypatch.setitem(handlers.HANDLERS, "post-commit", lambda *a: time.sleep(3))
     started = time.monotonic()
     entry = dispatch.run("post-commit", [], "", cwd=repo)

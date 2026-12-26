@@ -158,7 +158,7 @@ class GraphError(Exception):
 
 
 def open_graph(store: StorePaths, config):
-    """Refresh the graph within `[graph] query_budget_ms`, then open it read-only.
+    """Refresh the graph within `config.graph.query_budget_ms`, then open it read-only.
 
     Returns the connection and the `Freshness` of the refresh; raises `GraphError`.
     """

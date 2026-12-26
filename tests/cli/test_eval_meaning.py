@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from cli_support import FIXTURES, run_json, spawned, world  # noqa: F401
 
+from wscontext.config import SearchConfig
 from wscontext.index import embed
 
 EVAL = FIXTURES / "eval"
@@ -12,11 +13,10 @@ PARAPHRASE = '[[paraphrase]]\ntext = "stall"\nexpect = "eval-sess-a"\n\n'
 
 
 @pytest.fixture
-def meaning(fake_model, monkeypatch, world):
+def meaning(fake_model, fixed_values, monkeypatch):
     """Search by meaning is available, with a model that reads `stall` as `timeout`. The fake's
     cosines are not bge's, so the similarity floor is off here."""
-    (world.repo / ".wscontext").mkdir(exist_ok=True)
-    (world.repo / ".wscontext" / "config.toml").write_text("[search]\nmin_similarity = 0.0\n")
+    fixed_values(search=SearchConfig(min_similarity=0.0))
     monkeypatch.setattr(embed, "runtime_installed", lambda: True)
     fake_model.same = {"stall": "timeout"}
     return fake_model

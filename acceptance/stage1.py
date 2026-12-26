@@ -336,21 +336,18 @@ def capture_resume(acc: Acc) -> str:
 def capture_compaction(acc: Acc) -> str:
     repo = acc.repo("compact")
     init_repo(acc, repo)
-    config = repo / ".wscontext" / "config.toml"  # snapshots are off by default since stage 2
-    text = config.read_text()
-    check("precompact_snapshot = false" in text, "config.toml lacks capture.precompact_snapshot")
-    config.write_text(text.replace("precompact_snapshot = false", "precompact_snapshot = true"))
     first = acc.claude(repo, "Create the file a.txt containing exactly: a. Reply done.")
     sid = first.session_id
     second = acc.claude(repo, "/compact", session=sid, resume=True)
-    acc.wait_ended(repo, sid)
+    ended = acc.wait_ended(repo, sid)
     hooks = acc.ctx_json(repo, "stats", "hooks")["results"][0]["events"]
     if not any(e["event"] == "PreCompact" for e in hooks):
         raise Manual(f"headless `/compact` did not run the PreCompact hook (claude said: "
                      f"{second.text.strip()[:120]!r}); compact a long session interactively")
-    snaps = list((acc.store(repo) / "raw" / "sessions").glob(f"*-pc*-{sid}.jsonl"))
-    check(snaps, "PreCompact ran but no pre-compact snapshot of the transcript was stored")
-    return f"PreCompact ran; {len(snaps)} snapshot(s) beside the final copy"
+    copies = [p.name for p in (acc.store(repo) / "raw" / "sessions").glob(f"*-{sid}.jsonl")]
+    check(len(copies) == 1 and "-pc" not in copies[0], f"wanted the final copy and no snapshot, found {copies}")
+    check(ended["turns"] >= 1, f"the compacted session has {ended['turns']} turns")
+    return "PreCompact ran; one copy of the session is stored, and no snapshot beside it"
 
 
 def capture_subagent(acc: Acc) -> str:
@@ -608,7 +605,7 @@ class Scenario:
 SCENARIOS = [
     Scenario("setup", setup, False, "init chains an existing hook, doctor all ok, uninstall keeps data (§4)"),
     Scenario("capture-resume", capture_resume, True, "a resumed session is one record with both turns (§5)"),
-    Scenario("capture-compaction", capture_compaction, True, "PreCompact snapshot; falls to manual if headless cannot compact (§5)"),
+    Scenario("capture-compaction", capture_compaction, True, "a compacted session is stored once, with no snapshot; falls to manual if headless cannot compact (§5)"),
     Scenario("capture-subagent", capture_subagent, True, "a subagent transcript is captured and shown (§5, §8)"),
     Scenario("capture-concurrent", capture_concurrent, True, "two concurrent sessions stay separate (§5)"),
     Scenario("trace-amend", trace_amend, True, "an amended commit keeps its link (§6)"),
@@ -624,7 +621,7 @@ SCENARIOS = [
 MANUAL = [
     "Capture from the VS Code extension and from an interactive terminal session (§5).",
     "A commit made from an IDE source-control panel, of a file a session edited, carries the trailer (§6).",
-    "Compaction in a long interactive session stores a pre-compact snapshot (§5), unless capture-compaction passed.",
+    "Compaction in a long interactive session leaves one stored copy of it (§5), unless capture-compaction passed.",
     "Enable the plugin for the team by hand in committed project settings; a teammate without it commits normally (§4).",
     "The agent actually runs `ctx why` before changing unfamiliar code, prompted by the CLAUDE.md block and the ctx skill (§7).",
 ]

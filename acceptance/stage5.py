@@ -651,7 +651,6 @@ def _check_unwired(acc: Box, repo: Path, claude_md: str) -> None:
 
 def _committed_setup(acc: Box, repo: Path) -> None:
     """Give a set-up repository a CLAUDE.md of its own around the block, and commit the setup."""
-    set_config(repo, "search", "semantic", "false")
     write(repo, "CLAUDE.md", "# mine\n\n" + (repo / "CLAUDE.md").read_text())
     acc.git(repo, "add", "-A")
     acc.git(repo, "commit", "-q", "-m", "settings")

@@ -12,7 +12,7 @@ from conftest import run_git, script_command, sh_path
 from wscontext.cli import init as ctx_init
 from wscontext.cli.main import main
 from wscontext.cli.sync import set_remote
-from wscontext.config import Config, load_config
+from wscontext.config import Config, StoreConfig, load_config
 from wscontext.githooks.install import HOOKS
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, commit_paths, read_tip
 from wscontext.store.paths import StorePaths
@@ -61,10 +61,13 @@ def repo(git_repo: Path, monkeypatch, spawned) -> Path:  # noqa: F811
 def test_default_config_template_is_the_defaults():
     text = ctx_init.default_config_toml()
     parsed = tomllib.loads(text)
-    assert set(parsed) == {"redaction", "retention", "sync", "hooks", "capture", "logs",
-                           "retrieval", "store", "graph", "search"}
-    assert "remote" not in parsed["sync"]
-    assert "brief" not in parsed["retrieval"]
+    assert parsed == {"redaction": {"extra_patterns": []}, "sync": {}, "retention": {"raw_days": 180},
+                      "capture": {"tool_result_max_chars": 0}, "retrieval": {"prompt_brief": True},
+                      "graph": {"exclude": []}}
+    # each of the six has its own comment line, `remote` too, which is unset
+    lines = text.splitlines()
+    assert sum(x.startswith("# ") for x in lines) == 6
+    assert "`remote`" in lines[lines.index("[sync]") + 1]
     # the committed file and the template agree with the dataclasses, and so with each other
     assert tomllib.loads((REPO_ROOT / ".wscontext" / "config.toml").read_text()) == parsed
 
@@ -455,28 +458,6 @@ def test_sync_push_with_no_history_pushes_nothing(repo, capsys, tmp_path):
     assert code == 0 and "nothing to push" in out
 
 
-def test_block_per_retrieval_switch():
-    on, off = ctx_init.claude_block(True), ctx_init.claude_block(False)
-    assert "ctx find" in on and "ctx why" in on
-    assert "ctx find" not in off and "ctx why" in off
-    assert on.startswith(ctx_init.BLOCK_BEGIN) and off.endswith(ctx_init.BLOCK_END + "\n")
-    # a run replaces the block in place, in both directions, and keeps the text around it
-    text = f"top\n\n{on}\nbottom\n"
-    assert ctx_init.set_block(text, False) == f"top\n\n{off}\nbottom\n"
-    assert ctx_init.set_block(ctx_init.set_block(text, False), True) == text
-
-
-def test_init_writes_the_block_for_the_switch(repo, opts, capsys):
-    ctx(capsys, *opts, "init")
-    assert "ctx find" in (repo / "CLAUDE.md").read_text()
-    config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace("enabled = true", "enabled = false"))
-    code, out, _ = ctx(capsys, *opts, "init")
-    assert code == 0 and "CLAUDE.md block updated" in out
-    text = (repo / "CLAUDE.md").read_text()
-    assert "ctx find" not in text and text.count(ctx_init.BLOCK_BEGIN) == 1
-
-
 def _doctor_line(out: str, name: str) -> str:
     return next(line for line in out.splitlines() if f"] {name}:" in line)
 
@@ -488,27 +469,29 @@ def test_doctor_new_items_on_a_fresh_repository(repo, opts, capsys):
     assert "[  OK] search engine: SQLite" in _doctor_line(out, "search engine")
     assert "[  OK] search index: not built yet" in _doctor_line(out, "search index")
     assert f"[  OK] history ref: {HISTORY_REF} (no history yet)" in _doctor_line(out, "history ref")
-    assert "[  OK] claude.md block: matches the retrieval switch (on)" in _doctor_line(out, "claude.md block")
+    assert "[  OK] claude.md block: up to date" in _doctor_line(out, "claude.md block")
     assert "[  OK] size limits: no session or store over its limit" in _doctor_line(out, "size limits")
     assert "tracking refs" not in out
 
 
-def test_doctor_flags_a_block_that_does_not_match_the_switch(repo, opts, capsys):
+def test_doctor_names_the_ignored_settings_the_changed_ones_first(repo, opts, capsys):
     ctx(capsys, *opts, "init")
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert "] settings:" not in out  # a new file has none
     config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace("enabled = true", "enabled = false"))
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    line = _doctor_line(out, "claude.md block")
-    assert line.startswith("[WARN]") and "has the `ctx find` trigger, but retrieval is off" in line
-    assert "fix: run `ctx init` in this repository" in out
-    assert "not used: [retrieval] enabled = false" in _doctor_line(out, "search index")
+    old = config.read_text().replace("prompt_brief", "enabled = false\nprompt_brief") + (
+        "[search]\nsemantic = true\nvector_weight = 1.0\n[mystery]\nx = 1\n")
+    config.write_text(old)
+    before = ctx(capsys, *opts, "doctor", "--json")
+    items = [c for c in json.loads(before[1])["checks"] if c["check"] == "settings"]
+    assert before[0] == 0 and {i["status"] for i in items} == {"ok"}
+    changed, unknown, default = (i["detail"] for i in items)
+    assert "changed from the default" in changed
+    assert "retrieval.enabled, search.vector_weight" in changed and "first-prompt brief off" in changed
+    assert "not a setting of wscontext" in unknown and unknown.endswith(": mystery")
+    assert "at the default" in default and default.endswith(": search.semantic")
     ctx(capsys, *opts, "init")
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    assert "(off, no `ctx find` trigger)" in _doctor_line(out, "claude.md block")
-    # a stage-1 block lacks the trigger while retrieval is on
-    config.write_text(config.read_text().replace("enabled = false", "enabled = true"))
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    assert "lacks the `ctx find` trigger" in _doctor_line(out, "claude.md block")
+    assert config.read_text() == old  # an existing file is never rewritten
 
 
 def test_doctor_index_not_built_yet_while_sessions_have_no_copy(repo, opts, capsys):
@@ -533,7 +516,7 @@ def test_doctor_warns_on_missing_index_after_raw_copies_were_pruned(repo, opts, 
     assert not list((store.raw / "sessions").glob("*"))
 
 
-def test_doctor_reports_index_lag_and_size_warnings(repo, opts, capsys):
+def test_doctor_reports_index_lag_and_size_warnings(repo, opts, capsys, fixed_values):
     from cli_support import add_session
     ctx(capsys, *opts, "init")
     store = StorePaths.resolve(repo)
@@ -543,8 +526,7 @@ def test_doctor_reports_index_lag_and_size_warnings(repo, opts, capsys):
     ctx(capsys, "rebuild")
     _, out, _ = ctx(capsys, *opts, "doctor")
     assert "[  OK] search index: 1 sessions" in out and "lag 0 sources" in out
-    config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace("session_warn_bytes = 10485760", "session_warn_bytes = 100"))
+    fixed_values(store=StoreConfig(session_warn_bytes=100))
     _, out, _ = ctx(capsys, *opts, "doctor")
     line = _doctor_line(out, "size limits")
     assert line.startswith("[WARN]") and "session sess-one" in line and "is over the 100 B limit" in line
@@ -595,19 +577,14 @@ def test_doctor_stale_tracking_refs_and_the_history_move(shared_remote, opts, mo
     assert f"[  OK] history ref: {HISTORY_REF}" in out
 
 
-def test_block_triggers_for_the_graph_follow_the_switch():
-    on, off = ctx_init.claude_block(True), ctx_init.claude_block(False)
-    assert "`ctx code <name>`" in on and "`ctx impact <name>`" in on
-    assert "ctx code" not in off and "ctx impact" not in off
-
-
 def test_doctor_flags_a_block_without_the_graph_triggers(repo, opts, capsys):
     ctx(capsys, *opts, "init")
     claude = repo / "CLAUDE.md"
-    claude.write_text(claude.read_text().replace(ctx_init.GRAPH_TRIGGERS, ""))
+    lines = claude.read_text().splitlines(keepends=True)
+    claude.write_text("".join(x for x in lines if "`ctx code " not in x and "`ctx impact " not in x))
     _, out, _ = ctx(capsys, *opts, "doctor")
     line = _doctor_line(out, "claude.md block")
-    assert line.startswith("[WARN]") and "lacks the `ctx code` and `ctx impact` triggers" in line
+    assert line.startswith("[WARN]") and "out of date" in line
     ctx(capsys, *opts, "init")
     _, out, _ = ctx(capsys, *opts, "doctor")
     assert _doctor_line(out, "claude.md block").startswith("[  OK]")
@@ -620,11 +597,6 @@ def test_doctor_reports_the_parser_languages_and_graph(repo, opts, capsys):
     for name in ("python", "typescript", "javascript", "rust"):
         assert _doctor_line(out, f"language {name}").endswith(": on")
     assert "not built yet" in _doctor_line(out, "code graph")
-    config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace('"javascript", "rust"]', '"rust", "cobol"]'))
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    assert _doctor_line(out, "language javascript").endswith(": off")
-    assert "unknown" in _doctor_line(out, "language cobol")
     (repo / "a.py").write_text("def f():\n    pass\n")
     run_git(repo, "add", "a.py")
     ctx(capsys, *opts, "rebuild", "--graph")
@@ -632,29 +604,6 @@ def test_doctor_reports_the_parser_languages_and_graph(repo, opts, capsys):
     _, out, _ = ctx(capsys, *opts, "doctor")
     line = _doctor_line(out, "code graph")
     assert "1 files" in line and "last refresh 0 min ago" in line and "1 stale file" in line
-
-
-def test_init_writes_rust_into_the_new_config_and_doctor_reports_it_on(repo, opts, capsys):
-    ctx(capsys, *opts, "init")
-    config = (repo / ".wscontext" / "config.toml").read_text()
-    assert 'languages = ["python", "typescript", "javascript", "rust"]' in config
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    assert _doctor_line(out, "language rust").endswith(": on")
-
-
-def test_doctor_gives_the_fix_for_a_language_that_is_off(repo, opts, capsys):
-    ctx(capsys, *opts, "init")
-    config = repo / ".wscontext" / "config.toml"
-    config.write_text(config.read_text().replace(', "rust"]', ']'))
-    _, out, _ = ctx(capsys, *opts, "doctor")
-    lines = out.splitlines()
-    at = lines.index(_doctor_line(out, "language rust"))
-    assert lines[at].endswith(": off")
-    assert lines[at + 1].strip() == ('fix: add "rust" to [graph] languages in '
-                                     '.wscontext/config.toml to read it')
-    _, out, _ = ctx(capsys, *opts, "doctor", "--json")
-    item = next(c for c in json.loads(out)["checks"] if c["check"] == "language rust")
-    assert item["status"] == "ok" and "to read it" in item["fix"]
 
 
 def test_doctor_reports_a_language_whose_grammar_is_unavailable(repo, opts, capsys, monkeypatch):

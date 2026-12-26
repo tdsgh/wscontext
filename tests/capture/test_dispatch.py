@@ -8,6 +8,7 @@ import time
 from wscontext.capture import dispatch, handlers
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
 from wscontext.capture.worker import detach_kwargs
+from wscontext.config import HookConfig
 
 
 def test_raising_handler_exits_zero_and_logs(hook, monkeypatch, capsys):
@@ -33,9 +34,8 @@ def test_unknown_event_logged(hook):
     assert entry["ok"] is False and "unknown hook event" in entry["error"]
 
 
-def test_slow_handler_stops_at_time_budget(hook, git_repo, monkeypatch):
-    (git_repo / ".wscontext").mkdir()
-    (git_repo / ".wscontext" / "config.toml").write_text("[hooks]\ntime_budget_ms = 100\n")
+def test_slow_handler_stops_at_time_budget(hook, fixed_values, monkeypatch):
+    fixed_values(hooks=HookConfig(time_budget_ms=100))
     monkeypatch.setitem(handlers.HANDLERS, "stop", lambda s, c, p: time.sleep(3))
     started = time.monotonic()
     entry = hook("Stop", "stop")

@@ -7,7 +7,6 @@ plugin cache: `<data>/plugin-root` always names the newest plugin root, because 
 launcher run refreshes it, so an update does not strand the hooks.
 """
 
-import dataclasses
 import os
 import re
 from pathlib import Path
@@ -24,23 +23,19 @@ from wscontext.store.records import atomic_write
 
 BLOCK_BEGIN = "<!-- wscontext:begin -->"
 BLOCK_END = "<!-- wscontext:end -->"
-FIND_TRIGGER = ("Before starting on a topic, or when asked whether something was done or\n"
-                "discussed before, run `ctx find <words>`.\n")
 
 
-GRAPH_TRIGGERS = ("Before searching for where something is defined, run `ctx code <name>`.\n"
-                  "Before changing a function that other code calls, run `ctx impact <name>`.\n")
-
-
-def claude_block(retrieval: bool = True) -> str:
-    """The CLAUDE.md block: triggers only. The `ctx find`, `ctx code` and `ctx impact` triggers are
-    left out while retrieval is off."""
+def claude_block() -> str:
+    """The CLAUDE.md block: triggers only."""
     return (f"{BLOCK_BEGIN}\n## wscontext\n\n"
             "Past agent sessions in this repository are captured and linked to commits.\n"
             "Before changing code you did not write, run `ctx why <file>:<line>` to see the\n"
             "session that produced it.\n"
-            + (FIND_TRIGGER + GRAPH_TRIGGERS if retrieval else "")
-            + f"{BLOCK_END}\n")
+            "Before starting on a topic, or when asked whether something was done or\n"
+            "discussed before, run `ctx find <words>`.\n"
+            "Before searching for where something is defined, run `ctx code <name>`.\n"
+            "Before changing a function that other code calls, run `ctx impact <name>`.\n"
+            f"{BLOCK_END}\n")
 
 
 def current_block(text: str) -> str | None:
@@ -66,39 +61,39 @@ def write_stable_launcher(data: str | Path) -> Path:
     return path
 
 
-def _toml_value(value) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (tuple, list)):
-        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
-    if isinstance(value, str):
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return str(value)
-
-
 def default_config_toml() -> str:
-    """The config file for the defaults in `wscontext.config`; unset values appear as comments."""
-    lines: list[str] = []
-    for section in dataclasses.fields(Config):
-        defaults = section.default_factory()
-        lines.append(f"[{section.name}]")
-        for f in dataclasses.fields(defaults):
-            value = getattr(defaults, f.name)
-            if value is None:
-                lines.append(f"# {f.name} is unset by default" + (
-                    ": nothing is pushed until a Git remote name is set (ctx sync --setup)"
-                    if section.name == "sync" else ""))
-            else:
-                lines.append(f"{f.name} = {_toml_value(value)}")
-        lines.append("")
-    return "\n".join(lines).rstrip("\n") + "\n"
+    """The settings file of a new repository: the six settings, at the defaults of `wscontext.config`."""
+    return """\
+[redaction]
+# regular expressions for the project's own kinds of secret, masked in everything wscontext stores
+extra_patterns = []
+
+[sync]
+# `remote` names the Git remote that shares history; unset, nothing is shared (`ctx sync --setup` sets it)
+
+[retention]
+# how many days local transcript copies are kept
+raw_days = 180
+
+[capture]
+# cut each stored tool result at this many characters; 0 keeps it whole
+tool_result_max_chars = 0
+
+[retrieval]
+# give Claude a short brief of related past sessions with the first prompt of a session
+prompt_brief = true
+
+[graph]
+# glob patterns of the paths that the code graph leaves out, such as "vendor/**"
+exclude = []
+"""
 
 
-def set_block(text: str, retrieval: bool = True) -> str:
+def set_block(text: str) -> str:
     """`text` with the wscontext block added, or replaced in place when already there. The block
     takes the line ends of `text`; every other byte stays."""
     eol = "\r\n" if "\r\n" in text else "\n"
-    block = claude_block(retrieval).replace("\n", eol)
+    block = claude_block().replace("\n", eol)
     start, end = text.find(BLOCK_BEGIN), text.find(BLOCK_END)
     if start != -1 and end > start:
         return text[:start] + block.removesuffix(eol) + text[end + len(BLOCK_END):]
@@ -154,7 +149,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     claude_md = store.root / "CLAUDE.md"
     before = claude_md.read_bytes().decode("utf-8") if claude_md.exists() else ""
     configured = load_config(store.root)
-    after = set_block(before, configured.retrieval.enabled)
+    after = set_block(before)
     if after != before:
         atomic_write(claude_md, after.encode("utf-8"))
     lines.append("CLAUDE.md block " + ("added" if BLOCK_BEGIN not in before else

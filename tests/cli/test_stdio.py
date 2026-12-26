@@ -23,18 +23,17 @@ CTX = "wscontext.cli.main"
 
 
 def run(module: str, *argv: str, cwd: Path, stdin: bytes = b"") -> subprocess.CompletedProcess:
-    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    empty = str(cwd.parent / "empty-home")  # no embedding model there
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "HOME": empty, "USERPROFILE": empty}
     env.pop("PYTHONUTF8", None)
     return subprocess.run([sys.executable, "-m", module, *argv], cwd=cwd, input=stdin, env=env,
                           capture_output=True, timeout=60)
 
 
 def quiet(store: StorePaths) -> None:
-    """No sweep worker and no embedding model in the processes the test starts."""
+    """No sweep worker in the processes the test starts."""
     store.state.mkdir(parents=True, exist_ok=True)
     (store.state / "last_sweep").write_text(str(time.time()))
-    (store.root / ".wscontext").mkdir(exist_ok=True)
-    (store.root / ".wscontext" / "config.toml").write_text("[search]\nsemantic = false\n")
 
 
 @pytest.fixture
@@ -101,8 +100,8 @@ def test_a_git_hook_survives_a_bad_byte_and_prints_utf8(git_repo, entry):
     quiet(store)
     done = run(*entry, "post-rewrite", "amend", cwd=git_repo, stdin=b"a b \xff\x81\n")
     assert done.returncode == 0
-    with (git_repo / ".wscontext" / "config.toml").open("a") as f:
-        f.write('[sync]\nremote = "nowhere"\n')
+    (git_repo / ".wscontext").mkdir()
+    (git_repo / ".wscontext" / "config.toml").write_text('[sync]\nremote = "nowhere"\n')
     (store.state / "sync.json").write_text(
         json.dumps({"push": {"ok": False, "remote": "nowhere", "error": "доступ запрещён"}}))
     done = run(*entry, "pre-push", "origin", "url", cwd=git_repo)

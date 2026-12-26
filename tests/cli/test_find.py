@@ -70,12 +70,10 @@ def test_find_finds_a_session_captured_after_the_last_search(world, capsys):
     assert set(ids) == {"sess-one", "sess-two"}
 
 
-def test_find_switched_off_says_so_in_one_line(world, capsys):
+def test_find_answers_whatever_an_old_file_switched_off(world, capsys):
+    _indexed(world)
     _config(world, "[retrieval]\nenabled = false\n")
-    code, out, _ = world.ctx(capsys, "find", "retry")
-    assert code == 0 and "\n" not in out and "search is switched off" in out
-    code, out, _ = world.ctx(capsys, "find", "retry", "--json")
-    assert json.loads(out)["enabled"] is False
+    assert [r["id"] for r in run_json(world, capsys, "find", "retry")["results"]] == ["sess-one"]
 
 
 def test_find_never_returns_a_forgotten_session(world, capsys):

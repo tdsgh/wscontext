@@ -14,7 +14,6 @@ not run those scripts' scenarios; the stage gate runs them separately, unchanged
 """
 
 import argparse
-import json
 import os
 import shutil
 import sys
@@ -26,8 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from record_corpus import isolation
-from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin, wait_for
-from stage2 import doctor_item, set_config
+from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin
+from stage2 import set_config
 from stage3 import commit_all, definitions, results, session_commit, where, write
 
 MAX_FILE_BYTES = 1_048_576  # the graph's size cap for one file (src/wscontext/graph/scope.py)
@@ -199,15 +198,13 @@ RUST_FILES = {
 
 # --- helpers -----------------------------------------------------------------------------------
 
-def rust_repo(acc: Acc, name: str, languages: str | None = None) -> Path:
-    """The Rust package above, committed and set up; `languages` (a TOML literal) replaces the default list."""
+def rust_repo(acc: Acc, name: str) -> Path:
+    """The Rust package above, committed and set up."""
     repo = acc.repo(name)
     for rel, text in RUST_FILES.items():
         write(repo, rel, text)
     commit_all(acc, repo, "start")
     init_repo(acc, repo)
-    if languages:
-        set_config(repo, "graph", "languages", languages)
     commit_all(acc, repo, "set up wscontext")  # so a later session commit holds only its own change
     return repo
 
@@ -334,59 +331,6 @@ def rust_tests(acc: Acc) -> str:
     return "tests/, #[test] and #[cfg(test)] callers listed as tests (name and file targets); benches/ and the rest stay callers"
 
 
-def rust_switch(acc: Acc) -> str:
-    repo = rust_repo(acc, "switch")
-    config = (repo / ".wscontext" / "config.toml").read_text()
-    check('languages = ["python", "typescript", "javascript", "rust"]' in config, f"ctx init did not write rust into the language list: {config}")
-    check(doctor_item(acc, repo, "language rust")["detail"] == "on", f"doctor: {doctor_item(acc, repo, 'language rust')}")
-    acc.ctx(repo, "code", "target_fn")  # `ctx stats code` never refreshes: build the graph first
-    stats = acc.ctx_json(repo, "stats", "code")["results"][0]
-    check("rust" in stats["languages"]["enabled"] and "rust" in stats["languages"]["supported"] and stats["graph"]["by_language"]["rust"]["files"] >= 9,
-          f"stats code: {stats['languages']} {stats['graph']['by_language']}")
-    check("rust" in "\n".join(stats["body"]), "the text report of ctx stats code does not list rust")
-
-    def python_answers() -> dict:
-        commands = (("code", "py/mod.py"), ("impact", "py/mod.py#only_py"), ("code", "scale"), ("impact", "py/mod.py"))
-        return {" ".join(c): (acc.ctx(repo, *c).stdout, json.dumps(acc.ctx_json(repo, *c), sort_keys=True)) for c in commands}
-
-    before = python_answers()
-    set_config(repo, "graph", "languages", '["python", "typescript", "javascript"]')
-    gone = acc.ctx_json(repo, "code", "src/lib.rs")
-    check(not gone["results"] and "not in the graph" in gone["note"], f"Rust answers after switching it off: {gone}")
-    check(not definitions(acc, repo, "target_fn"), "Rust definitions remain after switching rust off")
-    check(python_answers() == before, "Python answers changed when rust was switched off")
-    off = doctor_item(acc, repo, "language rust")
-    check(off["detail"] == "off" and 'add "rust" to [graph] languages in .wscontext/config.toml' in off.get("fix", ""),
-          f"doctor for rust off lacks the fix: {off}")
-    after = acc.ctx_json(repo, "stats", "code")["results"][0]
-    check("rust" not in after["languages"]["enabled"] and "rust" not in after["graph"]["by_language"], f"stats with rust off: {after['languages']}")
-    set_config(repo, "graph", "languages", '["python", "typescript", "javascript", "rust"]')
-    check(len(definitions(acc, repo, "target_fn")) == 1, "Rust did not return when switched on again")
-    check(python_answers() == before, "Python answers changed when rust was switched on again")
-    return "init writes rust; doctor and stats show it; with rust off the Python answers are byte-identical, doctor names the fix; on again restores Rust"
-
-
-def rust_relink(acc: Acc) -> str:
-    repo = rust_repo(acc, "relink", languages='["python", "typescript", "javascript"]')
-    sid = "relink-" + uuid.uuid4().hex[:8]
-    text = (repo / "src/lib.rs").read_text()
-    session_commit(acc, repo, sid, "src/lib.rs", text.replace("    target_fn() * 2\n", "    target_fn() * 20\n"), "raise f")
-    acc.ctx(repo, "code", "py/mod.py")  # the graph reads the commit with rust off
-    off = impact(acc, repo, "src/lib.rs#f", code=None)
-    check(sid not in str(off), f"the session is linked to f while rust is off: {str(off)[:300]}")
-    set_config(repo, "graph", "languages", '["python", "typescript", "javascript", "rust"]')
-    acc.ctx(repo, "code", "target_fn")  # starts the refresh that re-links past commits
-
-    def linked(target: str) -> bool:
-        return any(sid in str(r) for r in results(impact(acc, repo, target, code=None), "session"))
-
-    wait_for(lambda: linked("src/lib.rs#f"), "the past commit to be linked to f after rust was switched on", 120)
-    check(not linked("src/lib.rs#g"), "the session is linked to g, which it did not change")
-    why = acc.ctx_json(repo, "why", "src/lib.rs#f")
-    check(any(sid in str(r) for r in why["results"]), f"ctx why src/lib.rs#f does not show the session: {why['results']}")
-    return f"session {sid[:8]}, made while rust was off, is linked to f and not to g once rust is added"
-
-
 def rust_limits(acc: Acc) -> str:
     repo = acc.repo("limits")
     write(repo, "Cargo.toml", CARGO)
@@ -424,8 +368,6 @@ SCENARIOS = [
     Scenario("rust_imports", rust_imports, "mod and use crate::/super::/self:: resolve; use serde:: stays unresolved (§5)"),
     Scenario("rust_calls", rust_calls, "callers inside assert_eq!, a closure, a macro invocation; shared-name count (§6)"),
     Scenario("rust_tests", rust_tests, "tests/, #[test], #[cfg(test)] under tests; benches/ under callers (§7)"),
-    Scenario("rust_switch", rust_switch, "init writes rust; doctor and stats show it; off leaves Python byte-identical (§8, §9)"),
-    Scenario("rust_relink", rust_relink, "a session made while rust is off is linked once rust is added (§9)"),
     Scenario("rust_limits", rust_limits, "a file over the size cap is skipped; an excluded path is absent (§9)"),
 ]
 

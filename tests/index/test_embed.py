@@ -14,7 +14,7 @@ import pytest
 from conftest import FakeEmbedder, run_git
 from index_support import add_commit, add_session, store, transcript  # noqa: F401
 from wscontext.cli.eval import BUNDLE, _temp_store
-from wscontext.config import Config, RetrievalConfig
+from wscontext.config import Config
 from wscontext.gitutil import git
 from wscontext.index import embed
 from wscontext.index.build import refresh
@@ -107,12 +107,8 @@ def test_embed_missing_gives_every_row_its_chunk_vectors(store):
     assert len(fake.embedded) == len(table(store, "SELECT * FROM vectors"))
 
 
-def test_embed_missing_does_nothing_when_meaning_is_off_or_the_model_missing(store):
+def test_embed_missing_does_nothing_when_the_model_is_missing(store):
     topics(store)
-    off = config(semantic=False)
-    assert embed.embed_missing(store, off, None, FakeEmbedder())["state"] == "off"
-    no_retrieval = dataclasses.replace(CONFIG, retrieval=RetrievalConfig(enabled=False))
-    assert embed.embed_missing(store, no_retrieval, None, FakeEmbedder())["state"] == "off"
     assert embed.embed_missing(store, CONFIG, None)["state"] == "no-model"  # empty model cache
     assert table(store, "SELECT count(*) FROM vectors") == [(0,)]
 
@@ -359,8 +355,6 @@ def test_load_model_needs_the_pinned_snapshot_and_never_loads_it_early(tmp_path)
     ident = model.identity()
     assert (ident["model"], ident["revision"], ident["dim"]) == (spec.model, spec.revision, 384)
     assert ident["runtime"].startswith("fastembed 0.9.1, onnxruntime ")
-    assert embed.load_model(config(semantic=False)) is None
-    assert embed.load_model(dataclasses.replace(CONFIG, retrieval=RetrievalConfig(enabled=False))) is None
 
 
 def test_an_unpinned_model_is_found_at_the_revision_its_download_recorded():

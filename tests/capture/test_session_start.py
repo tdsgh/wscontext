@@ -12,8 +12,8 @@ from support import capture_on, hook, transcript  # noqa: F401  (fixtures)
 
 from wscontext.capture import brief, dispatch, worker
 from wscontext.capture.state import read_json, turn_state_path
+from wscontext.config import HookConfig
 from wscontext.index import build
-from wscontext.store.records import read_session
 
 pytestmark = pytest.mark.usefixtures("capture_on")
 
@@ -36,11 +36,12 @@ def test_a_session_start_gives_the_agent_no_text(store, source):
         {"session_id": "sess-new", "cwd": str(store.root), "source": source}))
     assert entry["ok"] and "output" not in entry
     state = read_json(turn_state_path(store, "sess-new"))
-    assert state["retrieval"] is True and "brief_tokens" not in state
+    assert "retrieval" not in state and "brief_tokens" not in state
 
 
-def test_a_slow_prompt_brief_is_not_given_and_the_hook_stays_in_budget(store, monkeypatch, capsys):
-    settings(store, "[hooks]\ntime_budget_ms = 150\n")
+def test_a_slow_prompt_brief_is_not_given_and_the_hook_stays_in_budget(
+        store, fixed_values, monkeypatch, capsys):
+    fixed_values(hooks=HookConfig(time_budget_ms=150))
     monkeypatch.setattr(brief, "build_prompt", lambda *a: time.sleep(3) or ("late", []))
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(
         {"session_id": "s1", "cwd": str(store.root), "prompt": "rotate the keys"})))
@@ -49,15 +50,6 @@ def test_a_slow_prompt_brief_is_not_given_and_the_hook_stays_in_budget(store, mo
     assert time.monotonic() - started < 2
     assert capsys.readouterr().out == ""
     assert "timeout" in (store.logs / "hooks.jsonl").read_text()
-
-
-def test_record_says_whether_retrieval_was_on(hook, git_repo):
-    store = hook.store
-    settings(store, "[retrieval]\nenabled = false\n")
-    hook("SessionStart", "session_start")
-    hook("SessionEnd", "session_end")
-    record = read_session(store, "sess-cap1")
-    assert record.retrieval is False and record.brief_tokens is None
 
 
 def test_copy_and_final_index_the_session_and_a_failure_does_not_fail_the_copy(
@@ -82,7 +74,7 @@ def test_copy_and_final_index_the_session_and_a_failure_does_not_fail_the_copy(
     assert "index: RuntimeError: index down" in last["error"] and last["redactions"] >= 1
 
 
-def test_index_kept_current_when_retrieval_is_off(hook, monkeypatch):
+def test_index_kept_current_when_an_old_file_switched_retrieval_off(hook, monkeypatch):
     settings(hook.store, "[retrieval]\nenabled = false\n")
     hook("Stop", "stop")
     assert (hook.store.index / "history.db").exists()

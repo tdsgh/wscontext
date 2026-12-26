@@ -11,11 +11,10 @@ with them. The stand-in `claude` stays for `stage5.py`, which lets 0.6.0 code ma
 Every repository, bare remote and clone lives under one temporary directory; `ctx init`, `ctx sync`,
 `ctx rebuild` and `git push` only ever target paths inside it. `unrelated_meaning_noise` reads this
 repository: it clones it into the temporary directory, copies the store's records and raw copies
-(not the index) there and builds the index of that copy; the real index is never opened. Search by
-meaning uses the local model only: the throwaway repositories switch it off (`[search] semantic =
-false`) except in the two scenarios about it, and nothing here downloads the model. When it is not
-in the Hugging Face cache, or `ctx meaning add` was not run for the plugin's data folder, those two
-report SKIP.
+(not the index) there and builds the index of that copy; the real index is never opened. Both
+scenarios are about search by meaning. They use the local model only, and nothing here downloads it.
+When it is not in the Hugging Face cache, or `ctx meaning add` was not run for the plugin's data
+folder, they report SKIP.
 
 It reuses the plugin lookup, the headless-session driver and the throwaway-repository helpers of
 `stage1.py` to `stage4_sync.py`, which sit beside it, and runs `ctx` through the plugin's own
@@ -27,7 +26,6 @@ import itertools
 import json
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import time
@@ -40,7 +38,7 @@ from pathlib import Path
 from import_past import iso
 from record_corpus import isolation
 from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin, wait_for
-from stage2 import hook, set_config
+from stage2 import hook
 from stage3 import commit_all, write
 from stage4_sync import new_sid, read_json
 
@@ -191,10 +189,9 @@ def model_present(acc: Acc) -> bool:
     return (acc.plugin.data / "meaning").exists() and bool(spec and embed.snapshot(spec))
 
 
-def new_repo(acc: Acc, name: str, *, semantic: bool = False) -> Path:
+def new_repo(acc: Acc, name: str) -> Path:
     repo = acc.repo(name)
     init_repo(acc, repo)
-    set_config(repo, "search", "semantic", "true" if semantic else "false")
     return repo
 
 
@@ -276,45 +273,10 @@ def find_doc(acc: Acc, repo: Path, words: str, *flags: str, env: dict[str, str] 
 
 # --- scenarios ---------------------------------------------------------------------------------
 
-def retrieval_off(acc: Acc) -> str:
-    meaning = model_present(acc)
-    repo = new_repo(acc, "off-retrieval", semantic=meaning)
-    sid = new_sid("ro")
-    run_session(acc, repo, sid, "The retrieval switch hides every session.")
-    db = acc.store(repo) / "index" / "history.db"
-
-    def counts() -> tuple[int, int]:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        try:
-            return (conn.execute("SELECT count(*) FROM vectors").fetchone()[0],
-                    conn.execute("SELECT count(*) FROM meta WHERE key='embedder'").fetchone()[0])
-        finally:
-            conn.close()
-
-    def found() -> list[str]:
-        return [r["id"] for r in find_doc(acc, repo, "switch hides session")["results"]]
-
-    acc.ctx(repo, "rebuild", "--index")
-    vectors, _ = counts()
-    check(found() == [sid] and (vectors > 0 or not meaning), f"retrieval on: {vectors} vectors, found {found()}")
-    set_config(repo, "retrieval", "enabled", "false")
-    off = acc.ctx_json(repo, "find", "switch", "hides", "session")
-    check(off.get("enabled") is False and "results" not in off, f"ctx find with retrieval off: {off}")
-    acc.ctx(repo, "rebuild", "--index")
-    vectors, embedder = counts()
-    check(vectors == 0 and embedder == 0, f"after a rebuild with retrieval off: {vectors} vectors, embedder meta {embedder}")
-    set_config(repo, "retrieval", "enabled", "true")
-    acc.ctx(repo, "rebuild", "--index")
-    vectors, _ = counts()
-    check(found() == [sid] and (vectors > 0 or not meaning), f"retrieval back on: {vectors} vectors, found {found()}")
-    return ("with retrieval off find answered nothing and a rebuild left no vector; back on: the session was found"
-            + ("" if meaning else " (no local model: vectors not checked)"))
-
-
 def meaning_offline(acc: Acc) -> str:
     if not model_present(acc):
         raise Skip(NO_MEANING)
-    repo = new_repo(acc, "offline", semantic=True)
+    repo = new_repo(acc, "offline")
     target = new_sid("of")
     run_session(acc, repo, target, "We keep the results of the slow database queries in a cache, so repeated lookups are quick.", "Cached the query results.")
     for n, text in enumerate(("Rename the verbose flag of the command line tool.", "Fix a typo in the README installation section.",
@@ -373,7 +335,6 @@ class Scenario:
 
 SCENARIOS = [
     Scenario("unrelated_meaning_noise", unrelated_meaning_noise, False, "at vector_weight 2.0, at most 1 of 10 unrelated queries on a copy of this repository's index gets a meaning-only hit in the top 3 (§8)"),
-    Scenario("retrieval_off", retrieval_off, False, "[retrieval] enabled = false: find answers nothing, a rebuild leaves no vector (§11)"),
     Scenario("meaning_offline", meaning_offline, False, "with the network refused, ctx find uses the local model (§8)"),
 ]
 

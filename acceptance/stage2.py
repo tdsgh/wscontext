@@ -32,7 +32,7 @@ from stage1 import (COMMIT_SCRIPT, Acc, Fail, Manual, check, init_repo, locate_p
 HISTORY_REF = "refs/wscontext/history"
 LEGACY_REF = "refs/heads/wscontext/history"
 EMAIL = "acceptance@example.invalid"  # the identity Acc.repo configures
-IDLE_WINDOW_MINUTES = 1
+IDLE_WINDOW_MINUTES = 120  # fixed in wscontext.config
 SHARE_GATE = 0.30  # stored-to-source share the stage gate allows (WP1 gate outcome)
 
 
@@ -98,6 +98,19 @@ def doctor_item(acc: Acc, repo: Path, name: str) -> dict:
 def sweep_now(acc: Acc, repo: Path) -> None:
     """The sweep worker, run to completion in the foreground instead of detached."""
     acc.ctx(repo, "worker", "sweep", "", "", str(repo))
+
+
+def backdate(acc: Acc, repo: Path, sid: str, minutes: int) -> datetime:
+    """Move the start and the last activity of an open session `minutes` into the past, in the
+    state files that hold them. Returns that time."""
+    at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    state = acc.store(repo) / "state"
+    active = json.loads((state / "active.json").read_text())
+    [tree] = [sessions for sessions in active.values() if sid in sessions]
+    tree[sid] = at.isoformat(timespec="seconds")
+    (state / "active.json").write_text(json.dumps(active))
+    os.utime(state / "turns" / f"{sid}.json", (at.timestamp(), at.timestamp()))
+    return at
 
 
 def raw_copies(acc: Acc, repo: Path, sid: str) -> list[Path]:
@@ -195,7 +208,7 @@ def triggers(acc: Acc) -> str:
     (repo / "CLAUDE.md").write_text(f"# mine\n\n{old}\ntrailing text\n")
     acc.ctx(repo, "init")
     text = (repo / "CLAUDE.md").read_text()
-    check("ctx find" in text and "ctx why" in text, "the re-initialized block lacks a trigger")
+    check(all(f"`ctx {c} " in text for c in ("why", "find", "code", "impact")), "the re-initialized block lacks a trigger")
     check(text.count("<!-- wscontext:begin -->") == 1, "re-init duplicated the block")
     check(text.startswith("# mine") and text.rstrip().endswith("trailing text"), f"own text around the block lost: {text!r}")
     check(len(text.split("<!-- wscontext:begin -->")[1].split("<!-- wscontext:end -->")[0]) < 600, "the block grew into a manual")
@@ -207,27 +220,28 @@ def triggers(acc: Acc) -> str:
 def idle(acc: Acc) -> str:
     repo = acc.repo("idle")
     init_repo(acc, repo)
-    set_config(repo, "capture", "stale_session_minutes", str(IDLE_WINDOW_MINUTES))
     sid = "idle-" + uuid.uuid4().hex[:8]
     # hook inputs of a conversation that is never ended: no SessionEnd
     hook(acc, repo, "SessionStart", sid, source="startup")
     hook(acc, repo, "UserPromptSubmit", sid, prompt="work")
     hook(acc, repo, "Stop", sid)
-    last = time.monotonic()
 
     def status() -> dict:
         return next(s for s in acc.ctx_json(repo, "sessions", "--full")["results"] if s["id"] == sid)
 
     check(status()["status"] == "running", "a fresh session is not listed as running")
+    time.sleep(3)  # for the copy the Stop hook started, and the first sweep
+    backdate(acc, repo, sid, IDLE_WINDOW_MINUTES - 5)
+    acc.ctx(repo, "sessions")
     time.sleep(3)
     check(status()["status"] == "running", "a session was finalized inside the window")
-    time.sleep(max(0, IDLE_WINDOW_MINUTES * 60 + 5 - (time.monotonic() - last)))
+    last = backdate(acc, repo, sid, IDLE_WINDOW_MINUTES + 5)
     acc.ctx(repo, "sessions")  # the next wscontext run after the window finalizes it
     done = wait_for(lambda: (s := status())["status"] == "finalized-idle" and s, "the idle session to be finalized", 60)
     check(done["turns"] == 1, f"idle-finalized session has {done['turns']} turns, wanted 1")
     ended = datetime.fromisoformat(done["ended_at"])
     ended = ended if ended.tzinfo else ended.replace(tzinfo=timezone.utc)
-    check(ended < datetime.now(timezone.utc) - timedelta(seconds=IDLE_WINDOW_MINUTES * 60 - 10),
+    check(abs(ended - last) < timedelta(seconds=2),
           f"ended_at {done['ended_at']} is not the last activity")
     check(stats_session(acc, repo, sid)["ended_by"] == "idle", "record does not say it ended by going idle")
     # resumed: active again, linked to a new commit, earlier counts kept
@@ -237,12 +251,10 @@ def idle(acc: Acc) -> str:
             env={"CLAUDE_CODE_SESSION_ID": sid})
     check(acc.trailers(repo) == [sid], f"commit after the resume has trailers {acc.trailers(repo)}")
     hook(acc, repo, "SessionEnd", sid)
-    final = wait_for(lambda: (d := stats_session(acc, repo, sid)) and d["ended_by"] == "session-end" and d,
-                     "the resumed session to end")
+    wait_for(lambda: stats_session(acc, repo, sid)["ended_by"] == "session-end", "the resumed session to end")
     check(status()["status"] == "finished", "the resumed session is not listed as finished")
     turns = len(acc.ctx_json(repo, "stats", "session", sid)["results"][1]["turns"])
     check(turns == 2, f"resumed session holds {turns} turns, wanted the first one kept plus the new one")
-    check(final["retrieval"] is True, "retrieval switch not recorded")
     return "idle past the window, finalized by the next ctx call with ended_by idle; resumed, linked to a commit, 2 turns"
 
 
@@ -262,13 +274,17 @@ def volume(acc: Acc) -> str:
     volume_of = stats_session(acc, repo, sid)["volume"]
     check(volume_of["stored"] == t["stored"] and volume_of["kinds"], f"session volume {volume_of['stored']} vs data {t['stored']}")
     check(data["warnings"] == [] and doctor_item(acc, repo, "size limits")["status"] == "ok", "a warning with default limits")
-    set_config(repo, "store", "session_warn_bytes", "100")
+    record = acc.store(repo) / "records" / "sessions" / f"{sid}.json"
+    kept = record.read_bytes()
+    big = json.loads(kept)  # the limit is fixed at 10 MB, so the record says the session is larger
+    big["transcript_bytes"]["stored"] = 11 * 1024 ** 2
+    record.write_text(json.dumps(big))
     warned = stats_data(acc, repo)["warnings"]
     check(any(w["scope"] == "session" and w["id"] == sid and w["largest"] for w in warned),
           f"no session warning naming what takes the space: {warned}")
     check(doctor_item(acc, repo, "size limits")["status"] == "warn", "doctor shows no size warning")
-    set_config(repo, "store", "session_warn_bytes", "10485760")
-    check(not stats_data(acc, repo)["warnings"], "the warning stayed after the limit was restored")
+    record.write_bytes(kept)
+    check(not stats_data(acc, repo)["warnings"], "the warning stayed after the size was restored")
     # sync off: the raw copy is pruned once its blob is on the local history branch
     check(raw_copies(acc, repo, sid), "no raw copy to prune")
     set_config(repo, "retention", "raw_days", "0")
@@ -342,40 +358,6 @@ def ref_move(acc: Acc) -> str:
     return "stage-1 branch moved locally; a stage-1 remote migrated on the next sync and says so; a plain clone and a pruning fetch see no history"
 
 
-def switch_off(acc: Acc) -> str:
-    repo = acc.repo("switch")
-    init_repo(acc, repo)
-    first = "switch-" + uuid.uuid4().hex[:8]
-    synthetic_session(acc, repo, first)
-    acc.ctx(repo, "find", "hello")  # builds the index while retrieval is on
-    set_config(repo, "retrieval", "enabled", "false")
-    out = acc.ctx(repo, "find", "hello", code=0).stdout
-    check("switched off" in out, f"find with retrieval off: {out[:200]}")
-    check(acc.ctx_json(repo, "find", "hello")["enabled"] is False, "find --json does not report the switch")
-    sid = "switch-" + uuid.uuid4().hex[:8]
-    hook(acc, repo, "SessionStart", sid, source="startup")
-    given = hook(acc, repo, "UserPromptSubmit", sid, prompt="hello")
-    check(not given.strip(), f"the first prompt got a brief with retrieval off: {given[:200]}")
-    hook(acc, repo, "Stop", sid)
-    hook(acc, repo, "SessionEnd", sid)
-    acc.wait_ended(repo, sid)
-    done = wait_for(lambda: (d := stats_session(acc, repo, sid)) and d["ended_by"] and d, "the session record")
-    check(done["retrieval"] is False, f"record: retrieval {done['retrieval']}")
-    data = stats_data(acc, repo)
-    check(data["sessions"] == 2 and data["retrieval"]["enabled"] is False, f"stats data: {data['retrieval']}")
-    check(len(acc.ctx_json(repo, "sessions")["results"]) == 2 and acc.ctx(repo, "why", "README.md:1").returncode == 0,
-          "capture, sessions or why stopped with retrieval off")
-    stale = doctor_item(acc, repo, "claude.md block")
-    check(stale["status"] == "warn", f"doctor does not flag a block that does not match the switch: {stale}")
-    acc.ctx(repo, "init")
-    check("ctx find" not in (repo / "CLAUDE.md").read_text(), "init kept the search trigger with retrieval off")
-    check(doctor_item(acc, repo, "claude.md block")["status"] == "ok", "doctor flags the block after re-init")
-    set_config(repo, "retrieval", "enabled", "true")
-    acc.ctx(repo, "init")
-    check("ctx find" in (repo / "CLAUDE.md").read_text(), "init did not restore the search trigger")
-    return "find and first-prompt brief off, record says retrieval off, capture and stats unchanged, block follows the switch both ways"
-
-
 def stats(acc: Acc) -> str:
     repo = acc.repo("stats2")
     init_repo(acc, repo)
@@ -403,11 +385,9 @@ def stats(acc: Acc) -> str:
     check((adoption["sessions"], adoption["with_ctx"], adoption["with_find"]) == (2, 1, 1), f"adoption: {adoption}")
     acc.ctx(repo, "find", "hello")
     data = stats_data(acc, repo)
-    index, retrieval = data["index"], data["retrieval"]
+    index = data["index"]
     check(index["present"] and index["lag"] == 0 and index["sessions"] == data["sessions"] == 2, f"index figures: {index}")
-    check(retrieval["sessions_with_switch"] == 2 and retrieval["sessions_retrieval_on"] == 2,
-          f"retrieval figures: {retrieval}")
-    return "no text at session start; ctx calls, adoption, retrieval and index size/lag agree with the two sessions that ran"
+    return "no text at session start; ctx calls, adoption and index size/lag agree with the two sessions that ran"
 
 
 @dataclass
@@ -426,7 +406,6 @@ SCENARIOS = [
     Scenario("volume", volume, True, "stored share, by-kind figures, size warning, pruning with sync off (§8)"),
     Scenario("prune-shared", prune_shared, True, "pruning with sync on waits for the remote (§8)"),
     Scenario("ref-move", ref_move, False, "a stage-1-layout remote migrates; a plain clone has no history (§8)"),
-    Scenario("switch-off", switch_off, False, "retrieval off: no first-prompt brief, find says so, capture goes on (§9)"),
     Scenario("stats", stats, False, "ctx stats agrees with what the sessions did (§11)"),
 ]
 

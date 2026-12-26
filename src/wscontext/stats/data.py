@@ -365,7 +365,6 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
             row = weeks.setdefault(week, {"week": week, "sessions": 0, "stored_bytes": 0})
             row["sessions"] += 1
             row["stored_bytes"] += all_volumes[rec.session_id]["stored"]
-    with_retrieval = [r for r in window if r.retrieval is not None]
     briefed = [r for r in window if r.prompt_brief_tokens]
     return {
         "store_bytes": local_fig["bytes"], "branch_bytes": branch_fig["bytes"],
@@ -385,10 +384,7 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
                    "store_warn_bytes": config.store.store_warn_bytes},
         "index": _index(store),
         "embeddings": _embeddings(store),
-        "retrieval": {"enabled": config.retrieval.enabled,
-                      "sessions_with_switch": len(with_retrieval),
-                      "sessions_retrieval_on": sum(bool(r.retrieval) for r in with_retrieval),
-                      "prompt_brief": config.retrieval.prompt_brief,
+        "retrieval": {"prompt_brief": config.retrieval.prompt_brief,
                       "sessions_with_prompt_brief": len(briefed),
                       "prompt_brief_share": len(briefed) / len(window) if window else None,
                       "prompt_brief_tokens": sum(r.prompt_brief_tokens for r in briefed)},

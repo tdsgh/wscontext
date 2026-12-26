@@ -1,14 +1,30 @@
 """Loads `.wscontext/config.toml` into frozen dataclasses."""
 
-import logging
 import tomllib
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-log = logging.getLogger(__name__)
+# the settings a file can change, one per section; every other value of `Config` is fixed
+SETTINGS = {"redaction": "extra_patterns", "sync": "remote", "retention": "raw_days",
+            "capture": "tool_result_max_chars", "retrieval": "prompt_brief", "graph": "exclude"}
 
-# removed in 0.8.0 and ignored without a log line: every settings file `ctx init` wrote before has them
-REMOVED = {"distill", "documents", "retrieval.brief"}
+# the settings of 0.7.0 that are not read any more, with their defaults there
+IGNORED = {
+    "sync": {"fetch_throttle_seconds": 300},
+    "hooks": {"time_budget_ms": 2000},
+    "capture": {"precompact_snapshot": False, "stale_session_minutes": 120},
+    "logs": {"max_bytes": 1_048_576},
+    "retrieval": {"enabled": True, "brief": True},
+    "store": {"session_warn_bytes": 10_485_760, "store_warn_bytes": 1_073_741_824},
+    "graph": {"languages": ["python", "typescript", "javascript", "rust"], "query_budget_ms": 5000,
+              "cochange_commits": 2000},
+    "documents": {"paths": []},
+    "distill": {"enabled": False, "model": "sonnet", "backlog_sessions": 30, "daily_notice_usd": 1.0,
+                "item_notice_factor": 5, "max_item_usd": 0.5, "max_input_chars": 200_000,
+                "timeout_s": 300},
+    "search": {"semantic": True, "model": "BAAI/bge-small-en-v1.5", "vector_weight": 2.0,
+               "min_similarity": 0.60, "chunk_chars": 1500, "embed_budget_ms": 2000},
+}
 
 
 @dataclass(frozen=True)
@@ -48,9 +64,7 @@ class LogsConfig:
 
 @dataclass(frozen=True)
 class RetrievalConfig:
-    # off turns the first-prompt brief and `ctx find` off together
-    enabled: bool = True
-    # the first prompt of a session gets a brief of related past sessions; enabled = false overrides
+    # the first prompt of a session gets a brief of related past sessions
     prompt_brief: bool = True
 
 
@@ -63,7 +77,6 @@ class StoreConfig:
 
 @dataclass(frozen=True)
 class GraphConfig:
-    # an unknown language name is kept so the health check can report it
     languages: tuple[str, ...] = ("python", "typescript", "javascript", "rust")
     # glob patterns on repository paths
     exclude: tuple[str, ...] = ()
@@ -75,8 +88,6 @@ class GraphConfig:
 
 @dataclass(frozen=True)
 class SearchConfig:
-    # committed, so every clone ranks with the same model and weight
-    semantic: bool = True
     model: str = "BAAI/bge-small-en-v1.5"
     vector_weight: float = 2.0
     min_similarity: float = 0.60  # a row enters the ranking by meaning at this best-chunk cosine or above
@@ -98,36 +109,43 @@ class Config:
     search: SearchConfig = field(default_factory=SearchConfig)
 
 
-def _build(cls, data: dict, where: str):
-    known = {f.name for f in fields(cls)}
-    kwargs = {}
-    for key, value in data.items():
-        if f"{where}.{key}" in REMOVED:
-            continue
-        if key not in known:
-            log.warning("unknown config key ignored: %s.%s", where, key)
-        elif isinstance(value, list):
-            kwargs[key] = tuple(value)
-        else:
-            kwargs[key] = value
-    return cls(**kwargs)
+def _read(repo_root: Path) -> dict:
+    path = repo_root / ".wscontext" / "config.toml"
+    if not path.exists():
+        return {}
+    with path.open("rb") as f:
+        return tomllib.load(f)
 
 
 def load_config(repo_root: Path) -> Config:
-    path = repo_root / ".wscontext" / "config.toml"
-    if not path.exists():
-        return Config()
-    with path.open("rb") as f:
-        data = tomllib.load(f)
-    sections = {"redaction": RedactionConfig, "retention": RetentionConfig,
-                "sync": SyncConfig, "hooks": HookConfig,
-                "capture": CaptureConfig, "logs": LogsConfig,
-                "retrieval": RetrievalConfig, "store": StoreConfig,
-                "graph": GraphConfig, "search": SearchConfig}
-    kwargs = {}
-    for key, value in data.items():
-        if key in sections and isinstance(value, dict):
-            kwargs[key] = _build(sections[key], value, key)
-        elif key not in REMOVED:
-            log.warning("unknown config key ignored: %s", key)
-    return Config(**kwargs)
+    """The defaults with the settings of `SETTINGS` from the file. Anything else in the file is
+    ignored; `ignored_settings` names it."""
+    data = _read(repo_root)
+    config = Config()
+    for section, key in SETTINGS.items():
+        table = data.get(section)
+        if isinstance(table, dict) and key in table:
+            value = table[key]
+            config = replace(config, **{section: replace(
+                getattr(config, section), **{key: tuple(value) if isinstance(value, list) else value})})
+    old = data.get("retrieval")
+    if isinstance(old, dict) and not old.get("enabled", True):
+        # switched everything off in 0.7.0: an update adds no text to this user's sessions
+        config = replace(config, retrieval=replace(config.retrieval, prompt_brief=False))
+    return config
+
+
+def ignored_settings(repo_root: Path) -> dict[str, str]:
+    """The settings in the file that are not read, as `section.key`, each with "default" or
+    "changed" against its 0.7.0 default, or "unknown" when 0.7.0 did not have it either."""
+    found = {}
+    for section, table in _read(repo_root).items():
+        if not isinstance(table, dict) or section not in SETTINGS | IGNORED:
+            found[section] = "unknown"
+            continue
+        known = IGNORED.get(section, {})
+        for key, value in table.items():
+            if key != SETTINGS.get(section):
+                found[f"{section}.{key}"] = ("unknown" if key not in known else
+                                             "default" if value == known[key] else "changed")
+    return found

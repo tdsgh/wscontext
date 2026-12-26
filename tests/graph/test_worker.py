@@ -9,6 +9,7 @@ import pytest
 
 from graph_support import config, store, table, unknown_language, write  # noqa: F401
 from wscontext.capture import worker as capture_worker
+from wscontext.config import GraphConfig
 from wscontext.graph import db, parse, worker
 from wscontext.graph.build import claim_path, refresh
 from wscontext.store.locks import FileLock
@@ -208,9 +209,9 @@ def test_a_failure_is_logged_and_the_worker_exits_0(store):
     assert not claim_path(store).exists()
 
 
-def test_no_language_part_logs_skipped(store):
+def test_no_language_part_logs_skipped(store, fixed_values):
     write(store, "a.py", "def f():\n    pass\n")
-    write(store, ".wscontext/config.toml", "[graph]\nlanguages = [\"cobol\"]\n")
+    fixed_values(graph=GraphConfig(languages=("cobol",)))
 
     assert worker.main(["refresh", str(store.root)]) == 0
 

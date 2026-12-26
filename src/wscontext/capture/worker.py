@@ -179,8 +179,6 @@ def _final(store: StorePaths, config: Config, session_id: str, source: Path | No
     record.files_touched = sorted(set(record.files_touched) | set(state.get("files", [])))
     record.ended_at = ended_at or now_iso()
     record.ended_by = ended_by
-    if "retrieval" in state:
-        record.retrieval = state["retrieval"]
     if "prompt_brief_tokens" in state:
         record.prompt_brief_tokens = (record.prompt_brief_tokens or 0) + state["prompt_brief_tokens"]
         record.prompt_brief_sessions = list(dict.fromkeys(
@@ -244,9 +242,8 @@ def _finalize_idle(store: StorePaths, config: Config) -> tuple[list[str], list[s
 
 
 def _index(entry: dict, update: Callable[[], object]) -> None:
-    """Keep the index current after a copy, a final step or a fetch, whether or not retrieval is
-    on: the switch changes only what the agent sees. A failure is logged on the hook-run entry
-    (visible to doctor and stats) and never undoes the work it follows."""
+    """Keep the index current after a copy, a final step or a fetch. A failure is logged on the
+    hook-run entry (visible to doctor and stats) and never undoes the work it follows."""
     try:
         update()
     except Exception as e:

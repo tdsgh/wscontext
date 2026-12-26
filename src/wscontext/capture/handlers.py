@@ -54,7 +54,7 @@ def session_start(store: StorePaths, config: Config,
     update_json(active_path(store),
                 lambda d: d.setdefault(worktree_key(store, config), {}).setdefault(sid, now_iso()),
                 config)
-    _update_state(store, config, payload, lambda d: d.update(retrieval=config.retrieval.enabled))
+    _update_state(store, config, payload)
     if config.sync.remote:
         _spawn(store, "fetch", payload)
     if sweep_due(store, config):

@@ -1,11 +1,9 @@
 """`ctx impact <target>`: what a change to a definition or file touches, and who changed it before."""
 
-import json
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
-from wscontext.cli.code import OFF_MESSAGE as CODE_OFF
 from wscontext.cli.code import definition_block
 from wscontext.cli.data import (GraphError, graph_caveats, list_sessions, open_graph, parse_time,
                                  repo_path)
@@ -17,7 +15,6 @@ from wscontext.store.paths import StorePaths
 
 EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 DEFAULT_LIMIT = 5  # per section
-OFF_MESSAGE = CODE_OFF.replace("ctx code", "ctx impact")
 FOOTER = ("Calls are matched by name only: a caller may call another definition with the same "
           "name, and calls through a variable, a registry or a string are not found.")
 
@@ -93,11 +90,6 @@ def _caller_block(c: dict, test: bool) -> Block:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    if not config.retrieval.enabled:
-        if args.json:
-            return Reply(json.dumps({"command": "ctx impact", "enabled": False,
-                                     "message": OFF_MESSAGE}, indent=2), results=0)
-        return Reply(OFF_MESSAGE, results=0)
     try:
         conn, fresh = open_graph(store, config)
     except GraphError as e:

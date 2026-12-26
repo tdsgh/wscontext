@@ -1,3 +1,5 @@
+import dataclasses
+import importlib
 import os
 import subprocess
 from pathlib import Path
@@ -169,18 +171,35 @@ class FakeEmbedder:
 @pytest.fixture
 def fake_model(monkeypatch) -> FakeEmbedder:
     """The model is on this machine: `embed.load_model` gives a `FakeEmbedder` for the model the
-    configuration names, unless the configuration turns search by meaning off."""
+    configuration names."""
     from wscontext.index import embed
     fake = FakeEmbedder()
 
     def load(config):
-        if not (config.retrieval.enabled and config.search.semantic):
-            return None
         fake.model = config.search.model
         return fake
 
     monkeypatch.setattr(embed, "load_model", load)
     return fake
+
+
+@pytest.fixture
+def fixed_values(monkeypatch):
+    """`fixed_values(hooks=HookConfig(...))`: every configuration this process loads has these
+    sections, for the values a settings file cannot change. Other processes keep the real ones."""
+    from wscontext import config
+    # every module that binds `load_config` on import, imported before it is patched
+    users = [importlib.import_module(f"wscontext.{name}") for name in (
+        "capture.dispatch", "capture.worker", "cli.init", "cli.sync", "githooks.dispatch",
+        "githooks.worker", "graph.worker")]
+    real = config.load_config
+
+    def use(**sections) -> None:
+        for module in (config, *users):
+            monkeypatch.setattr(module, "load_config",
+                                lambda root: dataclasses.replace(real(root), **sections))
+
+    return use
 
 
 @pytest.fixture(autouse=True)

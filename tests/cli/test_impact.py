@@ -118,11 +118,11 @@ def test_impact_flags_a_parse_error(world, capsys):
     assert "parse-errors" in run_json(world, capsys, "impact", "src/app.py#alpha")["flags"]
 
 
-def test_impact_switched_off_says_so_in_one_line(world, capsys):
+def test_impact_answers_whatever_an_old_file_switched_off(world, capsys):
+    _callers(world)
+    on = run_json(world, capsys, "impact", "src/app.py#alpha")["results"]
     _config(world, "[retrieval]\nenabled = false\n")
-    code, out, _ = world.ctx(capsys, "impact", "alpha")
-    assert code == 0 and "\n" not in out and out.startswith("ctx impact:") and "switched off" in out
-    assert json.loads(world.ctx(capsys, "impact", "alpha", "--json")[1])["enabled"] is False
+    assert run_json(world, capsys, "impact", "src/app.py#alpha")["results"] == on != []
 
 
 def test_impact_file_lists_sessions_that_edited_it_without_a_commit(world, capsys):

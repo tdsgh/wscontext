@@ -1,6 +1,5 @@
 """`ctx code <name|path>`: where code is defined, or what a file holds."""
 
-import json
 from contextlib import closing
 from pathlib import Path
 
@@ -12,8 +11,6 @@ from wscontext.store.paths import StorePaths
 
 DEFAULT_LIMIT = 10
 COUNT_UP_TO = 100  # matches counted so the answer can say how many were left out
-OFF_MESSAGE = ("ctx code: search is switched off for this repository "
-               "([retrieval] enabled = false in .wscontext/config.toml).")
 
 
 def add_arguments(parser) -> None:
@@ -46,11 +43,6 @@ def _file_block(o: query.Outline) -> Block:
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
-    if not config.retrieval.enabled:
-        if args.json:
-            return Reply(json.dumps({"command": "ctx code", "enabled": False,
-                                     "message": OFF_MESSAGE}, indent=2), results=0)
-        return Reply(OFF_MESSAGE, results=0)
     try:
         conn, fresh = open_graph(store, config)
     except GraphError as e:

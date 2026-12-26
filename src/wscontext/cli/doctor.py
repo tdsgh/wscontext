@@ -10,9 +10,9 @@ from pathlib import Path
 from wscontext.capture.state import CAPTURE_KEY, setup_state
 from wscontext.cli.init import claude_block, current_block, launcher_path
 from wscontext.cli.output import Reply
-from wscontext.config import Config
+from wscontext.config import Config, ignored_settings
 from wscontext.graph import build, db as graph_db
-from wscontext.graph.languages import REGISTRY, load_parts
+from wscontext.graph.languages import load_parts
 from wscontext.githooks.install import CHAINED_SUFFIX, HOOKS, hooks_dir, _is_shim
 from wscontext.gitutil import GitError, git
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, read_tip
@@ -160,12 +160,12 @@ def _sync(store: StorePaths, config: Config) -> dict:
     return _item("sync", OK, f"sharing through {remote}")
 
 
-def _fts5(config: Config) -> dict:
+def _fts5() -> dict:
     conn = sqlite3.connect(":memory:")
     try:
         conn.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
     except sqlite3.Error:
-        return _item("search engine", FAIL if config.retrieval.enabled else WARN,
+        return _item("search engine", FAIL,
                      f"SQLite {sqlite3.sqlite_version} in this Python has no FTS5, so `ctx find` cannot run",
                      "use a Python build whose SQLite includes FTS5 (the python.org, uv and Homebrew builds do)")
     finally:
@@ -184,9 +184,7 @@ def _has_copy(store: StorePaths, session_id: str) -> bool:
         return False
 
 
-def _search_index(store: StorePaths, config: Config) -> dict:
-    if not config.retrieval.enabled:
-        return _item("search index", OK, "not used: [retrieval] enabled = false")
+def _search_index(store: StorePaths) -> dict:
     ix = _index(store)
     if not ix["present"]:
         if any(_has_copy(store, f.stem) for f in (store.records / "sessions").glob("*.json")):
@@ -214,23 +212,31 @@ def _history_layout(store: StorePaths, config: Config) -> dict:
     return _item("history ref", OK, f"{HISTORY_REF}" + ("" if read_tip(store) else " (no history yet)"))
 
 
-def _block(store: StorePaths, config: Config) -> dict:
+def _block(store: StorePaths) -> dict:
     path = store.root / "CLAUDE.md"
     block = current_block(path.read_text(encoding="utf-8", errors="replace")) if path.exists() else None
     if block is None:
         return _item("claude.md block", WARN, "no wscontext block in CLAUDE.md", REINIT)
-    on = config.retrieval.enabled
-    if ("ctx find" in block) != on:
-        return _item("claude.md block", WARN,
-                     f"the block {'lacks' if on else 'has'} the `ctx find` trigger, but retrieval is {'on' if on else 'off'}",
-                     REINIT)
-    if ("ctx code" in block or "ctx impact" in block) != on:
-        return _item("claude.md block", WARN,
-                     f"the block {'lacks' if on else 'has'} the `ctx code` and `ctx impact` triggers, "
-                     f"but retrieval is {'on' if on else 'off'}", REINIT)
-    if block != claude_block(on):
+    if block != claude_block():
         return _item("claude.md block", WARN, "the block is out of date", REINIT)
-    return _item("claude.md block", OK, "matches the retrieval switch " + ("(on)" if on else "(off, no `ctx find` trigger)"))
+    return _item("claude.md block", OK, "up to date")
+
+
+def _settings(store: StorePaths) -> list[dict]:
+    """A note for each group of settings in the file that have no effect, those changed from their
+    default first."""
+    found = ignored_settings(store.root)
+    notes = {"changed": "changed from the default, but without effect since 0.8.0",
+             "unknown": "not a setting of wscontext, so without effect",
+             "default": "at the default, and without effect since 0.8.0"}
+    items = []
+    for state, meaning in notes.items():
+        names = [name for name, s in found.items() if s == state]
+        if names:
+            items.append(_item("settings", OK, f"{meaning}: {', '.join(names)}"
+                               + ("; `retrieval.enabled = false` now only keeps the first-prompt brief off: delete the line to get the brief"
+                                  if state == "changed" and "retrieval.enabled" in names else "")))
+    return items
 
 
 def _parser() -> dict:
@@ -243,23 +249,11 @@ def _parser() -> dict:
 
 
 def _languages(config: Config) -> list[dict]:
-    enabled = list(dict.fromkeys(config.graph.languages))
-    _, failed = load_parts(enabled)
-    items = []
-    for name in sorted({*REGISTRY, *enabled}):
-        if name not in REGISTRY:
-            items.append(_item(f"language {name}", WARN, "unknown: wscontext has no part for it",
-                               f"remove it from [graph] languages, or use one of: {', '.join(sorted(REGISTRY))}"))
-        elif name not in enabled:
-            items.append({**_item(f"language {name}", OK, "off"),
-                          "fix": f'add "{name}" to [graph] languages in .wscontext/config.toml to read it'})
-        elif name in failed:
-            items.append(_item(f"language {name}", WARN, "on, but its grammar is unavailable",
-                               "run any `ctx` command from the plugin to rebuild its environment; "
-                               "the other languages keep working"))
-        else:
-            items.append(_item(f"language {name}", OK, "on"))
-    return items
+    _, failed = load_parts(config.graph.languages)
+    return [_item(f"language {name}", WARN, "its grammar is unavailable",
+                  "run any `ctx` command from the plugin to rebuild its environment; "
+                  "the other languages keep working") if name in failed else
+            _item(f"language {name}", OK, "on") for name in sorted(config.graph.languages)]
 
 
 def _graph(store: StorePaths, config: Config) -> dict:
@@ -324,8 +318,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         items.append(_claude_hooks(store))
     items += [_git_workers(store), _store(store), _sync(store, config)]
     if state == "on":
-        items += [_parser(), *_languages(config), _graph(store, config), _fts5(config), _search_index(store, config), _history_layout(store, config),
-                  _block(store, config), *_size_warnings(store, config), *_stale_tracking(store)]
+        items += [_parser(), *_languages(config), _graph(store, config), _fts5(), _search_index(store), _history_layout(store, config),
+                  _block(store), *_settings(store), *_size_warnings(store, config), *_stale_tracking(store)]
     code = int(any(i["status"] == FAIL for i in items))
     if args.json:
         return Reply(json.dumps({"command": "ctx doctor", "ok": not code, "checks": items}, indent=2), code, report=True)
