@@ -1,10 +1,13 @@
-"""`ctx why <file>[:<line>[-<end>]]` or `<file>#<symbol>`: the commits, sessions and prompts behind code."""
+"""`ctx why <file>[:<line>[-<end>]]` or `<file>#<symbol>`: the reasons, sessions and prompts behind code."""
 
+import logging
 import re
+import sqlite3
 from contextlib import closing
+from dataclasses import asdict
 from pathlib import Path
 
-from wscontext.adapters.claude_code import is_clear
+from wscontext.adapters.claude_code import is_clear, prompt_without_wrappers
 from wscontext.capture.state import read_json, turn_state_path
 from wscontext.cli.data import (GraphError, find_session, graph_caveats, open_graph, parse_time,
                                 transcript_turns)
@@ -12,11 +15,22 @@ from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
 from wscontext.graph import query
 from wscontext.history import trace
+from wscontext.index import build
+from wscontext.index.db import IndexUnavailable, connect
+from wscontext.index.reasons import Quote, reasons_for
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import RecordError, read_checkpoint
 
+log = logging.getLogger(__name__)
+
 DEFAULT_COMMITS = 5
 PROMPTS_COMPACT = 3
+PROMPT_CHARS = 200
+INDEX_WAIT_SECONDS = 2  # for another process that updates the index: only the reason needs it
+NO_REASON = "no reason found in the user's words"
+REASON_BUSY = "reason not looked up: another process is updating the index; run `ctx why` again"
+# a commit the index has not looked at: that is not the same as a commit without a reason
+REASON_UNKNOWN = "reason not looked up: the search index does not cover this commit or cannot be read"
 
 _LINES = re.compile(r"(.+):(\d+)(?:-(\d+))?")
 _DEF = (r"^[ \t]*(?:(?:export|public|private|protected|static|async|pub|final|abstract|default)\s+)*"
@@ -105,24 +119,67 @@ def _sessions(store: StorePaths, info: trace.CommitInfo, full: bool, rel: str) -
             edited.add(sid)
         turns = transcript_turns(store, record)
         # Turns are not tied to files in the capture, so: the prompts up to the commit.
-        before = [t for t in turns
-                  if t.prompt is not None and not is_clear(t.prompt)
-                  and (committed is None or parse_time(t.started_at) is None
-                       or parse_time(t.started_at) <= committed)]
+        before = []  # (turn index, the user's prompt)
+        for t in turns:
+            if t.prompt is None or t.automatic:
+                continue
+            started = parse_time(t.started_at)
+            if committed is not None and started is not None and started > committed:
+                continue
+            whole = next(i.text for i in t.items if i.kind == "prompt")
+            text = prompt_without_wrappers(whole)
+            if text and not is_clear(whole):
+                before.append((t.index, text if len(text) <= PROMPT_CHARS
+                               else text[:PROMPT_CHARS] + "…"))
         shown = before if full else before[-PROMPTS_COMPACT:]
         found.append({"id": sid, "available": True, "date": (record.started_at or "")[:10] or None,
                       "branch": record.branch, "author": record.author,
                       "imported_at": record.imported_at,
-                      "prompts": [{"turn": t.index, "text": t.prompt} for t in shown],
+                      "prompts": [{"turn": turn, "text": text} for turn, text in shown],
                       "prompts_omitted": len(before) - len(shown),
                       "prompts_available": any(t.prompt is not None for t in turns)})
     return sorted(found, key=lambda s: s["id"] not in edited)
 
 
+def _reasons(store: StorePaths, shas: list[str]) -> tuple[dict[str, list[Quote]], bool]:
+    """The stored reasons of the commits after a refresh of the index, and whether another process
+    holds it. A commit is left out when the index cannot tell; the rest of the answer needs none."""
+    busy = False
+    try:
+        busy = build.refresh(store, lock_timeout=INDEX_WAIT_SECONDS)["locked"]
+    except Exception as e:  # what the index already holds may still answer
+        log.warning("why: index refresh failed: %s", e)
+    try:
+        with closing(connect(store, readonly=True)) as conn:
+            return reasons_for(conn, shas), busy
+    except (IndexUnavailable, sqlite3.Error) as e:
+        log.warning("why: cannot read reasons: %s", e)
+        return {}, busy
+
+
+def _reason_lines(quotes: list[Quote] | None, linked: bool, busy: bool) -> list[str]:
+    """One line for each quote, so quoted text cannot leave its place; else why there is none.
+    A commit without a session gets no line: the block already says that."""
+    if quotes:
+        lines = []
+        for q in quotes:
+            said = f'"{" ".join(q.text.split())}"'
+            if q.question is not None:
+                said = f'Claude asked "{" ".join(q.question.split())}", the user answered {said}'
+            lines.append(f"reason ({q.date[:10]}): {said}")
+        return lines
+    if not linked:
+        return []
+    if busy:
+        return [REASON_BUSY]
+    return [REASON_UNKNOWN if quotes is None else NO_REASON]
+
+
 def _commit_block(store: StorePaths, info: trace.CommitInfo, lines: list[int],
-                  full: bool, rel: str) -> Block:
+                  full: bool, rel: str, quotes: list[Quote] | None, busy: bool) -> Block:
     sessions = _sessions(store, info, full, rel)
-    body = [f"lines {_ranges(lines)} ({len(lines)}) by {info.author}: {info.subject}"]
+    body = [*_reason_lines(quotes, bool(sessions), busy),
+            f"lines {_ranges(lines)} ({len(lines)}) by {info.author}: {info.subject}"]
     links = []
     for s in sessions:
         if not s["available"]:
@@ -142,7 +199,8 @@ def _commit_block(store: StorePaths, info: trace.CommitInfo, lines: list[int],
         body.append("no linked session: commit made outside a captured session")
     return Block("commit", info.sha[:12], info.subject, info.date[:10], body, links,
                  {"sha": info.sha, "author": info.author, "lines": sorted(lines),
-                  "linked": bool(sessions), "sessions": sessions})
+                  "linked": bool(sessions), "sessions": sessions,
+                  "reason": None if quotes is None else [asdict(q) for q in quotes]})
 
 
 def _graph_sessions(symbol: query.Symbol, links: list[query.SessionLink],
@@ -266,7 +324,11 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                             extra={"lines": sorted(lines)}))
     limit = args.limit or DEFAULT_COMMITS
     shown = ordered if args.full and not args.limit else ordered[:limit]
-    blocks += [_commit_block(store, i, blamed[i.sha], args.full, rel) for i in shown]
+    reasons, busy = _reasons(store, [i.sha for i in shown]) if shown else ({}, False)
+    if busy:
+        flags.append("index-busy")
+    blocks += [_commit_block(store, i, blamed[i.sha], args.full, rel, reasons.get(i.sha), busy)
+               for i in shown]
     where = rel + (f"#{symbol}" if symbol else f":{start}-{end}" if start is not None else "")
     if graph_symbol is not None:
         seen = {x["id"] for b in blocks if b.type == "commit"

@@ -26,6 +26,7 @@ class TurnView:
     tool_calls: dict[str, int]
     tokens: dict[str, int] | None
     items: list[Item] = field(default_factory=list)  # full content; empty without a transcript
+    automatic: bool = False  # Claude Code wrote the prompt, not the user
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -126,7 +127,7 @@ def transcript_turns(store: StorePaths, record: SessionRecord, whole: bool = Fal
                 copy.write_bytes(data)
                 parsed = ClaudeCodeAdapter().parse(copy, whole=whole)
     if parsed is not None and parsed.supported and parsed.turns:
-        return [TurnView(t.index, t.started_at, t.prompt, t.tool_calls, t.tokens, t.items)
+        return [TurnView(t.index, t.started_at, t.prompt, t.tool_calls, t.tokens, t.items, t.automatic)
                 for t in parsed.turns]
     return [TurnView(t.index, t.started_at or None, None, t.tool_calls, t.tokens)
             for t in record.turns]
