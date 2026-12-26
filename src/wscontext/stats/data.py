@@ -8,10 +8,11 @@ import math
 import re
 import sqlite3
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
-from wscontext.adapters.claude_code import measure
+from wscontext.adapters.claude_code import measure, unknown_entries
 from wscontext.cli.data import had_prompt, list_sessions, parse_time
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git
@@ -96,6 +97,7 @@ _SESSION_PATH = re.compile(r"(?:raw/sessions/\d{4}-\d\d-\d\d-(?!pc\d{8}T\d{6}Z-)
                            r"|records/sessions/(.+)\.json)")
 _SNAPSHOT = re.compile(r"raw/sessions/\d{4}-\d\d-\d\d-pc\d{8}T\d{6}Z-(.+)\.jsonl")
 TOP = 3  # what a warning names: this many kinds, groups or sessions
+UNKNOWN_DAYS, UNKNOWN_SESSIONS = 14, 20  # what `recent_unknown` reads
 
 
 def _group(path: str) -> str:
@@ -232,6 +234,35 @@ def _pruned(store: StorePaths) -> int:
         return len(json.loads((store.state / "pruned.json").read_bytes()))
     except (OSError, ValueError):
         return 0
+
+
+def recent_unknown(store: StorePaths) -> dict | None:
+    """The entries this wscontext does not know in the stored copies of recent sessions, or
+    None. Read when asked, not at capture, so the warning goes once an update knows them: the
+    `UNKNOWN_SESSIONS` last written in the past `UNKNOWN_DAYS` days, subagents included.
+    `share` is of the bytes read; `version` is the newest Claude Code that wrote one."""
+    cutoff = time.time() - UNKNOWN_DAYS * 86400
+    recent = []
+    for path in (store.raw / "sessions").glob("????-??-??-*.jsonl"):
+        if not (m := _SESSION_PATH.fullmatch(f"raw/sessions/{path.name}")):
+            continue  # a compaction snapshot repeats its session
+        try:
+            written = path.stat().st_mtime
+        except OSError:
+            continue
+        if written >= cutoff:
+            recent.append((written, path, next(g for g in m.groups() if g)))
+    paths = []
+    for _, path, sid in sorted(recent, reverse=True)[:UNKNOWN_SESSIONS]:
+        paths += [path, *(store.raw / "subagents" / sid).glob("*.jsonl")]
+    found = unknown_entries(paths)
+    if not found:
+        return None
+    total = sum(_size(p) or 0 for p in paths)
+    versions = [row["version"] for row in found.values() if row["version"]]
+    return {"kinds": found, "share": sum(row["bytes"] for row in found.values()) / total,
+            "version": max(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)],
+                           default=None)}
 
 
 def _warnings(config: Config, sessions: list[dict], local: dict, shared: dict) -> list[dict]:
@@ -406,5 +437,6 @@ def collect(store: StorePaths, config: Config, since: datetime | None) -> dict:
             "turns": sum(len(r.turns) for r in sessions),
             "transcript_events": events, **_commits(store, since),
             **_volume(store, config, since, sessions),
+            "unknown_entries": recent_unknown(store),
             "redaction_hits": sum(int(r["redactions"]) for r in copies),
             "transcript_copies": len(copies), "sync": _sync(store, config)}

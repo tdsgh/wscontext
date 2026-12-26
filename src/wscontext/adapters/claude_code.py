@@ -18,19 +18,28 @@ TOKEN_KEYS = {"input_tokens": "input", "output_tokens": "output",
 
 # Line types and attachment types that hold Claude Code's internal state, not the
 # conversation: API request records, queue and file-history entries, listings and snapshots,
-# account and cost state, and per-hook run records.
+# account and cost state, mode switches, a second copy of a title or a tool call, its own
+# reminders, and per-hook run records.
 BOOKKEEPING_PREFIXES = ("api-request", "file-history-")
 BOOKKEEPING_TYPES = frozenset({"queue-operation", "last-prompt", "atis-latch", "tools-used",
-                               "session-owner", "cost-state"})
+                               "session-owner", "cost-state", "mode", "permission-mode",
+                               "agent-name", "relocated", "call-started", "fork-context-ref"})
 BOOKKEEPING_ATTACHMENTS = frozenset({
     "prompt_snapshot", "skill_listing", "deferred_tools_record", "deferred_tools_delta",
     "agent_listing_delta", "mcp_instructions_delta", "instructions", "nested_memory",
     "invoked_skills", "session_context", "environment", "model", "date", "auto_mode",
     "credential_org", "command_permissions", "remote_session_change", "silent_turn_reminder",
-    "thinking_drop", "budget_usd", "hook_success"})
-META_ATTACHMENTS = frozenset({"queued_command", "file", "edited_text_file",
-                              "hook_additional_context"})
-TITLE_TYPES = frozenset({"ai-title", "summary"})
+    "thinking_drop", "budget_usd", "hook_success", "async_hook_response",
+    "total_tokens_reminder", "critical_system_reminder", "task_reminder"})
+# What Claude was told beside the conversation: files and IDE state, messages and plan mode.
+META_ATTACHMENTS = frozenset({
+    "queued_command", "file", "edited_text_file", "hook_additional_context", "diagnostics",
+    "selected_lines_in_ide", "opened_file_in_ide", "hook_system_message", "at_mention_reference",
+    "compact_file_reference", "read_truncation_notice", "plan_mode", "plan_mode_exit",
+    "task_status"})
+TITLE_TYPES = frozenset({"ai-title", "summary", "custom-title"})
+# A kind's name as it may be printed; the type strings come from the transcript.
+_KIND_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,60}")
 
 # The stored shape (build plan WP1 gate). A field not named here is kept.
 # Keep once: stored on the first line that carries the field and again when its value changes.
@@ -193,6 +202,65 @@ def measure(path: Path, sidechain: bool = False) -> dict[str, int]:
                                separators=(",", ":")).encode()) - 2
             sizes[f"{kind}.{key}"] = sizes.get(f"{kind}.{key}", 0) + n
     return sizes
+
+
+def _kind_name(obj: dict) -> str:
+    """A line's type as `entry_kind` read it: `type`, or `attachment:<type>`."""
+    name = obj.get("type")
+    if name == "attachment":
+        attachment = obj.get("attachment")
+        sub = attachment.get("type") if isinstance(attachment, dict) else None
+        name = f"attachment:{sub}" if isinstance(sub, str) else name
+    if not isinstance(name, str):
+        return "(no type)"
+    return name if _KIND_NAME.fullmatch(name) else "(unreadable type)"
+
+
+def _version_key(version: str) -> list[int]:
+    return [int(n) for n in re.findall(r"\d+", version)]
+
+
+def unknown_entries(paths: Iterable[Path]) -> dict[str, dict]:
+    """What `entry_kind` does not know in the transcript files, main and subagent alike:
+    per kind `count`, `bytes` and the newest Claude Code `version` that wrote it (None: no
+    version seen). A line that carries no version takes the last one before it, as the stored
+    shape keeps a version only where it changes.
+
+    A file of an unknown major version, which `parse` does not read, counts as a whole under
+    `format <major>`; so does a conversation that names no version, under `format without a
+    version`. A line that is not a JSON object is left out: a running copy may end in one."""
+    found: dict[str, dict] = {}
+
+    def add(name: str, count: int, size: int, version: str | None) -> None:
+        row = found.setdefault(name, {"count": 0, "bytes": 0, "version": None})
+        row["count"] += count
+        row["bytes"] += size
+        if version and (row["version"] is None or _version_key(version) > _version_key(row["version"])):
+            row["version"] = version
+
+    for path in paths:
+        try:
+            lines = path.read_bytes().splitlines(keepends=True)
+        except OSError:
+            continue
+        objs = [(obj, len(line)) for line in lines
+                if (obj := _loads(line.decode("utf-8", errors="replace"))) is not None]
+        version = next((o["version"] for o, _ in objs if isinstance(o.get("version"), str)), None)
+        if _major(version) not in KNOWN_MAJOR_VERSIONS and (
+                version is not None
+                or any(entry_kind(o, sidechain=True) in ("prompt", "reply") for o, _ in objs)):
+            major = _major(version)
+            add("format without a version" if version is None else
+                f"format {major}" if major is not None else "format (unreadable version)",
+                len(lines), sum(map(len, lines)),
+                version if major is not None else None)
+            continue
+        for obj, size in objs:
+            if isinstance(obj.get("version"), str) and _major(obj["version"]) is not None:
+                version = obj["version"]
+            if entry_kind(obj, sidechain=True) == "unknown":
+                add(_kind_name(obj), 1, size, version)
+    return found
 
 
 def _cut(block: dict, max_chars: int) -> bool:

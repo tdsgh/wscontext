@@ -63,6 +63,16 @@ def _warning_line(w: dict) -> str:
     return line
 
 
+def unknown_line(u: dict) -> str:
+    """The warning about what `recent_unknown` found, in one line."""
+    kinds = ", ".join(f"{name} ({row['count']})" for name, row in
+                      sorted(u["kinds"].items(), key=lambda kv: (-kv[1]["bytes"], kv[0])))
+    part = f"{u['share']:.1%}" if u["share"] >= 0.001 else "under 0.1%"
+    writer = f"Claude Code {u['version']}" if u["version"] else "an unnamed Claude Code version"
+    return (f"unknown transcript entries: {kinds}; {part} of the recent transcripts, "
+            f"written by {writer}")
+
+
 def data_blocks(d: dict) -> list[Block]:
     s = d["sync"]
     if s["sharing"]:
@@ -76,6 +86,8 @@ def data_blocks(d: dict) -> list[Block]:
             f"store: {size(d['store_bytes'])}; history branch: {size(d['branch_bytes'])}",
             f"redaction hits: {d['redaction_hits']} across {d['transcript_copies']} transcript copies",
             f"sharing: {sharing}"]
+    if d["unknown_entries"]:
+        body.append(f"WARNING {unknown_line(d['unknown_entries'])}: update wscontext")
     t, r, ix = d["transcript"], d["retrieval"], d["index"]
     ratio = (f"; {share(t['stored_of_known_source'] / t['source'])} of the source Claude Code wrote "
              f"({size(t['source'])}, {t['sessions_with_source']} sessions with a source)"

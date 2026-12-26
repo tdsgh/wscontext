@@ -19,7 +19,7 @@ from wscontext.history.branch import HISTORY_REF, LEGACY_REF, read_tip
 from wscontext.history.sync import legacy_tracking_ref, read_sync_state
 from wscontext.logs import HOOKS_LOG
 from wscontext.stats.data import _index, collect, read_log
-from wscontext.stats.render import _warning_line
+from wscontext.stats.render import _warning_line, unknown_line
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import read_session
 
@@ -284,14 +284,19 @@ def _graph(store: StorePaths, config: Config) -> dict:
                  "the next `ctx code` or `ctx impact` refreshes it; `ctx rebuild --graph` rebuilds it")
 
 
-def _size_warnings(store: StorePaths, config: Config) -> list[dict]:
+def _measured(store: StorePaths, config: Config) -> list[dict]:
+    """The size limits, and the transcript entries of recent sessions this wscontext does not know."""
     try:
-        found = collect(store, config, None)["warnings"]
+        figures = collect(store, config, None)
     except (GitError, OSError):
         return [_item("size limits", WARN, "could not measure the store", "run `ctx stats data`")]
-    return [_item("size limits", WARN, _warning_line(w), "see `ctx stats data`; lower `capture.tool_result_max_chars` "
-                  "to cut long tool results, or prune with `retention.raw_days`") for w in found] \
-        or [_item("size limits", OK, "no session or store over its limit")]
+    unknown = figures["unknown_entries"]
+    entries = _item("transcript entries", OK, "all known in recent sessions") if unknown is None else \
+        _item("transcript entries", WARN, unknown_line(unknown),
+              "update wscontext; the stored copy keeps these entries meanwhile")
+    return [entries, *([_item("size limits", WARN, _warning_line(w), "see `ctx stats data`; lower `capture.tool_result_max_chars` "
+                              "to cut long tool results, or prune with `retention.raw_days`") for w in figures["warnings"]]
+                       or [_item("size limits", OK, "no session or store over its limit")])]
 
 
 def _stale_tracking(store: StorePaths) -> list[dict]:
@@ -319,7 +324,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     items += [_git_workers(store), _store(store), _sync(store, config)]
     if state == "on":
         items += [_parser(), *_languages(config), _graph(store, config), _fts5(), _search_index(store), _history_layout(store, config),
-                  _block(store), *_settings(store), *_size_warnings(store, config), *_stale_tracking(store)]
+                  _block(store), *_settings(store), *_measured(store, config), *_stale_tracking(store)]
     code = int(any(i["status"] == FAIL for i in items))
     if args.json:
         return Reply(json.dumps({"command": "ctx doctor", "ok": not code, "checks": items}, indent=2), code, report=True)
