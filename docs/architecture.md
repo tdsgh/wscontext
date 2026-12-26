@@ -5,7 +5,7 @@ What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
 Stages 1 to 7 and the import stage are built. § Stages tracks what each stage delivers.
-This document describes version 0.9.0, stage 7. 0.9.0 is not released yet.
+This document describes release 0.9.0, stage 7.
 
 ## Purpose and data flow
 
@@ -595,8 +595,7 @@ Every record carries a schema version and the Git author who produced it.
 
 Stages 1 to 5 and the import stage are built and passed their acceptance gates
 (stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stages 6
-and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md). Stage 7 is not
-released yet.
+and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md).
 
 | Stage | Delivers | Requirements | Status |
 |---|---|---|---|
@@ -607,7 +606,7 @@ released yet.
 | 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](hist/wscontext-phase-4.md) | built |
 | 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](hist/wscontext-phase-5.md) | built |
 | 6 — Slim down | Version 0.8.0: links to the sessions that took part, fewer parts, commands and settings, search by meaning apart, one-screen statistics, the import question in `ctx init` | [wscontext-phase-6.md](hist/wscontext-phase-6.md) | built |
-| 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](wscontext-phase-7.md) | built, not released |
+| 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](wscontext-phase-7.md) | built |
 
 ## Known issues / accepted debt
 

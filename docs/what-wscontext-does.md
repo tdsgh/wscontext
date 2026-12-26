@@ -5,10 +5,9 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes version 0.9.0, which is not released yet. The effects
-on quality, speed and cost are expected outcomes, not measured results. The
-benchmark runs of earlier versions are reported in
-[roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
+This document describes release 0.9.0. The effects on quality, speed and cost
+are expected outcomes, not measured results. The benchmark runs of earlier
+versions are reported in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 
 wscontext holds the history of how the code came to be. It is not the source of
 what is true now: when it disagrees with the code or the project's documents,

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 - unreleased
+## 0.9.0 - 2026-12-26
 
 wscontext now shows what else a change may touch, before you make it.
 

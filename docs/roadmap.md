@@ -2,8 +2,8 @@
 
 **Status:** Draft, in review.
 
-The stages after release 0.7.0. Stage 6 is released as 0.8.0. Stage 7 is built
-as 0.9.0 and not released yet.
+The stages after release 0.7.0. Stage 6 is released as
+0.8.0, stage 7 as 0.9.0.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -69,7 +69,7 @@ Each one works fully without the other. Together they are more useful.
 | # | Stage | Result for the user | Status |
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
-| 7 | Change map | Claude sees what a planned change touches | Built as 0.9.0, not released |
+| 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | Claude sees why code exists, without calling `ctx` | Not started |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
@@ -197,7 +197,7 @@ documents that also name code files, such as an architecture document.
 
 **Requirements:** [wscontext-phase-7.md](wscontext-phase-7.md).
 
-**Status:** built as 0.9.0; the gate passed on 2026-12-26. Not released.
+**Status:** released as 0.9.0 on 2026-12-26.
 
 **Gate result, 2026-12-26:**
 
@@ -225,7 +225,7 @@ on the 33 steps.
 | Free acceptance scripts | `stage5` to `stage7` and the replay green on the Mac; no script failed on Linux |
 | Speed on a large repository, 0.8.0 → 0.9.0 | Medians in ms: session start 161 → 165, prompt 139 → 141, after an edit 156 → 157, before compaction 135 → 135, end of a turn 138 → 139, session end 137 → 140, commit 546 → 525. The plan hint: median 156, p95 186 |
 | Paid scenarios, on the installed 0.9.0 | The new `plan_mode` scenario passed: one hint. The 13 older scenarios passed |
-| Check by hand | Not done yet; part of the release |
+| Check by hand | Passed: a plan made in plan mode in this repository got the hint |
 
 In one of 7 Linux runs, a commit with its `AI-Session` line got no checkpoint.
 The cause is not known. 96 commits in a stress test were all linked, with 0.8.0
