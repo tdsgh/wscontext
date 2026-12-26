@@ -11,7 +11,7 @@ subtree you touch.
 ## Rules for this layer
 
 - Stdlib only at module level, `sqlite3` included: the capture worker and the
-  `SessionStart` brief import this layer (→ ADR-016). `fastembed`,
+  prompt brief import this layer (→ ADR-016). `fastembed`,
   `onnxruntime` and `numpy` are imported only inside `index/embed.py`
   functions, never on the hook or capture-worker path.
 - The index is derived. Build it only from the store's redacted `raw/` and

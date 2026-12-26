@@ -1,8 +1,8 @@
 # The on/off benchmark: acceptance/benchmark.py runs each [[task]] headless in a fresh clone of the
 # subject's repository (subject.toml in this folder: here the stage 2 story repository,
 # eval/stage2/repo.bundle at main, with the eval/stage2/corpus sessions in its store), once with
-# wscontext retrieval on and once with it off. Another subject is another folder with the same
-# files: acceptance/benchmark.py --subject DIR. Fields:
+# wscontext and once without the plugin and the store. Another subject is another folder with the
+# same files: acceptance/benchmark.py --subject DIR. Fields:
 #   id      unique; names the check and the solution files
 #   kind    where | impact | history: what the task needs to know (documentation and report grouping)
 #   prompt  what the session is asked to do; the runner adds that the run is unattended and not to commit

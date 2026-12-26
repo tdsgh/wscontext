@@ -55,6 +55,9 @@ session; `post-commit` writes a checkpoint record keyed by the commit SHA.
 
 Superseded by ADR-025 for the hooks that add the trailer; the rest stands.
 
+Superseded in part by ADR-075: which sessions get a trailer. A commit links
+only to the sessions that took part in it.
+
 ### ADR-004 — The runtime store lives under the Git common dir; only config and decisions live in the working tree
 
 **Decision.** Raw data, records, indexes, state and logs live in
@@ -147,6 +150,9 @@ and defers heavy work.
   (→ ADR-019).
 - Tool-call capture runs as an async hook so it adds no latency to tool calls.
 
+Superseded in part by ADR-080: hook failures are reported by `ctx doctor` and
+`ctx dev stats hooks`.
+
 ### ADR-010 — No daemon
 
 **Decision.** Nothing stays running. Hooks append data and may spawn a short
@@ -176,6 +182,9 @@ superseded or stale results, and is framed as retrieved data.
 Extended in stage 2 with the `brief` and `eval` commands. The rest of this
 entry still holds.
 
+Superseded in part by ADR-079 and ADR-080: `brief` is removed, and `eval` is
+`ctx dev eval`.
+
 ### ADR-012 — Retrieval is push plus pull, and adoption is measured
 
 **Decision.** A `SessionStart` hook injects a short brief of relevant prior
@@ -189,6 +198,9 @@ Adoption is measured from captured data.
   instructions.
 
 **Reasoning.** [design-rationale.md § Why push and pull and why adoption is measured](design-rationale.md#why-push-and-pull-and-why-adoption-is-measured)
+
+Superseded in part by ADR-079 (no `SessionStart` brief) and ADR-089 (the
+CLAUDE.md block and the skill give no order to run `ctx`).
 
 ### ADR-013 — Indexes are SQLite in WAL mode; full-text first, vectors optional
 
@@ -231,6 +243,8 @@ them.
   normal pull requests.
 
 **Reasoning.** [design-rationale.md § Why distill decisions instead of searching raw history](design-rationale.md#why-distill-decisions-instead-of-searching-raw-history)
+
+Superseded by ADR-079: decision records are removed.
 
 ### ADR-016 — Python 3.13, with a stdlib-only hook path
 
@@ -278,6 +292,9 @@ Superseded by ADR-023 for the launcher re-sync and Git-hook launcher implication
 **Implications.**
 - Any dashboard is built outside wscontext on the `--json` output.
 
+Superseded in part by ADR-080: `ctx stats` is one screen, and the detailed
+views are developer tools.
+
 ### ADR-019 — Monitoring reads hooks, `ctx`'s own call log, and the transcript adapter; not OpenTelemetry
 
 **Decision.** Tool calls and turn timing come from hooks, `ctx` call details
@@ -295,6 +312,9 @@ best-effort basis.
 **Reasoning.** [design-rationale.md § Why not OpenTelemetry for monitoring](design-rationale.md#why-not-opentelemetry-for-monitoring)
 
 Superseded by ADR-029 for the baseline implication; the rest stands.
+
+Extended by ADR-087: a `ctx` call line carries the ID of the session that ran
+it.
 
 ### ADR-020 — Portable across macOS, Linux and Windows
 
@@ -375,6 +395,8 @@ rebuilds `<data>/venv` when the stamp in `<data>/venv/.lock-hash` (plugin root,
 
 **Guardrail.** A shim never points into the versioned plugin cache.
 
+Extended by ADR-077: the stamp also covers the `meaning` marker file.
+
 ### ADR-024 — wscontext never edits Claude Code settings; team rollout is manual
 
 **Decision.** Neither the plugin install nor `ctx init` writes to
@@ -403,6 +425,9 @@ session in the worktree, and does nothing during a rebase or `git am`.
 message after an aborted editor.
 
 Superseded by ADR-030 for the checkpoint implication; the rest stands.
+
+Superseded in part by ADR-075: the trailers are one per session that took
+part, not one per active session. The rest stands.
 
 ### ADR-026 — `ctx forget` squashes history-branch commits not yet pushed
 
@@ -452,6 +477,9 @@ off, then on.
 - Stage-1 sessions are not a baseline; the benchmark's off arm is.
 
 Superseded in part by ADR-068: there is no Beta. The rest stands.
+
+Superseded in part by ADR-078 and ADR-084: there is no switch for the brief and
+search, and the benchmark's off side runs without wscontext.
 
 ### ADR-030 — A merge commit made in the repository is checkpointed by `post-merge`
 
@@ -521,6 +549,9 @@ this change are never re-copied.
 
 **Guardrail.** A rule drops only what it names explicitly.
 
+Superseded in part by ADR-078 and ADR-079: `capture.precompact_snapshot` and
+the size limits are fixed values, and there is no session-start brief.
+
 ### ADR-033 — `raw/` is a local cache of the history ref, pruned by retention
 
 **Decision.** The `raw/` files of sessions older than `retention.raw_days`
@@ -555,6 +586,9 @@ original is gone, it uses the raw copy.
 - Nothing runs on a timer (→ ADR-010). A sweep that changes nothing writes no
   hook-log line.
 
+Superseded in part by ADR-075 and ADR-078: a continued session is linked to a
+commit only when it takes part, and the staleness window is a fixed value.
+
 ### ADR-035 — The brief reads the index read-only inside the `SessionStart` hook
 
 **Decision.** `capture/brief.py` opens `index/history.db` read-only. It does
@@ -570,6 +604,8 @@ does so on `startup`, `clear` and `compact`, never on `resume` or `fork`
 - Code reachable from the hook stays standard-library only (→ ADR-016).
 - Workers and read commands keep the index current (→ ADR-010).
 
+Superseded by ADR-079: the session-start brief is removed.
+
 ### ADR-036 — One setting switches the brief and search off; the CLAUDE.md block follows it
 
 **Decision.** `[retrieval] enabled` turns off the brief and `ctx find`
@@ -583,6 +619,9 @@ does not match `[retrieval] enabled` (src/wscontext/cli/doctor.py:182-190).
 - Capture, `ctx why` and statistics run either way. Each session record says
   whether retrieval was on (src/wscontext/store/records.py:53).
 - The setting is made in the committed config, before a run (→ ADR-029).
+
+Superseded by ADR-078 and ADR-079: there is no switch for search, and no
+session-start brief. ADR-078 says what an old `enabled = false` still does.
 
 ### ADR-037 — `ctx find` lists a matching commit right after its session
 
@@ -729,6 +768,9 @@ task headless in a fresh clone of the stage 2 story repository, once with
 Superseded in part by ADR-047 for the subject: the runner takes a subject
 folder, and the story repository is one such subject. The rest stands.
 
+Superseded in part by ADR-084: the off side runs without the plugin and
+without the store. The rest stands.
+
 ### ADR-044 — The retrieval switch also turns off `ctx code` and `ctx impact`
 
 **Decision.** With `[retrieval] enabled = false`, `ctx code` and `ctx impact`
@@ -741,6 +783,8 @@ working in both arms. This extends ADR-036.
 - The two arms of the benchmark differ in every retrieval command except
   `ctx why` (→ ADR-043).
 - Re-run `ctx init` after changing the switch, so the block matches.
+
+Superseded by ADR-078: there is no retrieval switch.
 
 ### ADR-045 — Tool names are not indexed
 
@@ -814,6 +858,9 @@ part, for the subject.
 **Guardrail.** `eval/alpha/` stays out of Git; its absence from a fresh clone
 is intended.
 
+Superseded in part by ADR-084: the two arms do not start from the same store,
+and the off arm has no switch. The rest stands.
+
 ### ADR-048 — The first prompt of a session also gets a brief
 
 **Decision.** On a session's first `UserPromptSubmit`, the hook searches the
@@ -852,6 +899,10 @@ src/wscontext/capture/brief.py:18,90-114). This extends ADR-012.
 **Guardrail.** The floor is strict on purpose: no brief beats an unrelated one.
 Change it only on measured noise and follow-through figures.
 
+Superseded in part by ADR-078 and ADR-079: `[retrieval] prompt_brief` is the
+only switch, there is no session brief or decision record beside the prompt
+brief, and the index schema version is in `src/wscontext/index/db.py`.
+
 ### ADR-049 — The hook and the stats read a shell command the same way; shares count prompted sessions
 
 **Decision.** Shell redirections (`2>/dev/null`, `2>&1`, `>file`, `<file`) are
@@ -866,6 +917,8 @@ have a transcript. Sessions never prompted are reported as their own count
   the rule at read time.
 - A session record with no turns, no tool calls, no `ctx` calls and no stored
   transcript is not a session for any share.
+
+Superseded in part by ADR-081: one function decides which sessions count.
 
 ### ADR-050 — A definition can be marked as a test; `ctx impact` reads the mark
 
@@ -980,6 +1033,9 @@ application code that reads the environment.
   `ctx` call.
 - The account file is still `~/.claude.json` only (→ ADR-046).
 
+Superseded in part by ADR-076: the adapter also reads
+`CLAUDE_CODE_SESSION_ID`.
+
 ### ADR-055 — A transcript belongs to the repository by its recorded working folder
 
 **Decision.** Every folder under `projects/` is scanned, and its name is
@@ -1066,6 +1122,9 @@ changed; run `ctx import` again" when the token differs
   (src/wscontext/capture/importer.py:121-129). Taking a declined item removes it
   from the file.
 
+Extended by ADR-083: `--not-now` is one more form that needs the token.
+Superseded in part by ADR-079: documents are not offered.
+
 ### ADR-059 — Documents are rows in the one history index and never appear in the briefs
 
 **Decision.** A Markdown document section is a `kind='document'` row of the
@@ -1086,13 +1145,15 @@ src/wscontext/capture/brief.py:98-100).
 - `ctx find` ranks documents with sessions and commits. The gate's ten queries
   were judged acceptable, with one session question where documents took the
   top two places and one document question with no document in the top 10
-  (→ roadmap.md § Import).
+  (→ hist/roadmap-0.7.0.md § Import).
 - `[retrieval] enabled = false` turns off `ctx find`, so documents are out of
   search with no extra switch.
 - A document is read from the working folder, not from Git history.
 
 **Guardrail.** One table, not two. A second table would leave session scores
 untouched but leave `ctx find` merging two rankings on different scales.
+
+Superseded by ADR-079: search in Markdown documents is removed.
 
 ### ADR-060 — `ctx forget` deletes; it never declines
 
@@ -1137,6 +1198,9 @@ src/wscontext/capture/dispatch.py:83-93).
 **Guardrail.** A notice is not a sync result. Do not clear `push-failed` from
 anywhere but a successful push.
 
+Superseded in part by ADR-079: `push-failed` is the only kind of notice that
+is posted and shown.
+
 ### ADR-062 — A push shares open sessions, and a finished record wins a merge
 
 **Decision.** Before it pushes, `sync.push` commits the current `raw/` copy and
@@ -1153,6 +1217,9 @@ src/wscontext/history/sync.py:297-381).
 - A raw copy only grows, so the final copy wins by size.
 - A session whose lock is held is left out of that push.
 - Amends ADR-008: a push can carry sessions that are still open.
+
+Corrected by ADR-088: a raw copy only grows under the same version and
+settings. The final copy can be shorter than an older one, and lose the merge.
 
 ### ADR-063 — The distiller is headless Claude Code with hooks off
 
@@ -1179,6 +1246,8 @@ src/wscontext/distill/worker.py:1-30).
 **Guardrail.** Do not add tools or hooks to the call. They would let the
 distiller touch the repository or record itself.
 
+Superseded by ADR-079: decision records are removed.
+
 ### ADR-064 — Decision records never change on the ref; changes are events; reviewed records are files
 
 **Decision.** `records/decisions/<source>/<run>.json` holds one distillation
@@ -1198,6 +1267,9 @@ record is reviewed while that file exists, and the distiller never edits it
 - `ctx forget` removes a session's `records/decisions/<session-id>/`.
 - Reviewed files go to Git through normal pull requests (→ ADR-015).
 
+Superseded by ADR-079: decision records are removed. The files stay and are
+handled by path only.
+
 ### ADR-065 — The distiller works through a fixed automatic set
 
 **Decision.** With `[distill] enabled`, the distiller takes the
@@ -1214,6 +1286,8 @@ run's. Older sessions are distilled only through `ctx distill`
   the token of a fresh preview.
 - A source whose runs failed 3 times, each at a cost or by timeout, is not
   retried automatically (src/wscontext/distill/run.py:31-36, 174-183).
+
+Superseded by ADR-079: decision records are removed.
 
 ### ADR-066 — Decisions are ranked apart from sessions and reach the prompt brief beside ADR-059
 
@@ -1238,6 +1312,8 @@ src/wscontext/capture/brief.py:19, 95-140; src/wscontext/index/search.py:356).
 
 **Guardrail.** Decision rows stay out of `docs_fts`. In `docs_fts` they crowded
 the main ranking in the stage 4 eval.
+
+Superseded by ADR-079: decision records are removed.
 
 ### ADR-067 — Search by meaning is bge-small through fastembed, with chunked vectors and weighted fusion
 
@@ -1275,6 +1351,10 @@ unrelated queries (up to 0.63) overlap those of true paraphrases (0.53 to 0.65).
 At 0.60, 1 of 10 unrelated queries still gets a hit found only by meaning.
 
 Extended by ADR-071 to Windows on ARM.
+
+Superseded in part by ADR-077 (how search by meaning and its model are
+installed), ADR-078 (`[search]` values are fixed) and ADR-079 (no briefs but
+the prompt brief).
 
 ### ADR-068 — There is no Beta; stage 5 follows stage 4 and ends in the release
 
@@ -1336,6 +1416,9 @@ Intel Python under emulation is not supported.
 - `ctx find` matches words only there and flags `meaning-off`.
 - Extends ADR-067.
 
+Superseded in part by ADR-077: without the runtime, `ctx find` answers by
+words with no flag.
+
 ### ADR-072 — Deleting captured data is a preview, then a token
 
 **Decision.** `ctx uninstall` keeps the captured data. `ctx uninstall --data`
@@ -1380,3 +1463,225 @@ The README installs from `tdsgh/wscontext@release`.
 - The plugin's source in `marketplace.json` stays `"./"`, so an install from a
   local folder works.
 - The team settings block pins `"ref": "release"`.
+
+### ADR-075 — A commit links to the sessions that made it or have uncommitted edits in it
+
+**Decision.** A commit gets an `AI-Session` trailer for the session that makes
+it, when that session is active in a worktree of this clone, and for each
+session with an uncommitted edit of a file in the commit
+(src/wscontext/githooks/handlers.py:84-102). `state/edits.json` lists those
+edits per worktree, with the session and the time
+(src/wscontext/capture/handlers.py:106-124,
+src/wscontext/capture/state.py:44-47).
+
+**Implications.**
+- A session that is only open gets no link.
+- A session that has ended keeps its entries, so a person's later commit of its
+  edits is linked.
+- After a commit, an edit of a file with no change left is taken off the list.
+  An edit that is already committed never links the next commit of that file.
+- During a merge, only files that differ from both sides count
+  (src/wscontext/githooks/handlers.py:62-81).
+- Files held in a stash or by `--autostash` stay listed
+  (src/wscontext/githooks/handlers.py:147-199).
+- `ctx forget` takes the session off the list.
+- `acceptance/commit_links.py` applies the same function to past commits.
+- No link: a file changed only by a shell command and then committed outside
+  Claude Code; a link lost by `git reset --soft` and a new commit by a person.
+- A false link stays possible: after a thrown-away edit; after an aborted
+  rebase or merge, or one whose commits Git all drops; after a conflict solved
+  during `git am`, or during a `cherry-pick` that ends with the current side
+  unchanged; for files of an old stash.
+
+**Guardrail.** Links are never guessed from time.
+
+### ADR-076 — The adapter also reads `CLAUDE_CODE_SESSION_ID`
+
+**Decision.** `calling_session()` returns the session whose shell tool runs a
+process, from `CLAUDE_CODE_SESSION_ID`, which Git passes on to its hooks. With
+`config_dir()`, it is all that application code reads from the environment
+(src/wscontext/adapters/claude_home.py:14-23).
+
+**Implications.**
+- The rule is in root `CLAUDE.md` § Cross-cutting rules.
+- A subagent's shell has the ID of its parent session.
+- The Git hooks and the `ctx` call log use it (ADR-075, ADR-087).
+
+### ADR-077 — Search by meaning is an optional group plus a marker file
+
+**Decision.** `fastembed`, `onnxruntime` and `numpy` are the optional group
+`meaning` (pyproject.toml:14-22). The file `meaning` in the plugin data folder
+makes the launcher add the group to every build. `ctx meaning add` and
+`ctx meaning remove` are the one step (bin/ctx:9-12, 32-48;
+src/wscontext/cli/meaning.py).
+
+**Implications.**
+- The normal install has no embedding runtime. `ctx find` then answers by
+  words, with no flag and no note (src/wscontext/cli/find.py:47-53).
+- The marker survives a plugin update.
+- `ctx meaning add` downloads the model. Nothing else downloads it. With the
+  runtime and no model, `ctx find` flags `meaning-off` and names the command.
+- A failed build leaves the marker as it was and the old environment in use.
+- The launcher does the build, because Windows cannot replace `ctx.exe` while it
+  runs.
+
+### ADR-078 — Six settings are read; every other value is fixed
+
+**Decision.** A settings file can change `redaction.extra_patterns`,
+`sync.remote`, `retention.raw_days`, `capture.tool_result_max_chars`,
+`retrieval.prompt_brief` and `graph.exclude`
+(src/wscontext/config.py:7-9). The config dataclasses hold every other value.
+
+**Implications.**
+- The names are those of 0.7.0, so an old file keeps working. Anything else in
+  it is ignored without a log line.
+- `ctx doctor` names the ignored settings, the changed ones first.
+- A file with `[retrieval] enabled = false` keeps the prompt brief off
+  (src/wscontext/config.py:131-134). Search stays on.
+- Tests pass other fixed values in through the dataclasses
+  (tests/conftest.py, `fixed_values`).
+
+### ADR-079 — The session-start brief, document search and decision records are removed
+
+**Decision.** wscontext has no `SessionStart` brief, no index of Markdown
+documents and no distiller. No part of it starts `claude`.
+
+**Implications.**
+- `ctx brief`, `ctx decisions` and `ctx distill` exit 2 and say "removed in
+  0.8.0" (src/wscontext/cli/main.py:40-45, 148-156).
+- The prompt brief and the notices stay.
+- Stored decision records stay in the history and are not read. `ctx forget` and
+  `ctx uninstall --data` delete them by path, and history exchange carries them
+  as files. `ctx show <decision id>` names the file
+  (src/wscontext/cli/show.py:94-105).
+- Files in `.wscontext/decisions/` are never touched.
+- Pending `distill-spend` and `distill-failed` notices of 0.7.0 are dropped, not
+  shown
+  (src/wscontext/store/notices.py:13).
+- A changed index schema rebuilds the index by itself; nothing is migrated
+  (src/wscontext/index/db.py:8).
+
+### ADR-080 — Developer views are under `ctx dev`
+
+**Decision.** `ctx dev eval` and `ctx dev stats <view>` are developer tools
+(src/wscontext/cli/main.py:38-39). `ctx --help` does not list them. `ctx stats`
+is one screen (src/wscontext/cli/stats.py).
+
+**Implications.**
+- `ctx eval` and `ctx stats <view>` exit 2 and name the new place.
+- `ctx --help` shows the everyday commands, then the special cases
+  (src/wscontext/cli/main.py:15-35).
+
+### ADR-081 — One function decides whether a session had a prompt
+
+**Decision.** A prompt is counted by `count_prompts` in the transcript adapter.
+Claude Code's own `/clear` line does not count
+(src/wscontext/adapters/claude_code.py:104-114). Readers ask `had_prompt`
+(src/wscontext/cli/data.py:135-153).
+
+**Implications.**
+- A session with no prompt is left out of lists, search, the prompt brief, the
+  import offer and counts. It is still stored and shared, and `ctx show` opens
+  it.
+- A finished record holds the count in `prompts`, with no schema change. For a
+  record without it, the stored transcript decides.
+- The capture worker and the importer call the adapter directly.
+
+### ADR-082 — Unknown transcript entries are found when asked, not at capture
+
+**Decision.** `ctx doctor` and `ctx stats` read the stored copies of at most 20
+sessions written in the past 14 days, subagents included
+(src/wscontext/stats/data.py:100, 239-265).
+
+**Implications.**
+- The warning goes away by itself after an update that knows the kinds.
+- The stored copy keeps an unknown entry.
+- A transcript of an unknown major version counts as unknown as a whole
+  (src/wscontext/adapters/claude_code.py:223-263).
+
+### ADR-083 — A "no" in `ctx init` has its own list
+
+**Decision.** `state/import.json` holds `asked_sessions`: sessions that
+`ctx init` asked about and got a "no" for
+(src/wscontext/capture/importer.py:117-129).
+
+**Implications.**
+- It changes only what `ctx init` asks. `ctx import` still offers these
+  sessions.
+- The declined list of `ctx import` is separate and unchanged.
+- `ctx init` asks only in a terminal. Elsewhere it prints a yes command and a
+  `--not-now` command, and adds nothing
+  (src/wscontext/cli/init.py:179-202).
+- The end of input is not remembered.
+
+### ADR-084 — The benchmark's off side runs without the plugin and without the store
+
+**Decision.** `acceptance/benchmark.py` runs its off arm with the plugin
+disabled, no wscontext block, no store, ref or Git hooks, and no `AI-Session`
+lines in the history.
+
+**Implications.**
+- The product has no switch for it.
+- Both arms are measured from Claude Code's own transcript, read through the
+  adapter.
+- Reports with another off side do not compare.
+
+### ADR-085 — Windows is not checked in stage 6
+
+**Decision.** 0.8.0 is not tested on Windows. The code keeps the portability
+rules, and the guard test stays.
+
+**Implications.**
+- The README and the changelog say so, and that 0.7.0 was tested there.
+- Adding search by meaning on Windows is unproven.
+
+### ADR-086 — Search by meaning is added for the whole machine
+
+**Decision.** `ctx meaning add` installs it for every repository on the machine.
+No setting turns it on for one repository.
+
+**Implications.**
+- The command needs no repository and is not in the call log
+  (src/wscontext/cli/main.py:53-54).
+
+### ADR-087 — A `ctx` call from Claude's shell counts as Claude's
+
+**Decision.** A line of the call log carries the ID of the session whose shell
+ran the call (src/wscontext/cli/main.py:87-101). `ctx stats` counts a call with
+a session as Claude's, and every other call as the user's
+(src/wscontext/stats/screen.py:52-53).
+
+**Implications.**
+- A call inside a loop or script that Claude runs counts as Claude's, although
+  the hook does not see it.
+- Older log lines keep their old meaning.
+- `ctx dev stats` adoption figures read the session records, which only the hook
+  fills, so they can show less use than `ctx stats`.
+- A call can count twice when its shell command runs for more than 60 seconds
+  after it and the shell changed its text.
+
+### ADR-088 — The longer copy still wins a history merge
+
+**Decision.** 0.8.0 keeps the merge rule: at one path the larger blob wins, and
+a finished session record wins over an unfinished one
+(src/wscontext/history/branch.py:209-241). This corrects ADR-062: a raw copy
+only grows under the same version and settings.
+
+**Implications.**
+- A newer, smaller copy of a shared session can lose against an older one. The
+  session record stays correct.
+- It needs sharing, a session shared before the update or before a lower
+  `capture.tool_result_max_chars`, that goes on after it, a smaller new copy
+  and a second clone.
+- The change of the rule is in
+  [roadmap.md](roadmap.md#later-the-changed-copy-wins-a-merge).
+
+### ADR-089 — Claude is told what `ctx` holds, not to run it
+
+**Decision.** The CLAUDE.md block and the `ctx` skill say what `ctx` holds, and
+that its results are history: code and documents win
+(src/wscontext/cli/init.py:31-39, skills/ctx/SKILL.md).
+
+**Implications.**
+- No block, skill, message or file of the plugin names another plugin.
+- `ctx doctor` says when the block is an older one, and `ctx init` replaces it.

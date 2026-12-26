@@ -3,7 +3,8 @@
 
 A local harness for Claude Code that captures agent sessions, links them to Git
 commits, indexes them alongside a code graph, and gives the agent one search
-tool (`ctx`) over both. Stages 1 to 5 and the import stage are built. The current release is 0.7.0.
+tool (`ctx`) over both. Stages 1 to 6 and the import stage are built. The current
+release is 0.8.0 (stage 6).
 The system itself is described in
 [docs/architecture.md](docs/architecture.md).
 
@@ -29,7 +30,7 @@ names.
 | Config file | `.wscontext/config.toml` |
 | Secret field type | `SecretStr` |
 | Test paths | `tests/` |
-| Test fakes | `tests/conftest.py` (`git_repo`, `shared_remote`, `run_git`, `put_store_file`, `branch_blob`, `set_identity`, `git_sh`, `script_command`, `sh_path`); `tests/cli/cli_support.py`, `tests/capture/support.py`, `tests/githooks/githook_support.py`; recorded inputs in `tests/fixtures/` |
+| Test fakes | `tests/conftest.py` (`git_repo`, `shared_remote`, `run_git`, `put_store_file`, `branch_blob`, `set_identity`, `git_sh`, `script_command`, `sh_path`, `fixed_values`); `tests/cli/cli_support.py`, `tests/capture/support.py`, `tests/githooks/githook_support.py`; recorded inputs in `tests/fixtures/` |
 
 ## Non-negotiable rules
 
@@ -62,15 +63,21 @@ it instead of restating them — `→ ADR-0NN` refers to
 
 ## Test gates
 
-- Run the full suite once at a build-plan `test` gate.
+- During a step, an agent runs only the tests of the code it changes. It does not
+  run the full suite.
+- At the end of a step that changes code, the session runs the full suite once.
+- Run an acceptance scenario at the end of a step only when the step changes what
+  that scenario covers.
 - When a step changes timing-sensitive code — locks, concurrent writers,
   history merge or compare-and-swap, detached workers, hooks under a time
   budget, retries — also run the changed and affected test files 5 more times
   and name the reason in the gate report.
+- After a step that changes only documents, run only the tests that read them.
+- At the end of a stage, run everything once: the full suite, the repeats, all free
+  acceptance scripts, and Linux.
+- Run nothing else heavy next to a timing-sensitive check.
 - A test that fails and then passes on a rerun makes the gate red. Investigate
   it as a flake.
-- An agent runs its own layer's tests while working and the full suite once
-  before reporting.
 - The suite fails on any warning (`filterwarnings = ["error"]`). A run that
   adds a warning is red. Fix a warning at its source; a `filterwarnings` entry
   is narrow and carries a comment naming the reason.
@@ -86,9 +93,9 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Install the plugin | [README.md](README.md) § Install and get a first answer |
 | Try a plugin change, test on Linux, run acceptance or the benchmark | [docs/developing.md](docs/developing.md) |
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
-| See the next stages | [docs/roadmap_2.md](docs/roadmap_2.md) (draft) |
-| See the finished stages and how to run one | [docs/roadmap.md](docs/roadmap.md) |
-| Read a stage's requirements | Finished stages, up to stage 5, are in [docs/hist/](docs/hist/). Stage 6: [docs/wscontext-phase-6.md](docs/wscontext-phase-6.md) (draft). Later stages are listed in [docs/roadmap_2.md](docs/roadmap_2.md) and have no requirements yet |
+| See stage 6, the next stages and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
+| See the finished stages, up to 0.7.0 | [docs/hist/roadmap-0.7.0.md](docs/hist/roadmap-0.7.0.md) |
+| Read a stage's requirements | Finished stages, up to stage 5, are in [docs/hist/](docs/hist/). Stage 6 (released as 0.8.0): [docs/wscontext-phase-6.md](docs/wscontext-phase-6.md). Later stages are listed in [docs/roadmap.md](docs/roadmap.md) and have no requirements yet |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 
@@ -108,11 +115,9 @@ Move the `release` branch only to a tagged version (→ ADR-074).
 <!-- wscontext:begin -->
 ## wscontext
 
-Past agent sessions in this repository are captured and linked to commits.
-Before changing code you did not write, run `ctx why <file>:<line>` to see the
-session that produced it.
-Before starting on a topic, or when asked whether something was done or
-discussed before, run `ctx find <words>`.
-Before searching for where something is defined, run `ctx code <name>`.
-Before changing a function that other code calls, run `ctx impact <name>`.
+Past Claude Code sessions in this repository are captured and linked to commits.
+`ctx why <file>:<line>` shows the session behind a line, `ctx find <words>`
+searches past sessions and commits, and `ctx show <id>` opens one.
+These results are history. When they disagree with the code or the project's
+documents, the code and the documents win. Say that they disagree.
 <!-- wscontext:end -->
