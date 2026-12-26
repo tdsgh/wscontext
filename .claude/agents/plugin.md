@@ -16,7 +16,9 @@ every subtree you touch.
 - Launchers are the only code that reads `CLAUDE_PLUGIN_ROOT` /
   `CLAUDE_PLUGIN_DATA`; they pass them to Python as arguments.
 - Hook commands call the launcher by absolute path under
-  `${CLAUDE_PLUGIN_ROOT}`. The tool-call hook is `async`.
+  `${CLAUDE_PLUGIN_ROOT}`. The capture hook on tool calls is `async`. The
+  plan-hint hook on `Write` and `Edit` of `*.md` files is waited for
+  (→ ADR-091).
 - The runtime environment lives in the plugin data directory and is synced
   from `uv.lock` (→ ADR-017).
 - `init` changes a repository only when the user runs it: Git hooks chained,

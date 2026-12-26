@@ -12,12 +12,16 @@ Load the `CLAUDE.md` of every subtree you touch.
 
 - Third-party imports (`tree_sitter` and the grammar packages) happen only
   inside functions of `graph/parse.py` and `graph/languages/<lang>.py`, never
-  at module import. Nothing on the hook path imports `wscontext.graph`; Git
-  hooks start `wscontext.graph.worker` by module name (→ ADR-016, ADR-027).
+  at module import.
+- The hook path imports only the graph modules that use the standard library:
+  `graph/start.py`, `graph/db.py`, `graph/rank.py` and `graph/query.py`. Hooks
+  start `wscontext.graph.worker` through `graph/start.py` (→ ADR-016, ADR-093,
+  ADR-094).
 - The graph is derived. Build it only from the working tree, Git, and the
   store's `records/`; it can be deleted and rebuilt at any time (→ ADR-005).
-- `index/graph.db` is SQLite in WAL mode. Writers take `index/graph.lock`;
-  readers never wait on it.
+- `index/graph.db` is SQLite in WAL mode. Writers take `index/graph.lock`; a
+  read-only connection never waits on them. A graph command waits for another
+  process's build in `cli/data.py`, `open_graph`.
 - Work is keyed by content hash and by language-part version, so a refresh
   is idempotent.
 - Language parts are isolated. Core modules (`graph/*.py`) speak only to the

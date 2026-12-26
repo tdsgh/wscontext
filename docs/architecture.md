@@ -4,8 +4,8 @@
 What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
-Stages 1 to 6 and the import stage are built. § Stages tracks what each stage delivers.
-This document describes release 0.8.0, stage 6.
+Stages 1 to 7 and the import stage are built. § Stages tracks what each stage delivers.
+This document describes version 0.9.0, stage 7. 0.9.0 is not released yet.
 
 ## Purpose and data flow
 
@@ -26,8 +26,9 @@ machine except through an opt-in Git remote.
  raw/ + records/ ◀──── refs/wscontext/history ────▶ sync remote   (opt-in)
 ```
 
-History flows down the left path, code structure down the right; they meet only
-in `ctx`.
+History flows down the left path, code structure down the right. They meet in
+`ctx`. The [plan hint](#change-map-and-plan-hint) reads the code graph only and
+reaches the agent through a hook.
 
 ## Requirements
 
@@ -36,14 +37,14 @@ Goals:
 - Capture every Claude Code session deterministically (→ ADR-001).
 - Link each commit to the sessions that took part in it (→ ADR-003, ADR-075).
 - Answer in one call each: what was done before (`ctx find`), why code exists
-  (`ctx why`), what a change affects (`ctx impact`).
+  (`ctx why`), what else a change may touch (`ctx map`, → ADR-096).
 - Share history across hosts and teammates through Git alone, with every
   derived artifact rebuildable (→ ADR-005, ADR-007).
 - Report statistics on collected data, code, Claude Code turns and `ctx` calls
   (→ ADR-018, ADR-080).
 - Never block the agent or a commit (→ ADR-009).
-- Run on macOS, Linux and Windows (→ ADR-020). 0.8.0 is not tested on Windows
-  (→ ADR-085).
+- Run on macOS, Linux and Windows (→ ADR-020). Neither 0.8.0 nor 0.9.0 is
+  tested on Windows (→ ADR-085).
 
 Non-goals:
 
@@ -75,7 +76,7 @@ sessions already running.
   finds Git's `sh` and hands over to `bin/ctx`. Without Git it exits 0 for
   `hook` and `git-hook` calls and prints an error otherwise. The stable launcher
   `ctx init` writes is an `sh` script that starts `bin/ctx`
-  (src/wscontext/cli/init.py:56-59). → ADR-070.
+  (src/wscontext/cli/init.py:57-60). → ADR-070.
 - **Supported systems.** macOS on Apple silicon, Linux, and Windows 11, where
   Git for Windows is required. Search by meaning needs macOS 14 or later there,
   and exists for Apple silicon, Linux on x86_64 and ARM, and Windows on x86_64,
@@ -94,7 +95,7 @@ The store is split (→ ADR-004):
 
 ```
 .wscontext/                                        committed, working tree
-  config.toml                                      six settings (→ ADR-078)
+  config.toml                                      seven settings (→ ADR-078, ADR-095)
   decisions/<id>.md                                accepted records of 0.7.0; never read or touched
 
 <git-common-dir>/wscontext/                        local, shared by all worktrees
@@ -107,7 +108,7 @@ The store is split (→ ADR-004):
   index/history.db                                 FTS5 and vectors               derived
   index/graph.db                                   code graph                     derived
   index/graph.lock                                 graph writer lock              host-local
-  index/graph.worker                               claim: a graph worker is starting   host-local
+  index/graph.worker                               claim of the graph worker           host-local
   state/    active.json, edits.json, account_ids.json, import.json, turns/<session>.json, materialized.json, pruned.json, last_fetch, sync.json, notices.json, last_sweep, locks/, rewrites/   host-local
   logs/     hooks.jsonl, ctx-calls.jsonl (one rotated generation each, .1)            host-local
 ```
@@ -122,7 +123,7 @@ The store is split (→ ADR-004):
   pruned files' paths on the ref go into `state/pruned.json`. The step that
   copies fetched history into `raw/` and `records/` (materialize) never writes
   these files back (src/wscontext/history/sync.py:297-380; pruning itself is
-  `_prune` in src/wscontext/capture/worker.py:262). `ctx show`, `ctx why` and
+  `_prune` in src/wscontext/capture/worker.py:264). `ctx show`, `ctx why` and
   the index read a pruned copy from the ref. The index rows of a pruned session
   stay.
 - `state/edits.json` lists, per worktree, the edited files that are not
@@ -147,27 +148,32 @@ The store is split (→ ADR-004):
 - `ctx init` writes `on`; `ctx uninstall` writes `off`.
 - The Claude Code hooks, the Git hooks and the capture and Git-hook workers act
   only when the clone is `on`. Otherwise they write no file, log line or brief
-  (src/wscontext/capture/dispatch.py:100-107, src/wscontext/githooks/dispatch.py:25,
-  src/wscontext/capture/worker.py:332, src/wscontext/githooks/worker.py:109).
+  (src/wscontext/capture/dispatch.py:101-108, src/wscontext/githooks/dispatch.py:25,
+  src/wscontext/capture/worker.py:334, src/wscontext/githooks/worker.py:109).
   One exception: in an `off` clone, `SessionEnd` takes a session that was open
   off the active list.
-- The graph worker has no check of its own.
+- The graph worker checks the state too. Where it is not `on`, it gives up its
+  claim and does nothing else (src/wscontext/graph/worker.py:24-26).
 - `ctx` commands also work in a clone that is not `on`. They answer from a store
   that is already there, and keep an index and a call log in the Git directory.
+  A graph command there that runs out of time gets no worker; the next command
+  carries on.
 - `ctx doctor` tells the three states apart and names the fix
-  (src/wscontext/cli/doctor.py:66-75).
+  (src/wscontext/cli/doctor.py:67-76).
 
 ### Setup and import
 
-- `ctx init` writes a settings file with the six settings, or keeps the existing
-  one, installs the hooks, adds or replaces the CLAUDE.md block and switches
-  capture on (src/wscontext/cli/init.py:65-90, 119-165).
+- `ctx init` writes a settings file with the seven settings, or keeps the
+  existing one, installs the hooks, adds or replaces the CLAUDE.md block and
+  switches capture on (src/wscontext/cli/init.py:66-93, 122-170).
+- It then starts the graph worker and does not wait for it
+  (src/wscontext/cli/init.py:168-169; → ADR-094).
 - The block says what `ctx` holds and that its results are history: code and
-  documents win. It gives no order to run `ctx` (src/wscontext/cli/init.py:31-39;
+  documents win. It gives no order to run `ctx` (src/wscontext/cli/init.py:32-40;
   → ADR-089).
 - Then it looks for earlier sessions not asked about yet. In a terminal it asks
   once and imports on `y` or `yes` only. Elsewhere it prints a yes command and a
-  `--not-now` command and adds nothing (src/wscontext/cli/init.py:166-203;
+  `--not-now` command and adds nothing (src/wscontext/cli/init.py:171-208;
   → ADR-083).
 - `ctx import` previews sessions only. Every form that writes needs the token of
   a fresh preview (src/wscontext/cli/import_.py; → ADR-058).
@@ -180,14 +186,14 @@ The store is split (→ ADR-004):
 - `ctx uninstall --data` is a preview. It lists sessions, commit links, decision
   records of 0.7.0, the size and what is on no remote, prints a token and changes
   nothing. `ctx uninstall --data --offer TOKEN` deletes. The token changes when
-  the captured data changes (src/wscontext/cli/uninstall.py:172-234, 442; → ADR-072).
+  the captured data changes (src/wscontext/cli/uninstall.py:173-235, 443; → ADR-072).
 - The deletion switches capture off first. It removes the store folder, the
   local wscontext refs (the history ref, its copies of remotes, the old branch
   location) and a `.wscontext/config.toml` that Git does not track, in the
   current worktree. It also removes the Git hooks and the CLAUDE.md block. A
   link is removed, never followed. It contacts no remote (→ ADR-073).
 - It refuses while a session is active or a worker holds a lock or claim, and
-  names it (src/wscontext/cli/uninstall.py:237-283). A session counts as active
+  names it (src/wscontext/cli/uninstall.py:238-284). A session counts as active
   for 120 minutes after its last activity (`capture.stale_session_minutes`,
   fixed).
 - Git keeps the unreachable objects until its own clean-up. The output names the
@@ -213,40 +219,41 @@ Every hook below acts only in a clone that is set up (see [Setup state](#setup-s
 
 | Hook | Fires when | Records |
 |---|---|---|
-| `SessionStart` | A session starts, resumes, clears or compacts | Session record (ID, branch, HEAD, start, author), kept on resume; marks the session active for the worktree; detached history fetch when sync is configured; spawns the sweep worker when a session is idle or the last sweep ran more than a day ago; returns pending notices and no other text (src/wscontext/capture/handlers.py:42-62) |
-| `UserPromptSubmit` | A prompt is sent | Turn start time; if the session was finalized while idle, marks it active again; on a session's first prompt, returns the prompt brief as additional context (→ ADR-048); on every prompt, returns pending notices (src/wscontext/capture/handlers.py:65-103) |
-| `PostToolUse` (all tools, async) | A tool call finishes | Tool name, file path for edits, `ctx` invocation and output size; an edited file goes on the list of uncommitted edits of the worktree that holds it (src/wscontext/capture/handlers.py:106-162; → ADR-075) |
-| `PreCompact` | Before context compaction | The transcript path only. Snapshots are off: `capture.precompact_snapshot` is a fixed value (src/wscontext/capture/handlers.py:193-196) |
+| `SessionStart` | A session starts, resumes, clears or compacts | Session record (ID, branch, HEAD, start, author), kept on resume; marks the session active for the worktree; detached history fetch when sync is configured; spawns the sweep worker when a session is idle or the last sweep ran more than a day ago; starts the graph worker when the graph is missing or has another format (→ ADR-094); returns pending notices and no other text (src/wscontext/capture/handlers.py:43-65) |
+| `UserPromptSubmit` | A prompt is sent | Turn start time; if the session was finalized while idle, marks it active again; on a session's first prompt, returns the prompt brief as additional context (→ ADR-048); on every prompt, returns pending notices (src/wscontext/capture/handlers.py:68-106) |
+| `PostToolUse` (all tools, async) | A tool call finishes | Tool name, file path for edits, `ctx` invocation and output size; an edited file goes on the list of uncommitted edits of the worktree that holds it (src/wscontext/capture/handlers.py:109-165; → ADR-075) |
+| `PostToolUse` (`Write` and `Edit` of `*.md`, waited for) | Claude wrote or edited a Markdown file | Returns the [plan hint](#change-map-and-plan-hint) as additional context. The turn state keeps the redacted path of a hinted plan. It does not count the tool call (hooks/hooks.json:34-47, src/wscontext/capture/handlers.py:168-191; → ADR-090, ADR-091) |
+| `PreCompact` | Before context compaction | The transcript path only. Snapshots are off: `capture.precompact_snapshot` is a fixed value (src/wscontext/capture/handlers.py:222-225) |
 | `Stop` | A turn ends | Turn end time; detached worker copies, redacts and reduces the transcript, then re-indexes the session |
 | `SessionEnd` | A session ends | Deactivates the session; detached worker writes the final redacted copy, subagent copies, session record with counts and turns, commits them to the history ref, and re-indexes the session |
-| Git `prepare-commit-msg`, `commit-msg` | A commit is being made | `AI-Session` trailer per session that takes part; skipped during rebase and `am`; `prepare-commit-msg` skips an empty message (src/wscontext/githooks/handlers.py:128-144; → ADR-075) |
-| Git `post-commit` | After a commit | Detached worker writes the checkpoint and commits it to the history ref, when `HEAD` has trailers; takes the committed edits off the list, except during a rebase; spawns the sweep worker under the same condition as `SessionStart` (src/wscontext/githooks/handlers.py:202-220) |
-| Git `post-rewrite` | After amend or rebase | Queues old to new pairs; detached worker writes checkpoints for the rewritten SHAs; after a rebase, cleans the list of edits (src/wscontext/githooks/handlers.py:241-246) |
-| Git `pre-push` | Before a push | Detached worker pushes `refs/wscontext/history` when sync is configured; when the last history push failed, prints one reminder line to stderr first (src/wscontext/githooks/handlers.py:249-259); the shim runs wscontext only if the chained original exited 0 |
-| Git `post-merge` | Merge | Starts the graph worker when `index/graph.db` exists, for every merge. A merge commit created here that carries `AI-Session` trailers is also checkpointed like `post-commit`; a fast-forward and `--squash` write no checkpoint (src/wscontext/githooks/handlers.py:272-286) |
-| Git `post-checkout` | Branch switch | Starts the graph worker when `index/graph.db` exists. A file checkout does nothing (src/wscontext/githooks/handlers.py:289-292) |
-| `ctx` read commands | `why`, `sessions`, `show`, `find`, `code`, `impact`, `dev stats` | Throttled history fetch when sync is configured; spawns the sweep worker under the same condition as `SessionStart` (src/wscontext/cli/main.py:49, 185-190) |
+| Git `prepare-commit-msg`, `commit-msg` | A commit is being made | `AI-Session` trailer per session that takes part; skipped during rebase and `am`; `prepare-commit-msg` skips an empty message (src/wscontext/githooks/handlers.py:129-145; → ADR-075) |
+| Git `post-commit` | After a commit | Detached worker writes the checkpoint and commits it to the history ref, when `HEAD` has trailers; takes the committed edits off the list, except during a rebase; spawns the sweep worker under the same condition as `SessionStart`; starts the graph worker, except during a rebase (src/wscontext/githooks/handlers.py:203-228) |
+| Git `post-rewrite` | After amend or rebase | Queues old to new pairs; detached worker writes checkpoints for the rewritten SHAs; after a rebase, cleans the list of edits and starts the graph worker (src/wscontext/githooks/handlers.py:249-255) |
+| Git `pre-push` | Before a push | Detached worker pushes `refs/wscontext/history` when sync is configured; when the last history push failed, prints one reminder line to stderr first (src/wscontext/githooks/handlers.py:258-268); the shim runs wscontext only if the chained original exited 0 |
+| Git `post-merge` | Merge | Starts the graph worker, for every merge. A merge commit created here that carries `AI-Session` trailers is also checkpointed like `post-commit`; a fast-forward and `--squash` write no checkpoint (src/wscontext/githooks/handlers.py:271-285) |
+| Git `post-checkout` | Branch switch | Starts the graph worker. During a rebase, only when the rebase has nothing to replay. A file checkout does nothing (src/wscontext/githooks/handlers.py:288-299) |
+| `ctx` read commands | `why`, `sessions`, `show`, `find`, `map`, `dev stats` | Throttled history fetch when sync is configured; spawns the sweep worker under the same condition as `SessionStart` (src/wscontext/cli/main.py:51, 190-195) |
 
 `ctx stats` works offline, writes nothing and is not logged
 (src/wscontext/cli/stats.py:53-63). A hook whose shell folder is inside the Git
 folder records for the working tree of that folder
-(src/wscontext/capture/dispatch.py:68-81).
+(src/wscontext/capture/dispatch.py:69-82).
 
 ### Commit links
 
 - A commit links to the session that makes it, named by
   `CLAUDE_CODE_SESSION_ID` and active in this clone, and to each session with an
-  uncommitted edit of one of its files (src/wscontext/githooks/handlers.py:84-102;
+  uncommitted edit of one of its files (src/wscontext/githooks/handlers.py:85-103;
   → ADR-075, ADR-076).
 - The session that commits is listed first, then the others by edit time.
 - The files of a commit are those where Git's index differs from `HEAD`; of a
   merge, those that differ from both sides
-  (src/wscontext/githooks/handlers.py:62-81).
+  (src/wscontext/githooks/handlers.py:63-82).
 - An edit leaves the list when its file has no change left in the working
   folder. Files held in a stash or `--autostash` stay
-  (src/wscontext/githooks/handlers.py:147-199). `PostToolUse` drops an edit that
+  (src/wscontext/githooks/handlers.py:148-200). `PostToolUse` drops an edit that
   was committed before the hook listed it
-  (src/wscontext/capture/handlers.py:120-124).
+  (src/wscontext/capture/handlers.py:123-127).
 - `acceptance/commit_links.py` applies the same rule to past commits and only
   reads.
 
@@ -256,7 +263,7 @@ folder records for the working tree of that folder
   with time, `ok`, Git's first error line and the remote. `history.sync.fetch`
   and `history.sync.push` write it, so the fetch worker, the Git worker and
   `ctx sync` all do (src/wscontext/history/sync.py:57-71, 155, 181, 226, 234).
-  `ctx doctor` and `ctx sync --status` read it (src/wscontext/cli/doctor.py:152-166).
+  `ctx doctor` and `ctx sync --status` read it (src/wscontext/cli/doctor.py:155-169).
   `state/last_fetch` stays the fetch throttle stamp. → ADR-061.
 - **Notices.** `state/notices.json` holds pending notices to the operator, keyed
   by kind. `push-failed` is the one kind posted; pending `distill-spend` and
@@ -266,7 +273,7 @@ folder records for the working tree of that folder
   `systemMessage` and as one line each in `additionalContext`, after the brief;
   the line tells the agent to repeat the notice, and for `push-failed` also to
   ask the operator to run `ctx sync` in a terminal outside Claude Code
-  (src/wscontext/capture/dispatch.py:20-24, 108-122). A notice is shown once; a
+  (src/wscontext/capture/dispatch.py:20-24, 109-123). A notice is shown once; a
   new failure posts it again. Any successful `sync.push` clears a pending
   `push-failed` (src/wscontext/history/sync.py:226-228). → ADR-061.
 - **Open sessions on push.** Before it pushes, `sync.push` commits the current
@@ -319,7 +326,7 @@ folder records for the working tree of that folder
   exchange clears a strict relevance floor, or when the index is missing or busy
   (src/wscontext/index/search.py:239-266; → ADR-048). `[retrieval] prompt_brief
   = false` turns it off, and so does `enabled = false` in an old file
-  (src/wscontext/config.py:131-134). It never uses vectors.
+  (src/wscontext/config.py:134-138). It never uses vectors.
 - **Search by meaning.** An optional install: `ctx meaning add` puts the
   packages of the `meaning` group into the environment for every repository on
   the machine and downloads the model; `ctx meaning remove` takes them out
@@ -342,7 +349,7 @@ folder records for the working tree of that folder
     rows) embed, so the capture worker and the hooks load no embedding runtime.
   - The 50 nearest rows whose cosine is at least 0.60 are fused with the word
     ranking: `1/(60 + word rank) + 2/(60 + vector rank)`
-    (src/wscontext/index/search.py:126-167, src/wscontext/config.py:89-96).
+    (src/wscontext/index/search.py:126-167, src/wscontext/config.py:92-99).
     `ctx find` marks a hit only the vectors found `by meaning`. When the budget
     ends before every row has a vector, or another process is updating the
     index, it flags `meaning-partial`.
@@ -354,7 +361,7 @@ folder records for the working tree of that folder
 - **Idle sessions.** The `sweep` worker finalizes active sessions that have
   been idle longer than 120 minutes. Then it prunes `raw/`. A sweep that starts
   while another one runs does nothing (`sweep`,
-  src/wscontext/capture/worker.py:311-327; → ADR-034).
+  src/wscontext/capture/worker.py:313-329; → ADR-034).
 - **Eval.** `ctx dev eval` scores search on a fixed corpus in `eval/stage2/`:
   the sessions, the questions, and a Git bundle of the repository the scripted
   sessions worked in. `acceptance/record_corpus.py` recorded the corpus once.
@@ -371,20 +378,26 @@ folder records for the working tree of that folder
 
 ### Commands and settings
 
-- **Commands.** `ctx --help` shows two groups (src/wscontext/cli/main.py:15-35):
+- **Commands.** `ctx --help` shows two groups (src/wscontext/cli/main.py:15-34):
   everyday (`init`, `why`, `find`, `show`) and special cases (`sessions`,
-  `stats`, `doctor`, `import`, `forget`, `sync`, `uninstall`, `rebuild`, `code`,
-  `impact`, `meaning`). `ctx dev eval` and `ctx dev stats` are developer tools
-  (→ ADR-080). `brief`, `decisions` and `distill` exit 2 and say they were
-  removed (src/wscontext/cli/main.py:40-45).
+  `stats`, `doctor`, `import`, `forget`, `sync`, `uninstall`, `rebuild`, `map`,
+  `meaning`). `ctx dev eval` and `ctx dev stats` are developer tools
+  (→ ADR-080). `brief`, `decisions`, `distill`, `code` and `impact` exit 2 and
+  name the version that removed them; `code` and `impact` also name `ctx map`
+  (src/wscontext/cli/main.py:39-47; → ADR-096).
 - **`ctx stats`.** One screen: `Working`, `Captured`, `Used`, and a `Problem`
   line with a command for each thing that is wrong
-  (src/wscontext/stats/screen.py). A lookup whose log line names a session is
-  Claude's, every other one the user's (→ ADR-087).
+  (src/wscontext/stats/screen.py). A lookup is `why`, `find`, `show`,
+  `sessions` or `map`; `code` and `impact` calls in an old log still count
+  (src/wscontext/stats/screen.py:19-21). A lookup whose log line names a session
+  is Claude's, every other one the user's (→ ADR-087). `Used` also counts the
+  first-prompt briefs and the plan hints.
 - **Settings.** A file can change `redaction.extra_patterns`, `sync.remote`,
   `retention.raw_days`, `capture.tool_result_max_chars`,
-  `retrieval.prompt_brief` and `graph.exclude` (src/wscontext/config.py:7-9).
-  `ctx doctor` names every other setting in the file (→ ADR-078).
+  `retrieval.prompt_brief`, `graph.exclude` and `graph.plan_hint`
+  (src/wscontext/config.py:7-10). `graph.plan_hint` is on by default; an old
+  `[retrieval] enabled = false` turns it off (src/wscontext/config.py:134-138;
+  → ADR-095). `ctx doctor` names every other setting in the file (→ ADR-078).
 - **Unknown transcript entries.** `ctx doctor` and `ctx stats` warn about kinds
   the adapter does not know in recent stored copies (→ ADR-082).
 
@@ -392,70 +405,122 @@ folder records for the working tree of that folder
 
 - **Store.** `index/graph.db`, SQLite in WAL mode, with a schema version in
   `meta`. A version mismatch recreates the file. A read-only connection never
-  waits on a writer (src/wscontext/graph/db.py:8, 73-96). It holds files,
+  waits on a writer (src/wscontext/graph/db.py:8, 75-100). It holds files,
   symbols, imports, calls, co-change counts and session links
-  (src/wscontext/graph/db.py:10-38). Schema version 3 adds `symbols.test`
-  (→ ADR-050). It is derived and rebuildable (→ ADR-005).
+  (src/wscontext/graph/db.py:13-42). Schema version 4 adds the local names of
+  imports, the path before a called name (`calls.via`) and a test mark for each
+  file. It is derived and rebuildable (→ ADR-005).
 - **Files read.** The paths `git ls-files -co --exclude-standard` lists, minus
   deleted ones and minus `[graph] exclude`, whose extension belongs to a
-  language (src/wscontext/graph/build.py:63-75). A file over 1 MB is recorded as
+  language (src/wscontext/graph/build.py:60-72). A file over 1 MB is recorded as
   skipped (src/wscontext/graph/scope.py:8).
 - **Language parts.** Each language is one part behind the `LanguagePart`
-  contract (src/wscontext/graph/languages/base.py:81). The registry names the
+  contract (src/wscontext/graph/languages/base.py:87). The registry names the
   parts: Python, TypeScript, JavaScript and Rust
   (src/wscontext/graph/languages/__init__.py:12-17). Core modules know only the
   contract (→ ADR-038). Which languages are on is a fixed value
-  (src/wscontext/config.py:79-87). The recipe for a new language is
+  (src/wscontext/config.py:80-90). The recipe for a new language is
   [src/wscontext/graph/languages/README.md](../src/wscontext/graph/languages/README.md).
 - **Definitions.** Functions, classes and methods; for TypeScript also
   interfaces, type aliases and enums, as kind `type`
-  (src/wscontext/graph/languages/_ecmascript.py:20, 129). For Rust: functions,
+  (src/wscontext/graph/languages/_ecmascript.py:20, 167). For Rust: functions,
   methods, `macro_rules!` macros, and structs, enums, unions, traits and type
   aliases as kind `type`. A method in an `impl` is `Type.name`. An item in an
   inline `mod x` is `x.name`, and the module is not a definition. Constants,
   statics, enum variants, fields and associated types are not definitions. A
   definition starts at its first attribute or doc comment
-  (src/wscontext/graph/languages/rust.py:40-52, 196-256).
-- **Tests.** A definition carries a `test` mark, set by its language part for
-  tests that sit inside a file. Rust sets it on a function with a
-  `#[test]`-style attribute and on everything inside a `#[cfg(test)]` module
-  (src/wscontext/graph/languages/rust.py:55-65, 214, 246). `is_test(path)`
-  still decides test files, per file, for every language
-  (src/wscontext/graph/languages/rust.py:384). `ctx impact` lists a caller as a
-  test when either one says so (src/wscontext/cli/impact.py:134; → ADR-050).
+  (src/wscontext/graph/languages/rust.py:75-87, 239-299).
+- **Tests.** `files.test` holds what the language part's `is_test(path)` says
+  about each file (src/wscontext/graph/build.py:195-199). The map lists tests by
+  this mark. A definition also carries a `test` mark for tests that sit inside a
+  file; only Rust sets it (src/wscontext/graph/languages/rust.py:90-100, 257,
+  289). It is stored, and no command reads it (→ ADR-050).
 - **Imports.** Resolved to files in the repository only
-  (src/wscontext/graph/languages/python.py:150,
-  src/wscontext/graph/languages/_ecmascript.py:279). Rust resolves `mod`,
+  (src/wscontext/graph/languages/python.py:168,
+  src/wscontext/graph/languages/_ecmascript.py:327). Rust resolves `mod`,
   `crate::`, `self::` and `super::` paths from the nearest `Cargo.toml`. A path
-  that starts with any other name stays unresolved (→ ADR-052).
-- **Calls.** Stored as the callee's short name, with the enclosing definition.
-  A caller is found by name at query time
-  (src/wscontext/graph/query.py:187; → ADR-014).
+  that starts with any other name stays unresolved (→ ADR-052). An import keeps
+  the local names it creates
+  (src/wscontext/graph/languages/base.py:36-44).
+- **Calls.** Stored as the callee's short name, the path before it (`via`) and
+  the enclosing definition (src/wscontext/graph/languages/base.py:48-56). A call
+  is a link to a file only when its first name means an import of that file
+  (src/wscontext/graph/query.py:228-274; → ADR-092). Calls through `self` or a
+  variable are no link to another file. Variables are not tracked: one that has
+  the name of an import counts as that import. No call links are found for a
+  Rust full path without `use`, or for `export … from`.
 - **Co-change.** Pairs of files changed by the same non-merge commit, over the
   last 2000 commits (`graph.cochange_commits`, fixed). A commit that touches
-  more than 30 files is skipped (src/wscontext/graph/history.py:26, 63).
+  more than 30 files is skipped (src/wscontext/graph/history.py:26, 56). The
+  graph also keeps the number of commits the counts come from
+  (src/wscontext/graph/history.py:81-110).
 - **Session links.** The changed lines of each linked commit, mapped onto the
-  definitions in that commit's files (src/wscontext/graph/history.py:166;
+  definitions in that commit's files (src/wscontext/graph/history.py:164;
   → ADR-040). When the set of loaded language parts or one part's version
   changes, every commit is linked again
-  (src/wscontext/graph/history.py:172-181; → ADR-051).
-- **Refresh.** Every graph command refreshes within a fixed time budget of 5
-  seconds before it answers (src/wscontext/cli/data.py:160-172; → ADR-041). The
-  answer carries `graph-busy` or `graph-incomplete` when it may be missing
-  results (src/wscontext/cli/data.py:175).
-- **Graph worker.** `python -m wscontext.graph.worker refresh <root>` finishes
-  what a budgeted refresh left, and runs after a branch checkout or a merge
-  (src/wscontext/graph/worker.py:1-8; → ADR-039). `index/graph.worker` marks a
-  start in progress, so one start is pending at a time
-  (src/wscontext/graph/build.py:331-350).
-- **Graph commands.** `ctx code` (definitions of a name, or a file's outline),
-  `ctx impact` (callers, tests, importers, co-changed files and sessions),
-  `ctx why` on `#name`, `ctx rebuild --graph`, `ctx dev stats code`. A name
-  defined twice in one file under one qualname is answered once by `ctx impact`
-  and listed by `ctx why` with line-range links (→ ADR-053).
+  (src/wscontext/graph/history.py:170-179; → ADR-051).
+- **Built without asking.** The graph worker starts after every commit, branch
+  switch, merge and rebase, after `ctx init`, and at a session start when the
+  graph is missing or has another format (→ ADR-094). `graph/start.py` holds the
+  claim and the start (src/wscontext/graph/start.py:30-59).
+- **Refresh.** `ctx map`, and `ctx why` on a name, refresh within a fixed time
+  budget of 5 seconds before they answer (src/wscontext/cli/data.py:164-195;
+  → ADR-041). While another process holds the graph lock, the command waits:
+  for a first build up to the rest of that budget, and for a finished graph that
+  is being refreshed at most 1 second. Then it answers from the graph as it is.
+  The answer carries `graph-busy` or `graph-incomplete` when it may be missing
+  results (src/wscontext/cli/data.py:198).
+- **Graph worker.** `python -m wscontext.graph.worker refresh <root>` runs a
+  full refresh in its own process (src/wscontext/graph/worker.py:22-56;
+  → ADR-039). `index/graph.worker` is its claim: while it is there, no second
+  worker starts. After a refresh the worker gives up the claim, looks at `HEAD`,
+  and refreshes again when a commit came in. A claim older than 60 seconds is
+  replaced (src/wscontext/graph/start.py:21).
+- **Doctor.** `ctx doctor` says whether the graph is being built, is missing,
+  has stale files or is behind `HEAD`, and shows a failed graph worker
+  (src/wscontext/cli/doctor.py:135-143, 268-313).
+- **Graph commands.** `ctx map`, `ctx why` on `#name`, `ctx rebuild --graph`,
+  `ctx dev stats code` (reads only). A name defined twice in one file under one
+  qualname is listed by `ctx why` with line-range links (→ ADR-053).
+- **Hook path.** Hooks import only the graph modules that use the standard
+  library: `start`, `db`, and for a plan `rank` and `query` (→ ADR-093).
 - **Dependencies.** One package per grammar, plus `tree-sitter`
   (pyproject.toml:6-12; → ADR-042). They load only inside functions of
   `graph/parse.py` and the language modules.
+
+### Change map and plan hint
+
+- **One ranking.** `graph/rank.py` takes a list of files and gives other files
+  and tests, each with its reasons: the commits that changed both, and the
+  imports of a listed file. It leaves out the listed files, documents and files
+  that are gone. Files that changed together come before files that only import.
+  The values are fixed numbers in the code (src/wscontext/graph/rank.py:16-34,
+  73-110; → ADR-093). Documents are `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc`
+  and `.txt`.
+- **`ctx map <file>...`** shows three sections: files, tests and past sessions,
+  by default at most 10, 5 and 5 (src/wscontext/cli/map.py:18-26). It takes
+  files, not folders or names. A path that does not exist is reported as new.
+  `--full` lifts the limits, and `--limit N` applies to each section. The
+  sessions are those whose commits changed a listed file, newest first
+  (src/wscontext/cli/map.py:83-98).
+- **What is a plan.** A Markdown file written by `Write` or `Edit` in plan mode,
+  in Claude Code's `plans` folder, or with `plan` in its name
+  (src/wscontext/capture/plan_hint.py:25-37; → ADR-090). Any such file counts,
+  so `explanation.md` does too.
+- **Names in a plan.** A full path, or an ending that only one file has, names a
+  file (src/wscontext/capture/plan_hint.py:40-75). Documents and folders do not
+  count as named.
+- **The hint.** At most 5 strong suggestions from the same ranking, with a
+  higher bar than the map, that the plan does not name, and the `ctx map`
+  command for the named files (src/wscontext/capture/plan_hint.py:93-129). A
+  plan file gets one hint in a session. The mark is in the turn state, which is
+  deleted when a session is finalized, so a session that goes on later can get a
+  second hint. The session record keeps the number of hints.
+- **The graph in the hook.** The hint reads the graph as it is and never
+  refreshes it. It starts the graph worker when the graph is missing, has another
+  format, cannot be read, or is behind `HEAD`. A graph that is only behind still
+  answers. The graph read stops after 0.5 seconds
+  (src/wscontext/capture/plan_hint.py:18, 102-112).
 
 ### Redaction
 
@@ -487,7 +552,8 @@ Every record carries a schema version and the Git author who produced it.
   per kind of entry). Readers still accept schema 1. `imported_at`, set only by
   `ctx import` (→ ADR-056), and `prompts`, set when a session is finished
   (→ ADR-081), are fields with no schema bump. `retrieval` and `brief_tokens`
-  of 0.7.0 are only read (src/wscontext/store/records.py:33-63).
+  of 0.7.0 are only read. `plan_hints`, set when a session is finished, is also
+  a field with no schema bump (src/wscontext/store/records.py:33-66).
 - **Event** — one prompt, assistant message or tool call in a session, with role
   and timestamp. Lives in the raw transcript; the index stores exchanges
   (prompt plus response).
@@ -505,9 +571,9 @@ Every record carries a schema version and the Git author who produced it.
 | Component | What it is | Where | Stage |
 |---|---|---|---|
 | `ctx` CLI | Single entrypoint for agent and admin commands (→ ADR-011); developer tools under `ctx dev` (→ ADR-080); internal `hook`, `worker`, `git-hook` (→ ADR-027) | `src/wscontext/cli/` | 1+ |
-| Config | Loads the six settings of `.wscontext/config.toml` into dataclasses (→ ADR-016, ADR-078) | `src/wscontext/config.py` | 1 |
+| Config | Loads the seven settings of `.wscontext/config.toml` into dataclasses (→ ADR-016, ADR-078, ADR-095) | `src/wscontext/config.py` | 1 |
 | Store | Resolves the store under the Git common dir; reads and writes records | `src/wscontext/store/` | 1 |
-| Hook handlers | One handler per Claude Code event; exit 0, bounded time (→ ADR-009); act only where the clone is set up (→ ADR-069) | `src/wscontext/capture/` | 1 |
+| Hook handlers | One handler per Claude Code event, and one for the plan hint; exit 0, bounded time (→ ADR-009); act only where the clone is set up (→ ADR-069) | `src/wscontext/capture/` | 1 |
 | Uninstall | `ctx uninstall` and, with `--data`, the deletion of captured data (→ ADR-072, ADR-073) | `src/wscontext/cli/uninstall.py` | 5 |
 | Transcript adapter | Versioned parser of Claude Code transcripts (→ ADR-002); `claude_home.py` lists the transcripts in Claude Code's folder and names the calling session (→ ADR-054, ADR-076) | `src/wscontext/adapters/` | 1 |
 | Importer | `ctx import` and the question in `ctx init`: finds past sessions and the commits they made; writes each accepted session whole through the live-capture path; links a commit only through its own `git commit` result (→ ADR-055, ADR-056, ADR-057, ADR-058, ADR-060, ADR-083) | `src/wscontext/capture/importer.py`, `src/wscontext/cli/import_.py` | Import |
@@ -518,16 +584,19 @@ Every record carries a schema version and the Git author who produced it.
 | History index | SQLite FTS5, with vectors; updated incrementally, and each query first indexes anything missing (→ ADR-013) | `src/wscontext/index/` | 2 (FTS5), 4 (vectors) |
 | Prompt brief | Related past sessions on a session's first prompt (→ ADR-048) | `src/wscontext/capture/brief.py` | 2 |
 | Eval | `ctx dev eval`, which scores search on the recorded corpus, and the script that records the corpus | `src/wscontext/cli/eval.py`, `eval/`, `acceptance/record_corpus.py` | 2 |
-| Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039) | `src/wscontext/graph/` | 3 |
+| Code graph | tree-sitter definitions, imports, calls, co-change and session links, incremental by content hash (→ ADR-014, ADR-092); language parts under `graph/languages/` (→ ADR-038); graph worker (→ ADR-039, ADR-094) | `src/wscontext/graph/` | 3 |
+| Change map and plan hint | One ranking, `ctx map`, and the hint after a plan is written (→ ADR-090, ADR-093) | `src/wscontext/graph/rank.py`, `src/wscontext/cli/map.py`, `src/wscontext/capture/plan_hint.py` | 7 |
+| Map replay | Replays finished plans against their commits and checks the limits of the ranking ([developing.md](developing.md#change-map)) | `acceptance/map_replay.py`, `eval/map/` | 7 |
 | Benchmark | The task set and its runner, without and with wscontext (→ ADR-047, ADR-084) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
-| Speed, system and release checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5 and stage 6 scenarios; the replay of commit links ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py`, `acceptance/stage6.py`, `acceptance/commit_links.py` | 5, 6 |
+| Speed, system and release checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5, stage 6 and stage 7 scenarios; the replay of commit links ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py`, `acceptance/stage6.py`, `acceptance/stage7.py`, `acceptance/commit_links.py` | 5, 6, 7 |
 | Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017, ADR-070) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
 
 ## Stages
 
 Stages 1 to 5 and the import stage are built and passed their acceptance gates
-(stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stage 6 is
-built and passed its gate; it is in [roadmap.md](roadmap.md).
+(stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stages 6
+and 7 are built and passed their gates; they are in [roadmap.md](roadmap.md). Stage 7 is not
+released yet.
 
 | Stage | Delivers | Requirements | Status |
 |---|---|---|---|
@@ -538,6 +607,7 @@ built and passed its gate; it is in [roadmap.md](roadmap.md).
 | 4 — Distillation and semantic search | Decision records with supersession, local embeddings, hybrid ranking, Alpha sync fixes | [wscontext-phase-4.md](hist/wscontext-phase-4.md) | built |
 | 5 — Finalize | Version 0.7.0, capture only where set up, one launcher, README, complete uninstall, Windows and Linux verification, speed check, past-work benchmark | [wscontext-phase-5.md](hist/wscontext-phase-5.md) | built |
 | 6 — Slim down | Version 0.8.0: links to the sessions that took part, fewer parts, commands and settings, search by meaning apart, one-screen statistics, the import question in `ctx init` | [wscontext-phase-6.md](hist/wscontext-phase-6.md) | built |
+| 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](wscontext-phase-7.md) | built, not released |
 
 ## Known issues / accepted debt
 
@@ -547,19 +617,18 @@ built and passed its gate; it is in [roadmap.md](roadmap.md).
   fixture quoted in a session.
 - The transcript format is internal to Claude Code and changes between versions;
   derived fields disappear until the adapter catches up (→ ADR-002).
-- `calls` are name-matched and ambiguous. `ctx impact` says how many
-  definitions share a name (→ ADR-014).
+- A variable with the name of an import counts as that import, so a reason
+  "calls" can be wrong. The listed file does import the target (→ ADR-092).
 - Imports resolve within the repository only. Package imports and `tsconfig`
   path aliases are not resolved
-  (src/wscontext/graph/languages/_ecmascript.py:279). In Rust, a path that
+  (src/wscontext/graph/languages/_ecmascript.py:327). In Rust, a path that
   starts with another crate, the standard library or a bare child-module name
   is not resolved (→ ADR-052).
 - A file rename or move starts a new history for its definitions and its
   co-change pairs. Co-change reads `git log --no-renames`
-  (src/wscontext/graph/history.py:55-56).
+  (src/wscontext/graph/history.py:48-49).
 - A session with no linked commit is linked to files only, not to definitions.
-  `ctx impact` on a file lists it as "no linked commit"
-  (src/wscontext/cli/impact.py:163).
+  `ctx map` does not list it (src/wscontext/cli/map.py:83-98).
 - A commit link can be missing or wrong in the cases ADR-075 lists. A file that
   is stashed, changed by a normal commit, then unstashed and committed by a
   person, loses its link (read from the code, not tested).
@@ -584,18 +653,23 @@ built and passed its gate; it is in [roadmap.md](roadmap.md).
   (src/wscontext/cli/forget.py).
 - Page boundaries of `ctx show` are computed per call from the growing raw copy,
   so they shift while the session is active (src/wscontext/cli/show.py:80).
-- `post-checkout` and `post-merge` start the graph worker only when
-  `index/graph.db` exists. In a repository with no graph yet, the first graph
-  command builds it (src/wscontext/githooks/handlers.py:262-269).
+- `git am` and `git reset` start no graph worker.
+- A commit made while a graph command holds the graph lock can leave the graph
+  behind until the next worker start or graph command.
+- Linked worktrees share one graph.
+- A plan that is not written to a Markdown file with `Write` or `Edit` gets no
+  hint.
+- A bare file name that several files have names none of them in a plan, and
+  none of them is suggested (src/wscontext/capture/plan_hint.py:63-75, 89-90).
+- Documents are never suggested, so neither is `requirements.txt`
+  (src/wscontext/graph/rank.py:33).
 - No real Claude Code session has run on Linux. The offline suite and the
   unpaid acceptance scripts pass there.
-- Windows on ARM and Intel Macs have not been tried. 0.8.0 is not tested on
-  Windows (→ ADR-085).
+- Windows on ARM and Intel Macs have not been tried. Neither 0.8.0 nor 0.9.0 is
+  tested on Windows (→ ADR-085).
 - A fetch or push worker holds no lock, so `ctx uninstall --data` cannot detect
   it. It can write files again; a second run removes them.
 - `ctx why` fails when Git's `i18n.logOutputEncoding` is not UTF-8.
-- On macOS and Linux, `ctx code` and `ctx impact` end with a traceback on an
-  argument that is not UTF-8.
 - If `CLAUDE.md` had no final line end, `ctx init` and then `ctx uninstall`
   leave one.
 - `.claude-plugin/plugin.json` has no author field; plugin validation warns.
@@ -605,7 +679,7 @@ built and passed its gate; it is in [roadmap.md](roadmap.md).
   Claude Code's bookkeeping lines and duplicated fields (→ ADR-032). Sessions
   captured in stage 1 keep their full copies. Tool results are kept whole
   unless a repository sets `capture.tool_result_max_chars`. Size warnings only
-  warn; they enforce nothing (src/wscontext/config.py:72-76). Pruning removes
+  warn; they enforce nothing (src/wscontext/config.py:73-77). Pruning removes
   only local `raw/` files. The shared ref only grows, and removing anything
   from it requires a history rewrite (→ ADR-007).
 - The shared ref is not a branch on the Git host, so the host's branch
@@ -619,7 +693,7 @@ built and passed its gate; it is in [roadmap.md](roadmap.md).
   (→ ADR-034).
 - If a prompt or tool call arrives while its session's final step runs, its
   counts can be lost. The final step deletes the turn state when it ends
-  (src/wscontext/capture/worker.py:195).
+  (src/wscontext/capture/worker.py:197).
 - Account-ID masking finds the account file at `~/.claude.json` only, and
   matches hyphenated UUIDs only (src/wscontext/redact/account.py:20-21,
   src/wscontext/redact/rules.py:18-20; → ADR-046).

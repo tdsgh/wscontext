@@ -5,8 +5,9 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes release 0.8.0. The effects on quality, speed and cost are expected outcomes,
-not measured results. The benchmark runs of earlier versions are reported in
+This document describes version 0.9.0, which is not released yet. The effects
+on quality, speed and cost are expected outcomes, not measured results. The
+benchmark runs of earlier versions are reported in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 
 wscontext holds the history of how the code came to be. It is not the source of
@@ -22,7 +23,7 @@ they win.
 - Only repositories that are set up are captured. In any other repository the
   hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
   as set up.
-- It runs on macOS, Linux and Windows 11. 0.8.0 is not tested on Windows.
+- It runs on macOS, Linux and Windows 11. 0.9.0 is not tested on Windows.
   [README.md](../README.md#systems) says what was tested where.
 - From then on, every Claude Code session is captured and redacted
   automatically, including subagents and sessions from any worktree. Neither
@@ -44,14 +45,35 @@ they win.
   topic. You can narrow the list by branch, author, date, file or kind.
 - `ctx show <id>` pages through one session's redacted transcript.
 
+**See what else a change touches**
+- `ctx map <file>...` takes the files you expect to change. It lists other files
+  and tests that may need a change too, each with its reason, and past sessions
+  about your files. The reasons are: changed together in past commits, or it
+  imports your file.
+- It takes files, not folders or names. The list is a suggestion.
+- The links between files are read from Python, TypeScript, JavaScript and Rust
+  code. "Changed together" works for files of any kind.
+- The code graph behind it is built and updated in the background. You do not
+  have to do anything.
+
+**The plan hint** (on by default)
+- When Claude writes a plan that names code files, it may get a short hint: up to
+  5 files that the plan does not name. It comes before you approve the plan.
+- A plan is a Markdown file that Claude writes in plan mode, or in Claude Code's
+  `plans` folder, or with `plan` in its name.
+- You get at most one hint for each plan in a session. A session that goes on
+  later can get it again.
+- There is no hint when the plan names no code files, when no file matches
+  strongly enough, or when the graph is not built yet.
+- It blocks nothing. To turn it off, set `plan_hint = false` under `[graph]` in
+  `.wscontext/config.toml`.
+
 **Special cases**
 - `ctx sessions` lists captured sessions.
 - `ctx forget <id>` removes a session that captured something it should not
   have. A session that was already shared cannot be removed this way.
 - `ctx stats` is one screen: is it working, what was captured, was it used.
 - `ctx doctor` checks the setup and names a fix for each problem.
-- `ctx code <name>` answers "where is it defined?" and `ctx impact <name>`
-  "what could this change break?", for Python, TypeScript, JavaScript and Rust.
 - `ctx rebuild`, `ctx import`, `ctx sync`, `ctx meaning` and `ctx uninstall`
   are described below or in the [README](../README.md#special-cases).
 
@@ -120,7 +142,8 @@ listed, searched or counted.
 ### Quality
 
 - **Better grounded changes.** The agent can check why code exists before
-  editing it (`ctx why`) and what an edit affects (`ctx impact`).
+  editing it (`ctx why`) and what else a change may touch (`ctx map`, and the
+  plan hint).
 - **Past work comes back when it matters.** With the first prompt of a session,
   the agent gets a short brief of past sessions that match it, and nothing when
   none matches well. A skill tells the agent when `ctx` can help (ADR-048,
@@ -130,7 +153,11 @@ listed, searched or counted.
 - **Retrieved text cannot steer the agent.** Results are framed as quoted data,
   not instructions.
 - **Risk:** the agent is not told to run `ctx`, and may use it rarely.
-  `ctx stats` shows how often it does.
+  `ctx stats` shows how often it does, and how many plan hints were given.
+- **Risk:** a suggestion can be wrong, and a new or renamed file has little
+  history. On finished plans of this repository, about one suggestion in five of
+  the map and one in three of the hint were right
+  ([roadmap.md](roadmap.md#stage-7--change-map)).
 
 ### Speed
 
@@ -139,6 +166,8 @@ listed, searched or counted.
 - **Small overhead.**
   - Hooks only start Python and exit; the per-tool-call hook runs
     asynchronously, so tool calls do not wait for it.
+  - One hook is waited for: after Claude writes or edits a Markdown file, for the
+    plan hint. It took about 0.2 seconds on a Mac.
   - Heavy work runs in detached workers.
   - Before answering, a query first indexes what is new since the last run, so
     nothing has to stay running.
@@ -147,9 +176,9 @@ listed, searched or counted.
 
 | Adds | Saves |
 |---|---|
-| Up to about 300 tokens when the first prompt of a session matches past work | Tokens spent on file dumps and repeated grep and read rounds |
+| Up to about 300 tokens when the first prompt of a session matches past work, and a few lines for a plan hint | Tokens spent on file dumps and repeated grep and read rounds |
 | Up to about 1,500 tokens per `ctx` call (budgeted, with `--limit` and `--full`) | Turns spent finding context again or redoing rejected approaches |
-| Local disk for the transcripts (only what wscontext reads) and the search index. By default, raw copies older than 180 days are removed locally | |
+| Local disk for the transcripts (only what wscontext reads), the search index and the code graph. By default, raw copies older than 180 days are removed locally | |
 
 wscontext makes no Claude calls of its own. Search by meaning, when added, runs
 locally; its packages and model take disk space.

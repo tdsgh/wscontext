@@ -230,6 +230,9 @@ tree-sitter and re-parsed per file when its content hash changes.
 
 **Reasoning.** [design-rationale.md § Why the code graph comes third](design-rationale.md#why-the-code-graph-comes-third)
 
+Changed by ADR-092: a `calls` edge ties a call to a file only through an import
+of that file, not by name alone.
+
 ### ADR-015 — Distillation is asynchronous and marked machine-written until reviewed
 
 **Decision.** Decision records are extracted from finished sessions by an LLM
@@ -451,6 +454,9 @@ commands.
 **Implications.**
 - Shims and `hooks.json` call them. They are not part of the documented
   surface (src/wscontext/cli/main.py:1-4, 27, 98-99; → ADR-011, ADR-016).
+
+Changed by ADR-093: the hook path imports the graph modules that use the
+standard library.
 
 ### ADR-028 — The test suite runs in parallel with pytest-xdist
 
@@ -687,6 +693,10 @@ Git-hook handlers start it by module name and never import `wscontext.graph`
 - `post-checkout` (branch checkout only) and `post-merge` start the worker
   only when `index/graph.db` exists.
 
+Superseded in part by ADR-093 and ADR-094: `wscontext.graph.start` starts the
+worker, the Git hooks import it, the hooks start the worker with or without a
+graph, and the claim stays until the refresh is done.
+
 ### ADR-040 — Sessions are linked to definitions through the changed lines of their linked commits
 
 **Decision.** For each checkpoint whose commit is present and is not a merge,
@@ -708,6 +718,9 @@ session, commit, path and qualname (src/wscontext/graph/history.py:166).
   still says so. Co-change does not count them
   (src/wscontext/graph/history.py:90-95).
 
+`ctx impact` is removed (→ ADR-096). No command lists a session that never
+committed by the files it edited.
+
 ### ADR-041 — Graph commands refresh the graph at query time, within a budget
 
 **Decision.** Every graph command runs `refresh` with `[graph] query_budget_ms`
@@ -726,6 +739,9 @@ checkpoints.
   not files examined.
 - `ctx stats code` never refreshes, locks or starts a worker
   (src/wscontext/stats/code.py:1).
+
+Changed by ADR-094: a command waits for a graph that another process is
+building. `ctx code` and `ctx impact` are removed (→ ADR-096).
 
 ### ADR-042 — The first runtime dependencies are tree-sitter and one package per grammar
 
@@ -785,6 +801,8 @@ working in both arms. This extends ADR-036.
 - Re-run `ctx init` after changing the switch, so the block matches.
 
 Superseded by ADR-078: there is no retrieval switch.
+
+`ctx code` and `ctx impact` are removed (→ ADR-096).
 
 ### ADR-045 — Tool names are not indexed
 
@@ -944,6 +962,9 @@ decides test files for every language.
 **Guardrail.** Python and the ECMAScript languages never set `test`. Their
 tests are found by file name.
 
+Superseded in part by ADR-096: `ctx impact` is removed, and no command reads a
+definition's `test` mark. Graph format 4 (→ ADR-092) marks test files.
+
 ### ADR-051 — A change of language parts links every past commit again
 
 **Decision.** `link_sessions` stores the loaded parts as sorted `name:version`
@@ -1015,6 +1036,9 @@ FILE:START-END`, and the note says to rerun with a line range
 - A `ctx impact` target that matches definitions with different qualnames or in
   different files still asks the caller to pick one.
 - To see the session behind one of the definitions, use the line range.
+
+Superseded in part by ADR-096: `ctx impact` is removed. What this entry says
+about `ctx why` holds.
 
 ### ADR-054 — The Claude Code adapter reads `CLAUDE_CONFIG_DIR`
 
@@ -1393,6 +1417,9 @@ is set up. It is set up when the clone's Git config says
 **Guardrail.** Do not add a second setup check elsewhere. `setup_state` is the
 one place that decides.
 
+Changed by ADR-094: the graph worker checks the setup state, with
+`setup_state`.
+
 ### ADR-070 — `bin/ctx` is the one launcher on every system
 
 **Decision.** `bin/ctx` (`sh`) is the launcher on every system. `bin/ctx.cmd`
@@ -1541,6 +1568,8 @@ src/wscontext/cli/meaning.py).
 - Tests pass other fixed values in through the dataclasses
   (tests/conftest.py, `fixed_values`).
 
+Changed by ADR-095: there is a seventh setting, `graph.plan_hint`.
+
 ### ADR-079 — The session-start brief, document search and decision records are removed
 
 **Decision.** wscontext has no `SessionStart` brief, no index of Markdown
@@ -1685,3 +1714,108 @@ that its results are history: code and documents win
 **Implications.**
 - No block, skill, message or file of the plugin names another plugin.
 - `ctx doctor` says when the block is an older one, and `ctx init` replaces it.
+
+### ADR-090 — The plan hint comes when Claude writes the plan file
+
+**Decision.** The hint runs after `Write` and `Edit` of a Markdown file, not on
+`ExitPlanMode`. A Markdown file is a plan when the session is in plan mode, the
+file is in Claude Code's `plans` folder, or its name contains `plan`, in any
+case (src/wscontext/capture/plan_hint.py:25-37).
+
+**Implications.**
+- The hint reaches Claude before the user is asked to approve the plan.
+- `/plan` in Claude Code works as without the plugin.
+- A plan written in any other way, for example by a shell command, gets no hint.
+- A plan file gets at most one hint in a session. An edit that gave no hint
+  leaves no mark (src/wscontext/capture/handlers.py:168-191).
+
+**Guardrail.** Do not add a hook on `ExitPlanMode`: a plugin hook on it stops
+`/plan` from opening the plan sidebar.
+
+### ADR-091 — A second `PostToolUse` entry waits for its answer
+
+**Decision.** `hooks.json` has a second `PostToolUse` entry that Claude Code
+waits for, with one handler for `Write` and one for `Edit`, both for `*.md`
+files only (hooks/hooks.json:34-47). The async entry for all tools stays and
+does the capture.
+
+**Implications.**
+- Claude waits for this hook after it writes or edits a Markdown file. Other
+  tools and other files are not slower.
+- The waiting entry counts no tool call.
+- The two handler commands end in `Write` and `Edit`, so that they differ. The
+  word is not read.
+
+### ADR-092 — Each call keeps what it goes through
+
+**Decision.** The graph stores the path before a called name (`calls.via`) and
+the local names each import creates. A call is a link to a file only when its
+first name means an import of that file
+(src/wscontext/graph/query.py:228-274). The graph format is 4.
+
+**Implications.**
+- A call to a package or the standard library is no link to an own definition of
+  the same name.
+- Calls through `self` or a variable are no link to another file.
+- Variables are not tracked: one with the name of an import counts as that
+  import.
+- No call links are found for a Rust full path without `use`, or for
+  `export … from`.
+- Each language part fills both fields. A graph of an older format is rebuilt.
+
+### ADR-093 — One ranking serves the change map and the plan hint
+
+**Decision.** `graph/rank.py` ranks the files for `ctx map` and for the hint.
+The hint is the top of the same list with a higher bar. The module and what it
+imports use the standard library only.
+
+**Implications.**
+- The map and the hint agree.
+- The hook path imports only the graph modules that use the standard library.
+  Tree-sitter and the language parts never load in a hook.
+- The values are fixed numbers in the code
+  (src/wscontext/graph/rank.py:16-31). `acceptance/map_replay.py` checks them
+  against finished plans.
+
+**Guardrail.** Change a ranking value only together with a replay run.
+
+### ADR-094 — The graph worker starts without being asked
+
+**Decision.** The worker starts after every commit, branch switch, merge and
+rebase, after `ctx init`, and at a session start when the graph is missing or has
+another format. All starts share one claim file
+(src/wscontext/graph/start.py:30-59).
+
+**Implications.**
+- A repository that updates from 0.8.0 gets its graph at the next session start,
+  with no `ctx init`.
+- At most one worker is waiting. A running worker looks at `HEAD` after it gives
+  up the claim, and refreshes again when a commit came in.
+- The worker does nothing where capture is not on
+  (src/wscontext/graph/worker.py:24-26).
+- A graph command waits for a build by another process: within its query budget
+  for a first build, at most 1 second when a finished graph is being refreshed
+  (src/wscontext/cli/data.py:164-195).
+- `git am` and `git reset` start no worker.
+
+### ADR-095 — `graph.plan_hint` switches the hint, on by default
+
+**Decision.** `[graph] plan_hint` is a setting. An old settings file with
+`[retrieval] enabled = false` keeps the hint off too
+(src/wscontext/config.py:134-138).
+
+**Implications.**
+- A user who had switched all of retrieval off gets no new text after an update.
+- `ctx init` writes the line into a new settings file. It keeps an existing file.
+
+### ADR-096 — `ctx map` replaces `ctx code` and `ctx impact`
+
+**Decision.** `ctx map <file>...` is the one command on the code graph beside
+`ctx why`. `ctx code` and `ctx impact` exit 2 and name 0.9.0 and `ctx map`
+(src/wscontext/cli/main.py:39-47).
+
+**Implications.**
+- `ctx map` takes files, not folders or names.
+- Where a name is defined is left to Claude's own search. `ctx why <file>#<name>`
+  still shows the sessions behind it.
+- Calls of the removed commands in an old log still count in `ctx stats`.

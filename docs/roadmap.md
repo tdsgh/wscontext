@@ -2,7 +2,8 @@
 
 **Status:** Draft, in review.
 
-The stages after release 0.7.0. Stage 6 is released as 0.8.0.
+The stages after release 0.7.0. Stage 6 is released as 0.8.0. Stage 7 is built
+as 0.9.0 and not released yet.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -68,7 +69,7 @@ Each one works fully without the other. Together they are more useful.
 | # | Stage | Result for the user | Status |
 |---|---|---|---|
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
-| 7 | Change map | Claude sees what a planned change touches | Requirements in review: [wscontext-phase-7.md](wscontext-phase-7.md) |
+| 7 | Change map | Claude sees what a planned change touches | Built as 0.9.0, not released |
 | 8 | History without asking | Claude sees why code exists, without calling `ctx` | Not started |
 | 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
@@ -169,12 +170,13 @@ What is built:
   `ctx impact`.
 - **An automatic hint.** When Claude writes a plan that names code files, it
   gets the strong suggestions that the plan does not mention. The hint appears
-  at most once for each plan in a session.
+  at most once for each plan in a session. A session that goes on after it was
+  finalized can get it again.
 
-**What is known:** a first check on finished plans of this repository found that
-the two signals together point to about half of the changed files that the plans
-did not name. "Changes together" is right much more often than "depends on".
-This is one repository, so it is a sign and not a proof.
+**What was known before the build:** a first check on finished plans of this
+repository found that the two signals together point to about half of the
+changed files that the plans did not name. "Changes together" is right much more
+often than "depends on". This is one repository, so it is a sign and not a proof.
 
 **Limits:** the map needs file names. A plan that only describes behaviour gets
 no hint. A repository with little Git history gets few "changes together"
@@ -185,6 +187,49 @@ them. The map must name a set share of the files the plans missed, and a set
 share of its suggestions must be right. Both limits are fixed in the stage
 document before the code is written. The hint stays silent on ordinary
 documents that also name code files, such as an architecture document.
+
+**Answered:**
+
+- **What is a plan.** A Markdown file that Claude writes in plan mode, in Claude
+  Code's `plans` folder, or with `plan` in its name (→ ADR-090).
+- **Languages.** The more accurate links cover all four: Python, TypeScript,
+  JavaScript and Rust (→ ADR-092).
+
+**Requirements:** [wscontext-phase-7.md](wscontext-phase-7.md).
+
+**Status:** built as 0.9.0; the gate passed on 2026-12-26. Not released.
+
+**Gate result, 2026-12-26:**
+
+The replay ran on 33 finished steps of this repository. All four limits are met
+on the 33 steps.
+
+| Steps | Map: missed files named | Map: suggestions right | Hint: missed files named | Hint: suggestions right |
+|---|---|---|---|---|
+| Limit | 40% | 20% | 20% | 30% |
+| All 33 | 42.4% | 20.9% | 33.3% | 34.0% |
+| The 28 before stage 6 | 36.4% | 14.3% | 29.6% | 28.9% |
+| The 5 of stage 6 | 52.4% | 45.8% | 45.8% | 55.0% |
+
+- On the 28 older steps alone, three of the four limits are missed. The pass
+  depends on the 5 steps of stage 6.
+- The gate is a weaker proof than planned. After a first trial result, the rule
+  changed: one step counts at most as many missed files as the list can show.
+  The ranking was also chosen on the same steps.
+- The map's second limit is met by a small margin: 72 suggestions right, 69
+  needed.
+
+| Check | Result |
+|---|---|
+| Test suite | 1420 passed on the Mac and on Linux |
+| Free acceptance scripts | `stage5` to `stage7` and the replay green on the Mac; no script failed on Linux |
+| Speed on a large repository, 0.8.0 → 0.9.0 | Medians in ms: session start 161 → 165, prompt 139 → 141, after an edit 156 → 157, before compaction 135 → 135, end of a turn 138 → 139, session end 137 → 140, commit 546 → 525. The plan hint: median 156, p95 186 |
+| Paid scenarios, on the installed 0.9.0 | The new `plan_mode` scenario passed: one hint. The 13 older scenarios passed |
+| Check by hand | Not done yet; part of the release |
+
+In one of 7 Linux runs, a commit with its `AI-Session` line got no checkpoint.
+The cause is not known. 96 commits in a stress test were all linked, with 0.8.0
+and with 0.9.0.
 
 ## Stage 8 — History without asking
 
@@ -262,8 +307,6 @@ meaning, sharing and the automatic hints stay.
 
 | Question | Needed by |
 |---|---|
-| How does wscontext tell a plan from another document that names code files? | Stage 7 |
-| Does the change map need all four languages from the start? | Stage 7 |
 | How do Git notes behave after a rebase, and should they be shared? | Stage 8 |
 | How is a short, true reason made without a paid model call? | Stage 8 |
 | How are decisions found in a session: by Claude in the open session, or by a separate paid run? | Stage 9 |
