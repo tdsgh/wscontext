@@ -38,6 +38,16 @@ CREATE INDEX IF NOT EXISTS vectors_docid ON vectors(docid);
 CREATE INDEX IF NOT EXISTS vectors_ref ON vectors(kind, ref);
 CREATE INDEX IF NOT EXISTS vectors_digest ON vectors(digest);
 """
+# the user's words behind each commit (`index/reasons.py`), one row per quote. `reason_basis` has a
+# row for every commit looked at, quotes or none: a digest of the rule version, its sessions'
+# transcripts and their commits. Also made on every writer connection: the schema version stays, as
+# a new one would drop the vectors.
+_REASONS = """
+CREATE TABLE IF NOT EXISTS reasons(sha TEXT NOT NULL, rank INTEGER NOT NULL, session_id TEXT NOT NULL,
+                                   date TEXT NOT NULL, question TEXT, text TEXT NOT NULL,
+                                   PRIMARY KEY(sha, rank));
+CREATE TABLE IF NOT EXISTS reason_basis(sha TEXT PRIMARY KEY, basis TEXT NOT NULL);
+"""
 
 
 class IndexUnavailable(Exception):
@@ -94,7 +104,7 @@ def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
         conn.executescript(_SCHEMA)
         conn.execute("INSERT INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(_VECTORS)
+    conn.executescript(_VECTORS + _REASONS)
     return conn
 
 

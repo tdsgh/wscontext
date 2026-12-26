@@ -5,18 +5,23 @@ record changed is re-indexed whole in one transaction, so re-running is idempote
 """
 
 import hashlib
+import json
 import logging
+import os
 import re
 import sqlite3
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from wscontext.adapters.base import Turn
+from wscontext.adapters.base import Turn, UserWords
 from wscontext.adapters.claude_code import ClaudeCodeAdapter, is_clear, prompt_without_wrappers
-from wscontext.gitutil import GitError, git
+from wscontext.capture.state import parse_time
+from wscontext.gitutil import GitError, git, git_bytes
 from wscontext.history import branch as history
 from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path, detach_vectors
+from wscontext.index.reasons import (EARLIER_COMMITS, RULE_VERSION, Commit, Quote, choose,
+                                     commit_terms)
 from wscontext.store.locks import FileLock, LockTimeout
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import (RecordError, read_checkpoint, read_session)
@@ -25,6 +30,8 @@ log = logging.getLogger(__name__)
 
 TITLE_CHARS = 80
 LOCK_STALE_SECONDS = 600
+TOGETHER_SECONDS = 60  # commits of a session no further apart were made together
+_RAW_MAIN = re.compile(r"raw/sessions/\d{4}-\d\d-\d\d-(?P<sid>[^/]+)\.jsonl")
 
 
 def _lock(store: StorePaths, timeout: float) -> FileLock:
@@ -131,6 +138,7 @@ def _drop_session(conn: sqlite3.Connection, session_id: str, known: set[str]) ->
     conn.execute("DELETE FROM vectors WHERE kind='session' AND ref=?", (session_id,))
     conn.execute("DELETE FROM docs_fts WHERE kind='session' AND ref=?", (session_id,))
     conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
+    conn.execute("DELETE FROM reasons WHERE session_id=?", (session_id,))
     gone = [k for k in known if k == f"records/sessions/{session_id}.json"
             or re.fullmatch(rf"raw/sessions/\d{{4}}-\d\d-\d\d-{re.escape(session_id)}\.jsonl", k)
             or k.startswith(f"raw/subagents/{session_id}/")]
@@ -336,6 +344,144 @@ def _link(conn: sqlite3.Connection) -> None:
         raise
 
 
+def _dates(store: StorePaths, shas: list[str]) -> dict[str, str]:
+    """The author date of each commit this clone has."""
+    out = git("log", "--ignore-missing", "--no-walk=unsorted", "--no-show-signature", "--stdin",
+              "--format=%H %aI", cwd=store.root, input="".join(f"{s}\n" for s in shas))
+    return dict(line.split(" ", 1) for line in out.splitlines())
+
+
+def _read_commits(store: StorePaths, dates: dict[str, str], shas: list[str]) -> dict[str, Commit]:
+    """Message and paths of commits. A merge's paths are those that differ from every side."""
+    out = git_bytes("-c", "log.showRoot=true", "log", "--no-walk=unsorted", "--no-show-signature",
+                    "-z", "--no-renames", "--name-only", "--diff-merges=combined", "--stdin",
+                    "--format=%x01%H%x02%B%x02", cwd=store.root,
+                    input="".join(f"{s}\n" for s in shas).encode())
+    found = {}
+    for chunk in out.split(b"\x01")[1:]:
+        head, _, rest = chunk.partition(b"\x02")
+        message, _, names = rest.rpartition(b"\x02")
+        sha = head.decode("ascii", "replace")
+        if sha not in dates:
+            continue  # a control character in a message
+        found[sha] = Commit(sha, dates[sha], message.decode("utf-8", "replace"), tuple(
+            os.fsdecode(n) for n in names.strip(b"\n\0").split(b"\0") if n))
+    return found
+
+
+def _user_words(store: StorePaths, keys: list[str]) -> list[UserWords] | None:
+    """What the user said in the main copies of a session; None when one cannot be read now."""
+    words: list[UserWords] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for key in keys:
+            path = store.local.joinpath(*key.split("/"))
+            if not path.is_file():  # pruned: the history ref has it
+                data = history.read_blob(store, key)
+                if data is None:
+                    return None
+                path = Path(tmp) / "t.jsonl"
+                path.write_bytes(data)
+            words += ClaudeCodeAdapter().user_words(path)
+    return words
+
+
+def _versions(store: StorePaths, sha: str) -> set[str]:
+    """A commit and the ones it was rewritten from."""
+    found: set[str] = set()
+    old: str | None = sha
+    while old and old not in found:
+        found.add(old)
+        try:
+            old = read_checkpoint(store, old).rewritten_from
+        except (OSError, RecordError):
+            break
+    return found
+
+
+def _window_start(previous: list[float], at: float) -> float:
+    """When the words for a commit made at `at` begin: at the session's last commit before it that was
+    not made together with it; 0 without one."""
+    for time in sorted(previous, reverse=True):
+        if at - time > TOGETHER_SECONDS:
+            return time
+        at = time
+    return 0
+
+
+def _index_reasons(store: StorePaths, conn: sqlite3.Connection, only_session: str | None) -> int:
+    """Choose the reason of every commit that has none yet or whose basis changed: the rule, the
+    transcripts of its sessions or their commits. Returns how many commits it looked at.
+
+    A session's words count for a commit when they were said after the session's previous commit and
+    not after this one, by author date: an amend or a rebase keeps it. Commits made together share the
+    words. An earlier version of the commit is no previous commit."""
+    linked = {sha: sids.split("\n") for sha, sids in conn.execute(
+        "SELECT sha, session_ids FROM commits WHERE session_ids != '' ORDER BY sha")}
+    by_session: dict[str, list[str]] = {}
+    for sha, sids in linked.items():
+        for sid in sids:
+            by_session.setdefault(sid, []).append(sha)
+    indexed = {sid for sid, in conn.execute("SELECT session_id FROM sessions")}
+    copies: dict[str, dict[str, str]] = {}
+    for key, digest in conn.execute("SELECT path, digest FROM sources WHERE path LIKE "
+                                    "'raw/sessions/%' ORDER BY path"):
+        main = _RAW_MAIN.fullmatch(key)
+        if main and main["sid"] in indexed:
+            copies.setdefault(main["sid"], {})[key] = digest
+    known = dict(conn.execute("SELECT sha, basis FROM reason_basis"))
+    due = {}
+    for sha, sids in linked.items():
+        if only_session and only_session not in sids:
+            continue
+        basis = _sha256(json.dumps([RULE_VERSION, [[s, copies.get(s), by_session[s]] for s in sids]]
+                                   ).encode())
+        if known.get(sha) != basis:
+            due[sha] = basis
+    gone = [sha for sha in known if sha not in linked]
+    if not due and not gone:
+        return 0
+
+    dates = _dates(store, list(linked)) if due else {}
+    times = {sha: parse_time(date) for sha, date in dates.items()}
+    order = sorted(times, key=lambda sha: (times[sha], sha))
+    versions = {sha: _versions(store, sha) for sha in order if sha in due}
+    earlier = {sha: [s for s in order[:n] if s not in versions[sha]][-EARLIER_COMMITS:]
+               for n, sha in enumerate(order) if sha in due}
+    needed = dict.fromkeys(s for sha, before in earlier.items() for s in (sha, *before))
+    commits = _read_commits(store, dates, list(needed)) if needed else {}
+    terms = {sha: commit_terms(commit) for sha, commit in commits.items()}
+    said: dict[str, list[UserWords] | None] = {}
+    # a commit that Git has deleted since has no reason
+    chosen: dict[str, list[Quote]] = {sha: [] for sha in due if sha not in dates}
+    for sha, before in earlier.items():
+        for sid in linked[sha]:
+            if sid not in said:
+                said[sid] = _user_words(store, list(copies.get(sid, ())))
+        if any(said[sid] is None for sid in linked[sha]):
+            continue  # tried again by the next refresh
+        words = []
+        for sid in linked[sha]:
+            start = _window_start([times[c] for c in by_session[sid] if c in times
+                                   and c not in versions[sha] and times[c] <= times[sha]], times[sha])
+            words += [(sid, w) for w in said[sid] if start < parse_time(w.timestamp) <= times[sha]]
+        chosen[sha] = choose(words, commits[sha], [terms[s] for s in before])
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.executemany("DELETE FROM reasons WHERE sha=?", [(s,) for s in [*gone, *chosen]])
+        conn.executemany("DELETE FROM reason_basis WHERE sha=?", [(s,) for s in gone])
+        conn.executemany("INSERT INTO reasons(sha, rank, session_id, date, question, text) "
+                         "VALUES(?, ?, ?, ?, ?, ?)",
+                         [(sha, n, q.session_id, q.date, q.question, q.text)
+                          for sha, quotes in chosen.items() for n, q in enumerate(quotes)])
+        conn.executemany("INSERT OR REPLACE INTO reason_basis VALUES(?, ?)",
+                         [(sha, due[sha]) for sha in chosen])
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return len(chosen)
+
+
 def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
     conn = connect(store)
     try:
@@ -369,6 +515,11 @@ def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
         result.update(commits_indexed=indexed, commits_removed=removed, pending_commits=pending)
         result["lag"] += pending
         _link(conn)
+        try:
+            result["reasons_chosen"] = _index_reasons(store, conn, session_id)
+        except Exception as e:  # search works without them; the next refresh tries again
+            log.warning("index: reasons failed: %s", e)
+            result["lag"] += 1
         if result["sessions_indexed"] or result["sessions_removed"] or not conn.execute(
                 "SELECT 1 FROM meta WHERE key=?", (EXCHANGE_KEYS[0],)).fetchone():
             stats = conn.execute(EXCHANGE_STATS).fetchone()
@@ -380,7 +531,8 @@ def _work(store: StorePaths, session_id: str | None, result: dict) -> None:
 
 def _run(store: StorePaths, session_id: str | None, lock_timeout: float) -> dict:
     result = {"sessions_indexed": 0, "sessions_removed": 0, "commits_indexed": 0,
-              "commits_removed": 0, "pending_commits": 0, "lag": 0, "locked": False}
+              "commits_removed": 0, "pending_commits": 0, "reasons_chosen": 0, "lag": 0,
+              "locked": False}
     try:
         with _lock(store, lock_timeout):
             _work(store, session_id, result)
