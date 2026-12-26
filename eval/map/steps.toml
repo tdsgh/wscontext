@@ -1,0 +1,503 @@
+# Finished steps of this repository for acceptance/map_replay.py. `named`: the files the step's plan
+# named before the build and that existed at the parent of `commit`. Documents are left out. A step is
+# here when its plan named at least three. `trial`: the start values of the ranking were chosen on it.
+
+[[step]]
+plan = "stage 6"
+step = "WP1"
+commit = "218e0939fe2f953d2de5e64a07736e540271eb61"
+trial = true
+named = [
+    "src/wscontext/adapters/claude_home.py",
+    "src/wscontext/capture/handlers.py",
+    "src/wscontext/capture/state.py",
+    "src/wscontext/githooks/handlers.py",
+]
+
+[[step]]
+plan = "stage 6"
+step = "WP3"
+commit = "a99a032053b43f4b446a765be8dbb75f6176ce47"
+trial = true
+named = [
+    "acceptance/record_decisions.py",
+    "acceptance/stage4.py",
+    "src/wscontext/capture/worker.py",
+    "src/wscontext/cli/decisions.py",
+    "src/wscontext/cli/distill.py",
+    "src/wscontext/cli/freshness.py",
+    "src/wscontext/stats/decisions.py",
+    "src/wscontext/store/decisions.py",
+]
+
+[[step]]
+plan = "stage 6"
+step = "WP4"
+commit = "ffc1c1ab1481b6862596c3245553539bac60a472"
+trial = true
+named = [
+    "src/wscontext/cli/brief.py",
+    "src/wscontext/cli/data.py",
+    "src/wscontext/index/docs.py",
+    "src/wscontext/stats/data.py",
+]
+
+[[step]]
+plan = "stage 6"
+step = "WP5"
+commit = "24018e38de736a8c9482b1ecb06e1e2cccb5da4f"
+trial = true
+named = [
+    "acceptance/linux/run.sh",
+    "bin/ctx",
+    "bin/ctx.cmd",
+    "pyproject.toml",
+    "src/wscontext/cli/find.py",
+    "src/wscontext/index/embed.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 6"
+step = "WP12"
+commit = "7ed7827d28d14c51fb5441b2ea02e1abadaf95fa"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    "acceptance/commit_links.py",
+    "acceptance/import_past.py",
+    "acceptance/linux/run.sh",
+    "acceptance/speed.py",
+    "acceptance/stage1.py",
+    "acceptance/stage5.py",
+    "pyproject.toml",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 5"
+step = "WP2"
+commit = "e16b4e355c15476181a8068beed47a7fa6e9a290"
+trial = true
+named = [
+    "bin/ctx",
+    "bin/ctx.cmd",
+    "pyproject.toml",
+    "src/wscontext/cli/doctor.py",
+    "src/wscontext/cli/init.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 5"
+step = "WP8"
+commit = "8b7cdbc51e912503420c4e09e2cb9cf7456fe842"
+trial = true
+named = [
+    "acceptance/benchmark.py",
+    "acceptance/record_decisions.py",
+    "src/wscontext/adapters/claude_code.py",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP1, WP2, WP3, WP4"
+commit = "c1cd1d889b60407541c8f1507fd900a04a5a1922"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    "pyproject.toml",
+    "src/wscontext/capture/dispatch.py",
+    "src/wscontext/capture/handlers.py",
+    "src/wscontext/cli/doctor.py",
+    "src/wscontext/cli/sessions.py",
+    "src/wscontext/cli/show.py",
+    "src/wscontext/cli/sync.py",
+    "src/wscontext/cli/why.py",
+    "src/wscontext/githooks/worker.py",
+    "src/wscontext/history/branch.py",
+    "src/wscontext/history/sync.py",
+    "tests/capture/test_dispatch.py",
+    "tests/cli/test_init.py",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP7, WP8"
+commit = "de44d4ad51d6c001edd231fa0161d63fec6e6796"
+trial = true
+named = [
+    "src/wscontext/capture/brief.py",
+    "src/wscontext/capture/worker.py",
+    "src/wscontext/index/build.py",
+    "src/wscontext/index/db.py",
+    "src/wscontext/index/search.py",
+    "tests/capture/test_dispatch.py",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP9"
+commit = "830cedb7bc9dfae6d17a626d676cf27c077238a3"
+trial = true
+named = [
+    "pyproject.toml",
+    "src/wscontext/index/db.py",
+    "src/wscontext/index/search.py",
+    "tests/capture/test_dispatch.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP10"
+commit = "2c7c63a51c0f87eaced46c14d054d78391dd6c79"
+trial = true
+named = [
+    "src/wscontext/cli/forget.py",
+    "src/wscontext/cli/import_.py",
+    "src/wscontext/cli/init.py",
+    "src/wscontext/cli/show.py",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP11"
+commit = "5aec7ca2481ca2e67e92aae98079adbb1a42a94f"
+trial = true
+named = [
+    "src/wscontext/cli/find.py",
+    "src/wscontext/cli/stats.py",
+    "src/wscontext/cli/why.py",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP14"
+commit = "41ee856cab15bca0be0b34c2352718051c785814"
+trial = true
+named = [
+    "acceptance/graph_rust.py",
+    "acceptance/import_past.py",
+    "acceptance/stage1.py",
+    "acceptance/stage2.py",
+    "acceptance/stage3.py",
+    "acceptance/stage4_sync.py",
+]
+
+[[step]]
+plan = "stage 3"
+step = "WP1, WP2, WP3, WP4, WP5, WP6"
+commit = "b2733b8d3725ab074921c7505866ec7baee6756c"
+trial = true
+named = [
+    ".wscontext/config.toml",
+    "pyproject.toml",
+    "src/wscontext/config.py",
+    "src/wscontext/githooks/handlers.py",
+    "src/wscontext/index/db.py",
+    "tests/capture/test_dispatch.py",
+    "tests/test_config.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 3"
+step = "WP8"
+commit = "a84d8662cb7e68ba0a5578b10bd3b17f77a1adac"
+trial = true
+named = [
+    "src/wscontext/cli/main.py",
+    "src/wscontext/cli/rebuild.py",
+    "src/wscontext/cli/why.py",
+    "tests/cli/test_why.py",
+]
+
+[[step]]
+plan = "stage 3"
+step = "WP9"
+commit = "2a42f2d9189079726bde1e89b5cf0d369d1b1a51"
+trial = true
+named = [
+    "src/wscontext/cli/stats.py",
+    "src/wscontext/stats/queries.py",
+    "src/wscontext/stats/render.py",
+]
+
+[[step]]
+plan = "stage 3"
+step = "WP10"
+commit = "bb046b2dde6991d2f2c5b5f0fa7b315b35575bca"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    "pyproject.toml",
+    "src/wscontext/cli/doctor.py",
+    "src/wscontext/cli/init.py",
+    "tests/cli/test_init.py",
+    "tests/cli/test_plugin_package.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP2, WP4"
+commit = "27675eba5fd9cc1cf59675b7ee05b476f8198def"
+trial = true
+named = [
+    ".wscontext/config.toml",
+    "src/wscontext/config.py",
+    "src/wscontext/history/branch.py",
+    "src/wscontext/history/sync.py",
+    "src/wscontext/store/records.py",
+    "tests/cli/test_init.py",
+    "tests/history/test_history_branch.py",
+    "tests/history/test_history_sync.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP3"
+commit = "efab136e3aee9e32e8828c4b16aba90579cdc94d"
+trial = true
+named = [
+    "src/wscontext/adapters/claude_code.py",
+    "src/wscontext/capture/handlers.py",
+    "src/wscontext/capture/state.py",
+    "src/wscontext/capture/worker.py",
+    "tests/capture/test_session.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP5"
+commit = "12c32990756b8abf57c8d5638f6c2254f968b1d1"
+trial = true
+named = [
+    "src/wscontext/capture/dispatch.py",
+    "src/wscontext/capture/handlers.py",
+    "src/wscontext/capture/worker.py",
+    "src/wscontext/cli/output.py",
+    "src/wscontext/githooks/handlers.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP6"
+commit = "0b78ad021d0153254d5bebe516019918bc3c42f5"
+trial = true
+named = [
+    "src/wscontext/cli/data.py",
+    "src/wscontext/cli/forget.py",
+    "src/wscontext/cli/main.py",
+    "src/wscontext/cli/sessions.py",
+    "tests/cli/test_sessions_show.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP7"
+commit = "1feabd761cdaba36e0bb8d56e653f06b14912604"
+trial = true
+named = [
+    "src/wscontext/stats/data.py",
+    "src/wscontext/stats/queries.py",
+    "src/wscontext/stats/render.py",
+    "src/wscontext/stats/turns.py",
+]
+
+[[step]]
+plan = "stage 2"
+step = "WP8"
+commit = "73b03d62ae798eda6d22424fd005f9ff50279c05"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    "src/wscontext/cli/doctor.py",
+    "src/wscontext/cli/init.py",
+    "src/wscontext/cli/sync.py",
+    "tests/cli/test_init.py",
+    "tests/cli/test_plugin_package.py",
+]
+
+[[step]]
+plan = "import stage"
+step = "WP1, WP2, WP3, WP4, WP5, WP6"
+commit = "e541f85cd000b80ac5c7a18e3c41d06a41a83cc3"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    ".wscontext/config.toml",
+    "pyproject.toml",
+    "src/wscontext/adapters/base.py",
+    "src/wscontext/adapters/claude_code.py",
+    "src/wscontext/capture/worker.py",
+    "src/wscontext/cli/data.py",
+    "src/wscontext/cli/find.py",
+    "src/wscontext/cli/forget.py",
+    "src/wscontext/cli/init.py",
+    "src/wscontext/cli/main.py",
+    "src/wscontext/cli/rebuild.py",
+    "src/wscontext/cli/sessions.py",
+    "src/wscontext/cli/show.py",
+    "src/wscontext/cli/stats.py",
+    "src/wscontext/cli/why.py",
+    "src/wscontext/config.py",
+    "src/wscontext/index/build.py",
+    "src/wscontext/index/db.py",
+    "src/wscontext/index/search.py",
+    "src/wscontext/stats/data.py",
+    "src/wscontext/stats/render.py",
+    "src/wscontext/store/records.py",
+    "tests/capture/support.py",
+    "tests/cli/test_find.py",
+    "tests/cli/test_init.py",
+    "tests/cli/test_main.py",
+    "tests/cli/test_plugin_package.py",
+    "tests/cli/test_sessions_show.py",
+    "tests/cli/test_why.py",
+    "tests/conftest.py",
+    "tests/graph/test_history.py",
+    "tests/stats/test_stats.py",
+    "tests/test_config.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "adoption fixes"
+step = "WP1, WP2, WP3, WP4, WP5"
+commit = "a577ed19e6a3eaa71bfd8214ffab88f73e16f702"
+trial = true
+named = [
+    ".wscontext/config.toml",
+    "src/wscontext/adapters/claude_code.py",
+    "src/wscontext/capture/dispatch.py",
+    "src/wscontext/capture/handlers.py",
+    "src/wscontext/capture/kinds.py",
+    "src/wscontext/config.py",
+    "src/wscontext/index/build.py",
+    "src/wscontext/index/search.py",
+    "src/wscontext/stats/data.py",
+    "src/wscontext/stats/queries.py",
+    "src/wscontext/stats/render.py",
+]
+
+[[step]]
+plan = "Rust stage"
+step = "WP1, WP2, WP3, WP4"
+commit = "f60984f13f8c3947fe4753ee65fbd2c87bca508b"
+trial = true
+named = [
+    ".claude-plugin/plugin.json",
+    ".wscontext/config.toml",
+    "pyproject.toml",
+    "src/wscontext/cli/doctor.py",
+    "src/wscontext/cli/impact.py",
+    "src/wscontext/cli/why.py",
+    "src/wscontext/config.py",
+    "src/wscontext/graph/build.py",
+    "src/wscontext/graph/db.py",
+    "src/wscontext/graph/history.py",
+    "src/wscontext/graph/languages/__init__.py",
+    "src/wscontext/graph/languages/base.py",
+    "src/wscontext/graph/query.py",
+    "tests/cli/test_init.py",
+    "tests/cli/test_plugin_package.py",
+    "tests/fixtures/graph/javascript/expected.json",
+    "tests/fixtures/graph/python/expected.json",
+    "tests/fixtures/graph/typescript/expected.json",
+    "tests/graph/graph_support.py",
+    "tests/graph/test_build.py",
+    "tests/graph/test_history.py",
+    "tests/stats/test_stats_code.py",
+    "tests/test_config.py",
+    "uv.lock",
+]
+
+[[step]]
+plan = "pre-Alpha"
+step = "WP3"
+commit = "5f36cef1f9414a926c17aedf57c55f1b69065bf5"
+trial = true
+named = [
+    "acceptance/benchmark.py",
+    "acceptance/record_corpus.py",
+    "acceptance/stage2.py",
+    "acceptance/stage3.py",
+]
+
+[[step]]
+plan = "Alpha benchmark"
+step = "WP2"
+commit = "7e0b0132e2b9e5194a8f2772a6595aa2421b0eca"
+trial = true
+named = [
+    "acceptance/benchmark.py",
+    "eval/bench/tasks.toml",
+    "tests/acceptance/test_benchmark.py",
+]
+
+[[step]]
+plan = "stage 5"
+step = "WP10"
+commit = "faa3a92f802286bd64527bd5d66a1656a608e561"
+trial = false
+named = [
+    ".claude-plugin/plugin.json",
+    "acceptance/graph_rust.py",
+    "acceptance/import_past.py",
+    "acceptance/stage1.py",
+    "acceptance/stage4_sync.py",
+    "pyproject.toml",
+    "uv.lock",
+]
+
+[[step]]
+plan = "stage 4"
+step = "WP5"
+commit = "47b4cd0b2eca65beb339a361418e1718314dba88"
+trial = false
+named = [
+    "acceptance/graph_rust.py",
+    "acceptance/import_past.py",
+    "acceptance/stage1.py",
+    "acceptance/stage2.py",
+    "acceptance/stage3.py",
+]
+
+[[step]]
+plan = "import stage"
+step = "WP7"
+commit = "f3d4c07e1f2259d6596e8403200157783a785265"
+trial = false
+named = [
+    ".wscontext/config.toml",
+    "acceptance/graph_rust.py",
+    "acceptance/stage1.py",
+    "acceptance/stage2.py",
+    "acceptance/stage3.py",
+    "eval/stage2/repo.bundle",
+]
+
+[[step]]
+plan = "Rust stage"
+step = "WP5"
+commit = "ac0cf1802a334defd2c742e80a2d075140b6bd63"
+trial = false
+named = [
+    "acceptance/stage1.py",
+    "acceptance/stage2.py",
+    "acceptance/stage3.py",
+    "tests/fixtures/graph/rust/src/lib.rs",
+]
+
+[[step]]
+plan = "pre-Alpha"
+step = "WP6"
+commit = "3ea6d01b4464ad36aade9f30a35fe62d90d07920"
+trial = false
+named = [
+    ".claude-plugin/plugin.json",
+    "pyproject.toml",
+    "tests/cli/test_plugin_package.py",
+    "uv.lock",
+]
