@@ -54,7 +54,7 @@ def test_internal_commands_are_wired_to_their_modules(monkeypatch):
 def test_command_table():
     assert list(ctx_main.EVERYDAY) == ["init", "why", "find", "show"]
     assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
-                                     "uninstall", "rebuild", "code", "impact", "meaning"}
+                                     "uninstall", "rebuild", "map", "code", "impact", "meaning"}
     assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
     assert set(ctx_main.DEV) == {"eval", "stats"}
 
@@ -76,6 +76,7 @@ Special cases
   sync       share history with a team through a Git remote
   uninstall  switch capture off here, and remove its data if you want
   rebuild    rebuild the search index or the code graph when it looks wrong
+  map        see what else a change to some files may concern
   code       find where a name is defined
   impact     see what depends on a name before you change it
   meaning    add or remove search by meaning, for the whole machine

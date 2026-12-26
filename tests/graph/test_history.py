@@ -303,3 +303,24 @@ def test_unchanged_parts_leave_the_links_alone(store, mark):
     refresh(store, cfg)
 
     assert {r[0] for r in table(store, "SELECT committed_at FROM touched")} == {"kept"}
+
+
+def used(store):
+    return table(store, "SELECT value FROM meta WHERE key = 'cochange_used'")[0][0]
+
+
+def test_usable_commits_leave_out_merges_and_bulk_commits(store, monkeypatch):
+    monkeypatch.setattr(history, "BULK_FILES", 1)
+    commit(store, {"a.py": "x = 1\n"})
+    commit(store, {"a.py": "x = 2\n", "b.py": "x = 1\n"})  # bulk
+    refresh(store, config())
+    before = int(used(store))  # the fixture's own first commit and the commit of one file
+    commit(store, {"b.py": "x = 2\n"})
+    refresh(store, config())
+    assert int(used(store)) == before + 1
+
+    conn = db.connect(store)  # a graph from before the count existed
+    conn.execute("DELETE FROM meta WHERE key = 'cochange_used'")
+    conn.close()
+    refresh(store, config())
+    assert int(used(store)) == before + 1

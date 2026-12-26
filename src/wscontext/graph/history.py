@@ -69,7 +69,8 @@ def cochange(store: StorePaths, conn: sqlite3.Connection, config: Config,
     last = meta.get("cochange_head")
     exclude = list(config.graph.exclude)
     exclude_digest = hashlib.sha256(json.dumps(exclude).encode()).hexdigest()
-    same_scope = meta.get("cochange_exclude") == exclude_digest
+    # a graph without `cochange_used` is recounted once, so that the count covers the whole window
+    same_scope = meta.get("cochange_exclude") == exclude_digest and "cochange_used" in meta
     if head is None or (head == last and same_scope):
         return 0
     if deadline is not None and time.monotonic() >= deadline:
@@ -84,6 +85,8 @@ def cochange(store: StorePaths, conn: sqlite3.Connection, config: Config,
         commits = _commit_files(store, "-n", str(limit), head)
         examined = len(commits)
         full = True
+    # the commits the counts come from
+    used = 0 if full else int(meta["cochange_used"])
     pairs: Counter[tuple[str, str]] = Counter()
     per_file: Counter[str] = Counter()
     for files in commits:
@@ -92,6 +95,7 @@ def cochange(store: StorePaths, conn: sqlite3.Connection, config: Config,
         files = sorted({p for p in files if not excluded(p, exclude)})
         if not files or len(files) > BULK_FILES:
             continue
+        used += 1
         per_file.update(files)
         pairs.update(combinations(files, 2))
     conn.execute("BEGIN IMMEDIATE")
@@ -108,6 +112,7 @@ def cochange(store: StorePaths, conn: sqlite3.Connection, config: Config,
             "ON CONFLICT(path) DO UPDATE SET commits = commits + excluded.commits",
             list(per_file.items()))
         _set_meta(conn, {"cochange_head": head, "cochange_examined": str(examined),
+                         "cochange_used": str(used),
                          "cochange_exclude": exclude_digest})
         conn.execute("COMMIT")
     except BaseException:
