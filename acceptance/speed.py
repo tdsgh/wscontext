@@ -316,6 +316,9 @@ def copy_model(home: Path) -> bool:
     target = home / ".cache" / "huggingface" / "hub" / folder.parents[1].name / "snapshots" / folder.name
     if not target.is_dir():
         shutil.copytree(folder, target)
+    trees = folder.parents[1] / "trees"  # the file list `ctx meaning add` reads when it may not ask the network
+    if trees.is_dir():
+        shutil.copytree(trees, target.parents[1] / "trees", dirs_exist_ok=True)
     return True
 
 

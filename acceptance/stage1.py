@@ -1,4 +1,4 @@
-"""Stage-1 acceptance run: the scenarios of docs/roadmap.md § Stage 1 against the installed plugin.
+"""Stage-1 acceptance run: the scenarios of docs/hist/roadmap-0.7.0.md § Stage 1 against the installed plugin.
 
     .venv/bin/python acceptance/stage1.py [--only NAME ...] [--no-claude] [--list] [--keep]
 

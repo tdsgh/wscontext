@@ -22,7 +22,7 @@ STATE = [
     {"type": "fork-context-ref", "parentSessionId": "s", "contextLength": 3},
     *({"type": "attachment", "attachment": {"type": sub}} for sub in (
         "async_hook_response", "total_tokens_reminder", "critical_system_reminder",
-        "task_reminder"))]
+        "task_reminder", "agent_ask_notice"))]
 
 
 def line(**obj) -> bytes:

@@ -30,7 +30,8 @@ BOOKKEEPING_ATTACHMENTS = frozenset({
     "invoked_skills", "session_context", "environment", "model", "date", "auto_mode",
     "credential_org", "command_permissions", "remote_session_change", "silent_turn_reminder",
     "thinking_drop", "budget_usd", "hook_success", "async_hook_response",
-    "total_tokens_reminder", "critical_system_reminder", "task_reminder"})
+    "total_tokens_reminder", "critical_system_reminder", "task_reminder",
+    "agent_ask_notice"})
 # What Claude was told beside the conversation: files and IDE state, messages and plan mode.
 META_ATTACHMENTS = frozenset({
     "queued_command", "file", "edited_text_file", "hook_additional_context", "diagnostics",
