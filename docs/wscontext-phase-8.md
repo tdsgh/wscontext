@@ -97,6 +97,8 @@ The result is recorded in the roadmap in both cases.
 
 The reason for a commit is what the user said in its session while that commit
 was being prepared: after the session's previous commit and before this one.
+Commits that a session makes within 60 seconds of each other are made together.
+They share the user's words, and each one uses the words that match it best.
 
 **What counts as the user's words:**
 
@@ -116,8 +118,10 @@ was being prepared: after the session's previous commit and before this one.
 - The reason is a quote. It may be cut, and then it shows that it was cut. It is
   never reworded.
 - It is short: at most two quotes, about 60 words together.
+- When there are many such words, the ones that best match the commit's message
+  and file names are used. When none matches well enough, there is no reason.
 - It carries the date and the commit it belongs to.
-- When there are no such words, there is no reason, and nothing is invented in
+- When the user said nothing, there is no reason, and nothing is invented in
   its place.
 - It works for sessions that are already captured or imported. Nobody has to
   capture or import anything again.
@@ -220,8 +224,9 @@ This stage ends with a release, version 0.10.0.
   and the README says so.
 - A session start, a prompt and a commit are not slower than in 0.9.0.
 - A change or a shell command that waits for the hint waits about 0.2 seconds at
-  most. A shell command that changes no file does not wait, as far as Claude
-  Code allows that.
+  most. Only the first change of an older file in a session may wait longer, up
+  to 0.5 seconds. After that there is no hint. A shell command that changes no
+  file does not wait, as far as Claude Code allows that.
 - Everything shown comes from the stored history, which is already redacted.
 - wscontext does not mention any other plugin or way of working.
 - The README and the documents that describe wscontext match the new behaviour.
