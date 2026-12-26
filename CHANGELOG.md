@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.10.0 - unreleased
+
+`ctx why` now starts with the reason behind a commit, in your own words.
+
+### Action needed if you used 0.9.0
+
+[Update the plugin](README.md#update-to-a-newer-version). Nothing else is needed:
+you do not have to run any command. The update deletes no captured data.
+
+### Added
+
+- **A reason in `ctx why`** ([README](README.md#the-reason-in-ctx-why)). Each
+  commit starts with a dated quote of what you said while it was prepared: a
+  sentence you typed, or your answer to a question from Claude, with the
+  question. There are at most two short quotes. When nothing matches the commit,
+  `ctx why` says that no reason was found. No model is called.
+- Reasons also come from sessions that you captured or imported before the
+  update.
+- `ctx why --json` has a new `reason` field for each commit: a list of quotes
+  (`session_id`, `date`, `text`, `question`). It is `[]` when no words match, and
+  `null` when the reason was not looked up, for example for a commit without a
+  session.
+
+### Changed
+
+- **The prompts in `ctx why` leave out automatic messages**, such as the notice
+  that a background task finished. The count of earlier prompts leaves them out
+  too. Text that your editor adds around a prompt is removed.
+- `ctx why` now updates the search index first, so it takes a little longer. If
+  another process is updating the index, it waits up to 2 seconds. Then it shows
+  the reason it already has, or says that it did not look one up. Run it again
+  later.
+
+### Known limits
+
+- A reason belongs to a whole commit. It may be about another file or line, and
+  you may have changed your mind later.
+- Reasons are picked by words shared with the commit message and file names. A
+  real reason can be missed, and a question or pasted output can be picked. If
+  you write in another language than your commit messages, there is often no
+  reason.
+- A commit without a captured session has no reason.
+- Search, `ctx map` and the first-prompt brief can still show or match automatic
+  messages.
+
+### Systems
+
+0.10.0 is not tested on Windows.
+
 ## 0.9.0 - 2026-12-26
 
 wscontext now shows what else a change may touch, before you make it.

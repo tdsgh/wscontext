@@ -71,6 +71,30 @@ needs the Git history of this repository, not a shallow clone. It uses no networ
 and spends no API usage. Run it after a change to a ranking value in
 `src/wscontext/graph/rank.py`.
 
+### Reason check
+
+```bash
+.venv/bin/python acceptance/reason_check.py pick
+.venv/bin/python acceptance/reason_check.py write
+```
+
+It prepares the check of the `ctx why` reason
+([the check](wscontext-phase-8.md#4-the-check-before-building)). A case is one
+file in one commit that changed lines written by other sessions. The script does
+not judge the cases.
+
+- `pick` takes 40 cases with a fixed seed, at most 3 from one commit, and writes
+  their commits and paths to `cases.json`.
+- `write` reads `cases.json` and writes `case-01.md` to `case-40.md`, each with
+  the reason, the change and the code before it. It also makes a local clone in
+  `clone/`. The repository's own search index stays as it is.
+
+Neither step replaces existing files. The files go to
+`~/.cache/wscontext-reason-check` (`--out` changes that; `--repo` picks the
+repository). **The case files quote private sessions. Keep them out of the
+repository.** The script refuses an `--out` folder inside the repository. It uses
+no network and spends no API usage.
+
 ## Developer commands
 
 `ctx --help` does not list them.
@@ -100,10 +124,13 @@ usage. It exits 1 when a commit loses every session it links to today and
 `import_past.py` run against the installed plugin. `--list` shows the scenarios
 and `--no-claude` skips the paid ones.
 
-`acceptance/stage5.py` tests the working tree in temporary folders instead, and
-does not use the installed plugin. Its `no_private_names` scenario needs a local
-file `acceptance/private-names.txt`, one name per line. The paid `first_answer`
-needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+`acceptance/stage5.py` to `stage8.py` test the working tree in temporary folders
+instead. They do not use the installed plugin, except for the paid `plan_mode` of
+`stage7.py` with `--installed`. `stage6.py` to `stage8.py` also run the code of an
+earlier release, so they need the tags `v0.7.0` to `v0.9.0`.
+`stage8.py` has no paid scenario. The `no_private_names` scenario of `stage5.py`
+needs a local file `acceptance/private-names.txt`, one name per line. Its paid
+`first_answer` needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
 
 ```bash
 .venv/bin/python acceptance/stage4.py --no-claude

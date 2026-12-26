@@ -1,12 +1,10 @@
 # wscontext
 
-wscontext is a plugin for Claude Code. It saves your Claude Code sessions
-(conversations) and links them to your Git commits. Later, you and Claude can ask
-which session is behind a line of code, search past work, and see what else a
-change may touch.
+wscontext is a Claude Code plugin. It saves your sessions (conversations) and
+links them to your Git commits. Later, you and Claude can ask which session is
+behind a line of code, search past work, and see what else a change may touch.
 
-It is history, not the truth about your code now. When they disagree, your code
-and documents win.
+It is history. When it disagrees with your code or documents, they win.
 
 ## What you need
 
@@ -65,7 +63,8 @@ Create a file hello_wscontext.py with a function greet() that returns "hello". T
 !ctx why hello_wscontext.py:1
 ```
 
-It shows the commit, its session and what you asked.
+It starts with [the reason](#the-reason-in-ctx-why), in your words, then shows
+the commit and session.
 
 **7. In the Claude Code prompt**, search past work:
 
@@ -78,10 +77,10 @@ If an answer is empty, retry in a few seconds. Then commit
 
 ### What `ctx init` does
 
-It creates `.wscontext/config.toml`, adds a short `ctx` block to `CLAUDE.md`, and
-switches capture on for this clone. It adds Git hooks (scripts that Git runs);
-your own hooks still run first. For hooks outside `.git/`, it prints lines to add
-by hand. It builds the code graph in the background.
+It creates `.wscontext/config.toml`, adds a short `ctx` block to `CLAUDE.md`,
+turns capture on for this clone and adds Git hooks (scripts Git runs); your own
+hooks still run first. For hooks outside `.git/`, it prints lines to add by hand.
+It builds the code graph in the background.
 
 A commit message gets an `AI-Session: <id>` line for the session that made the
 commit, and for each session with an uncommitted edit to a file in it, also when
@@ -89,61 +88,68 @@ you commit outside Claude Code. Talk alone gives no link.
 
 ## Everyday commands
 
-Run them with `!`, or ask Claude. Each has `--help`.
+Use `!`, or ask Claude. Each has `--help`.
 
 - `ctx init`: set up this repository.
-- `ctx why <file>:<line>`: the commits and sessions behind the code.
+- `ctx why <file>:<line>`: the reason, commits and sessions behind the code.
 - `ctx find <words>`: search past sessions and the commits linked to them.
 - `ctx show <session-id>`: read one session.
 
+### The reason in `ctx why`
+
+A reason quotes what you said while preparing the commit:
+
+```
+reason (2026-11-04): "Keep the old timeout, slow networks need it."
+```
+
+An answer to Claude comes with its question. No model rewords it. Limits:
+
+- It is picked by words shared with the commit message and file names, so it can
+  miss. If you write in another language than your commits, often there is none.
+- It may be about another file or line of the commit.
+- You may have changed your mind later.
+
 ## See what else a change touches
 
-Before a change, give `ctx map` the files you expect to change:
+Give `ctx map` the files you expect to change:
 
 ```
 !ctx map src/login.py src/session.py
 ```
 
-It lists other files and tests that may need a change, with reasons, and past
-sessions about your files:
+It lists other files and tests to check, with reasons, and past sessions about
+your files:
 
 ```
 [file src/auth.py] changed together with `src/login.py` in 6 of its 9 commits
 [test tests/test_login.py] imports `src/login.py` and calls `check()`
 ```
 
-Here "its" means `login.py`. The list is a suggestion: open a file before you
-rely on it. `ctx map` takes files, not folders.
+Here "its" means `login.py`. Open a suggested file before you rely on it.
+`ctx map` takes files, not folders.
 
-Its code graph updates by itself. It reads imports and calls in Python,
-TypeScript, JavaScript and Rust.
+The code graph updates itself. It reads imports and calls in Python, TypeScript,
+JavaScript and Rust.
 
 ### The plan hint
 
-When Claude writes or edits a plan, wscontext may give Claude a short hint: up
-to 5 files that the plan does not name. A plan is a Markdown file that Claude
-writes in plan mode, or in Claude Code's `plans` folder, or with `plan` in its
-name.
+When Claude writes or edits a plan, it may get a short hint: up to 5 files that
+the plan does not name. A plan is a Markdown file written in plan mode, in Claude
+Code's `plans` folder, or with `plan` in its name.
 
-It is a suggestion and blocks nothing. It comes once per plan in a session
-(a continued session can get it again). To turn it off, in
-`.wscontext/config.toml`:
+It blocks nothing and comes once per plan in a session (a continued session can
+get it again). [Settings](#settings) can turn it off.
 
-```toml
-[graph]
-plan_hint = false
-```
-
-There is no hint when the plan names no files (or only documents), when it is not
-written to a Markdown file, when the graph is not built yet, or when no file
-matches strongly enough.
+No hint comes if the plan names no files (documents aside), is not a Markdown
+file, the graph is not built yet, or no file matches strongly enough.
 
 ## Privacy
 
 ### What is captured
 
-wscontext captures where you ran `ctx init`, or in a clone with a committed
-`.wscontext/config.toml`, until you run `ctx uninstall` there:
+Capture runs where you ran `ctx init`, or in a clone with a committed
+`.wscontext/config.toml`, until `ctx uninstall`:
 
 - The session transcript: your prompts, Claude's replies, tool calls and results,
   including files that Claude read and the work of subagents (helper agents).
@@ -158,8 +164,7 @@ a log of your `ctx` calls, with search words, in `.git/wscontext/`.
 
 ### What is masked
 
-In its store and logs, wscontext replaces known secret shapes with
-`[REDACTED:<name>]`:
+Stores and logs show known secret shapes as `[REDACTED:<name>]`:
 
 - private keys;
 - AWS, Google, GitHub, GitLab, Slack, `Bearer` and JSON Web Tokens;
@@ -168,14 +173,14 @@ In its store and logs, wscontext replaces known secret shapes with
   random-looking values written after words such as `password` or `token`;
 - the account IDs of your Claude login.
 
-**Masking finds known shapes only. It can miss a secret.** Treat stored sessions
-as sensitive. Claude Code's own transcripts are not changed.
+**Masking can miss a secret.** Treat stored sessions as sensitive. Claude Code's
+own transcripts are not changed.
 
 ### Where it is stored
 
-Sessions, commit links, the search index, the code graph and logs are in
-`.git/wscontext/`, on your machine. Sessions and links are also in the Git ref
-`refs/wscontext/history`, which stays local until you turn sharing on.
+Sessions, links, indexes and logs are in `.git/wscontext/`, on your machine.
+Sessions and links are also in the Git ref `refs/wscontext/history`, local until
+you turn sharing on.
 
 ### What leaves your machine, and when
 
@@ -184,9 +189,9 @@ Sessions, commit links, the search index, the code graph and logs are in
 - **Commit messages:** the `AI-Session:` line, an ID only, goes out with your
   own `git push`.
 - **What Claude reads:** `ctx` answers, the [plan hint](#the-plan-hint) and the
-  first-prompt brief (a short note about past sessions that match your first
-  prompt) become part of your conversation and use a little of your Claude usage.
-  wscontext makes no Claude calls of its own.
+  first-prompt brief (a note on past sessions matching your first prompt) join
+  your conversation and use a little Claude usage. wscontext makes no Claude
+  calls.
 - **Downloads:** uv downloads Python and its packages, and
   [search by meaning](#search-by-meaning) downloads its model.
 
@@ -202,20 +207,20 @@ Sessions, commit links, the search index, the code graph and logs are in
 !ctx forget <session-id>
 ```
 
-It refuses a running or shared session. Commits keep their `AI-Session:` line.
-`ctx import` can offer the session again; decline it there.
+Running and shared sessions are refused. Commits keep their `AI-Session:` line.
+If `ctx import` offers the session again, decline it.
 
 ### Remove wscontext from a repository
 
-End every Claude Code session in the repository. Then **in a terminal** there
-(on Windows: Git Bash):
+End all Claude Code sessions there. Then **in a terminal** there (on Windows: Git
+Bash):
 
 ```bash
 ~/.claude/plugins/data/wscontext-wscontext/bin/ctx uninstall
 ```
 
-This removes the Git hooks and the `CLAUDE.md` block and switches capture off,
-but **keeps the captured data** and settings.
+This removes the Git hooks and `CLAUDE.md` block and turns capture off, but
+**keeps captured data** and settings.
 
 ### Delete the captured data too
 
@@ -225,16 +230,16 @@ but **keeps the captured data** and settings.
 ~/.claude/plugins/data/wscontext-wscontext/bin/ctx uninstall --data
 ```
 
-The preview says how many sessions are on no remote: **these are lost for good**.
-To delete, put the token in place of `TOKEN`:
+It counts sessions on no remote: **these are lost for good**. To delete, replace
+`TOKEN` with the token:
 
 ```bash
 ~/.claude/plugins/data/wscontext-wscontext/bin/ctx uninstall --data --offer TOKEN
 ```
 
-It deletes `.git/wscontext/`, the local wscontext refs, and an untracked
-settings file. **Shared history on a remote stays.** The output shows how to
-remove the deleted objects from Git at once.
+It deletes `.git/wscontext/`, local wscontext refs and an untracked settings
+file. **Shared history on a remote stays.** The output shows how to purge the
+deleted objects from Git at once.
 
 ### Remove the plugin
 
@@ -255,31 +260,31 @@ What stays: data you did not delete, committed files, uv's cache,
 
 ### Share history with a team
 
-To send your history to a Git remote (off by default):
+To send history to a Git remote (off by default):
 
 ```
 !ctx sync --setup --remote origin
 ```
 
-`origin` is a remote's name, not a URL. Commit the changed settings file for your
-team. History then goes out with your own `git push`. `!ctx sync` pushes now,
+`origin` is a remote's name, not a URL. Commit the settings file for your team.
+History then goes out with your `git push`. `!ctx sync` pushes now,
 running sessions included; `!ctx sync --dry-run` previews it.
 
 **What teammates see:** your sessions with prompts, replies, tool calls and
 results, and your Git email or name. A teammate installs the plugin and runs
 `!ctx init`.
 
-**A shared session cannot be taken back with a `ctx` command.** If you shared a
-secret by mistake, revoke it and create a new one.
+**No `ctx` command takes back a shared session.** If you shared a secret, revoke
+it and create a new one.
 
 A background push cannot ask for a password. Use the SSH agent, a credential
-helper, or run in a terminal
+helper, or a terminal:
 `~/.claude/plugins/data/wscontext-wscontext/bin/ctx sync`.
 
 ### Search by meaning
 
-`ctx find` matches words. Search by meaning also finds past work that uses other
-words. Add it once for all your repositories:
+`ctx find` matches words; this also matches meaning. Add it once for all
+repositories:
 
 ```
 !ctx meaning add
@@ -291,8 +296,8 @@ It needs macOS 14+ on Apple silicon or Linux (not Alpine); Windows is untested.
 
 ### Import past work
 
-`ctx import` previews earlier sessions of this repository, with commands to add
-or decline them. Claude Code deletes transcripts after 30 days by default.
+`ctx import` previews this repository's earlier sessions, with commands to add or
+decline them. Claude Code deletes transcripts after 30 days by default.
 
 ### Check and browse
 
@@ -321,7 +326,7 @@ claude plugin marketplace update wscontext
 claude plugin update wscontext@wscontext
 ```
 
-Then restart Claude Code. Your data and settings stay. **From 0.7.0**,
+Restart Claude Code. Data and settings stay. **From 0.7.0**,
 read [CHANGELOG.md](CHANGELOG.md) first.
 
 ## Known limits
@@ -339,7 +344,7 @@ read [CHANGELOG.md](CHANGELOG.md) first.
 
 ## Systems
 
-| System | 0.7.0 tested | 0.9.0 tested |
+| System | 0.7.0 tested | 0.10.0 tested |
 |---|---|---|
 | macOS, Apple silicon | yes | yes |
 | Linux (Debian container, ARM) | yes | yes |
