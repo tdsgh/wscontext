@@ -64,7 +64,7 @@ def write_stable_launcher(data: str | Path) -> Path:
 
 
 def default_config_toml() -> str:
-    """The settings file of a new repository: the six settings, at the defaults of `wscontext.config`."""
+    """The settings file of a new repository: the settings, at the defaults of `wscontext.config`."""
     return """\
 [redaction]
 # regular expressions for the project's own kinds of secret, masked in everything wscontext stores
@@ -88,6 +88,8 @@ prompt_brief = true
 [graph]
 # glob patterns of the paths that the code graph leaves out, such as "vendor/**"
 exclude = []
+# tell Claude which files a plan it writes may have missed
+plan_hint = true
 """
 
 

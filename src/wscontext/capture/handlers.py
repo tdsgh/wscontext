@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from wscontext.capture import brief, worker
+from wscontext.capture import brief, plan_hint, worker
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
 from wscontext.capture.state import (active_path, drop_edits, edits_path, git_author, git_value,
                                      read_json, sweep_due, turn_state_path, update_json,
@@ -165,6 +165,32 @@ def post_tool_use(store: StorePaths, config: Config, payload: dict) -> None:
             "output_bytes": len(out.encode("utf-8", "replace")) if isinstance(out, str) else None})
 
 
+def give_plan_hint(store: StorePaths, config: Config, payload: dict) -> str | None:
+    """Returns the hint for a plan that Claude just wrote, once for each plan; one that got none may
+    get it after a later edit. A second hook on `PostToolUse`, which Claude Code waits for:
+    `post_tool_use` counts the tool call."""
+    plan = plan_hint.plan_file(config, payload)
+    if plan is None:
+        return None
+    name = redact_text(str(plan), config)[0]
+    if name in read_json(turn_state_path(store, payload["session_id"])).get("hinted_plans", []):
+        return None
+    text = plan_hint.build(store, plan, Path(payload.get("cwd") or "."))
+    if text is None:
+        return None
+    first = False
+
+    def mark(d: dict) -> None:
+        nonlocal first
+        plans = d.setdefault("hinted_plans", [])
+        first = name not in plans  # another edit may have had the hint meanwhile
+        if first:
+            plans.append(name)
+
+    _update_state(store, config, payload, mark)
+    return text if first else None
+
+
 def stop(store: StorePaths, config: Config, payload: dict) -> None:
     def close(d: dict) -> None:
         turns = d.get("turns")
@@ -203,6 +229,7 @@ HANDLERS = {
     "sessionstart": session_start,
     "userpromptsubmit": user_prompt_submit,
     "posttooluse": post_tool_use,
+    "planhint": give_plan_hint,
     "stop": stop,
     "sessionend": session_end,
     "precompact": pre_compact,

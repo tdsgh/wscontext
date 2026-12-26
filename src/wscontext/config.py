@@ -4,9 +4,10 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-# the settings a file can change, one per section; every other value of `Config` is fixed
-SETTINGS = {"redaction": "extra_patterns", "sync": "remote", "retention": "raw_days",
-            "capture": "tool_result_max_chars", "retrieval": "prompt_brief", "graph": "exclude"}
+# the settings a file can change, by section; every other value of `Config` is fixed
+SETTINGS = {"redaction": ("extra_patterns",), "sync": ("remote",), "retention": ("raw_days",),
+            "capture": ("tool_result_max_chars",), "retrieval": ("prompt_brief",),
+            "graph": ("exclude", "plan_hint")}
 
 # the settings of 0.7.0 that are not read any more, with their defaults there
 IGNORED = {
@@ -80,6 +81,8 @@ class GraphConfig:
     languages: tuple[str, ...] = ("python", "typescript", "javascript", "rust")
     # glob patterns on repository paths
     exclude: tuple[str, ...] = ()
+    # a plan that Claude writes gets a hint with the files it may have missed
+    plan_hint: bool = True
     # the longest a command waits for the graph
     query_budget_ms: int = 5000
     # how many recent non-merge commits count toward co-change
@@ -122,16 +125,17 @@ def load_config(repo_root: Path) -> Config:
     ignored; `ignored_settings` names it."""
     data = _read(repo_root)
     config = Config()
-    for section, key in SETTINGS.items():
+    for section, keys in SETTINGS.items():
         table = data.get(section)
-        if isinstance(table, dict) and key in table:
-            value = table[key]
-            config = replace(config, **{section: replace(
-                getattr(config, section), **{key: tuple(value) if isinstance(value, list) else value})})
+        if isinstance(table, dict):
+            values = {key: tuple(table[key]) if isinstance(table[key], list) else table[key]
+                      for key in keys if key in table}
+            config = replace(config, **{section: replace(getattr(config, section), **values)})
     old = data.get("retrieval")
     if isinstance(old, dict) and not old.get("enabled", True):
         # switched everything off in 0.7.0: an update adds no text to this user's sessions
-        config = replace(config, retrieval=replace(config.retrieval, prompt_brief=False))
+        config = replace(config, retrieval=replace(config.retrieval, prompt_brief=False),
+                         graph=replace(config.graph, plan_hint=False))
     return config
 
 
@@ -145,7 +149,7 @@ def ignored_settings(repo_root: Path) -> dict[str, str]:
             continue
         known = IGNORED.get(section, {})
         for key, value in table.items():
-            if key != SETTINGS.get(section):
+            if key not in SETTINGS.get(section, ()):
                 found[f"{section}.{key}"] = ("unknown" if key not in known else
                                              "default" if value == known[key] else "changed")
     return found

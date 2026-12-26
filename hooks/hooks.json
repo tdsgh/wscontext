@@ -30,6 +30,21 @@
           }
         ],
         "matcher": "*"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctx\" --plugin-root \"${CLAUDE_PLUGIN_ROOT}\" --plugin-data \"${CLAUDE_PLUGIN_DATA}\" hook PlanHint Write",
+            "if": "Write(//**/*.md)"
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctx\" --plugin-root \"${CLAUDE_PLUGIN_ROOT}\" --plugin-data \"${CLAUDE_PLUGIN_DATA}\" hook PlanHint Edit",
+            "if": "Edit(//**/*.md)"
+          }
+        ],
+        "matcher": "Write|Edit"
       }
     ],
     "PreCompact": [

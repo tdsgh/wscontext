@@ -34,7 +34,7 @@ def test_hooks_json_shape():
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
     assert list(hooks) == EVENTS
     for event, entries in hooks.items():
-        (entry,) = entries
+        entry = entries[0]
         (hook,) = entry["hooks"]
         assert hook["type"] == "command"
         assert hook["command"] == (
@@ -42,6 +42,19 @@ def test_hooks_json_shape():
             f'--plugin-data "${{CLAUDE_PLUGIN_DATA}}" hook {event}')
         assert (event == "PostToolUse") == (hook.get("async") is True)
         assert entry.get("matcher") == ("*" if event == "PostToolUse" else None)
+        assert len(entries) == (2 if event == "PostToolUse" else 1)
+
+
+def test_the_plan_hint_waits_only_for_edits_of_markdown_files():
+    entry = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["PostToolUse"][1]
+    assert entry["matcher"] == "Write|Edit"
+    # `//**` also matches outside the repository, where Claude Code keeps its plans. The last word
+    # is not read: it keeps the two commands apart, since an identical one could run only once.
+    assert entry["hooks"] == [
+        {"type": "command", "if": f"{tool}(//**/*.md)", "command": (
+            '"${CLAUDE_PLUGIN_ROOT}/bin/ctx" --plugin-root "${CLAUDE_PLUGIN_ROOT}" '
+            f'--plugin-data "${{CLAUDE_PLUGIN_DATA}}" hook PlanHint {tool}')}
+        for tool in ("Write", "Edit")]
 
 
 def test_launchers_are_the_only_readers_of_plugin_variables():

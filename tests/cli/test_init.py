@@ -69,10 +69,10 @@ def test_default_config_template_is_the_defaults():
     parsed = tomllib.loads(text)
     assert parsed == {"redaction": {"extra_patterns": []}, "sync": {}, "retention": {"raw_days": 180},
                       "capture": {"tool_result_max_chars": 0}, "retrieval": {"prompt_brief": True},
-                      "graph": {"exclude": []}}
-    # each of the six has its own comment line, `remote` too, which is unset
+                      "graph": {"exclude": [], "plan_hint": True}}
+    # each of the seven has its own comment line, `remote` too, which is unset
     lines = text.splitlines()
-    assert sum(x.startswith("# ") for x in lines) == 6
+    assert sum(x.startswith("# ") for x in lines) == 7
     assert "`remote`" in lines[lines.index("[sync]") + 1]
     # the committed file and the template agree with the dataclasses, and so with each other
     assert tomllib.loads((REPO_ROOT / ".wscontext" / "config.toml").read_text()) == parsed

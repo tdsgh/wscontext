@@ -243,7 +243,7 @@ def _settings(store: StorePaths) -> list[dict]:
         names = [name for name, s in found.items() if s == state]
         if names:
             items.append(_item("settings", OK, f"{meaning}: {', '.join(names)}"
-                               + ("; `retrieval.enabled = false` now only keeps the first-prompt brief off: delete the line to get the brief"
+                               + ("; `retrieval.enabled = false` now only keeps the plan hint and the first-prompt brief off: delete the line to get them"
                                   if state == "changed" and "retrieval.enabled" in names else "")))
     return items
 

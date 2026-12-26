@@ -22,7 +22,8 @@ NOTICE_FOR_AGENT = ("Start your next reply by repeating this notice to the opera
                     "then ask them to run `ctx sync` in a terminal outside Claude Code; "
                     "do not run it yourself.")
 AGENT_LINES = {"push-failed": NOTICE_FOR_AGENT}
-OUTPUT_EVENTS = {"sessionstart": "SessionStart", "userpromptsubmit": "UserPromptSubmit"}
+OUTPUT_EVENTS = {"sessionstart": "SessionStart", "userpromptsubmit": "UserPromptSubmit",
+                 "planhint": "PostToolUse"}
 
 
 def run_budgeted(event: str, work: Callable[[dict, dict], None]) -> dict:
