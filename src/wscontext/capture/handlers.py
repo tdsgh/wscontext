@@ -12,6 +12,7 @@ from wscontext.capture.state import (active_path, drop_edits, edits_path, git_au
 from wscontext.cli.output import estimate_tokens
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git
+from wscontext.graph import start
 from wscontext.logs import CTX_CALLS_LOG, append_log, now_iso
 from wscontext.redact.redactor import redact_text
 from wscontext.store import notices
@@ -59,6 +60,8 @@ def session_start(store: StorePaths, config: Config,
         _spawn(store, "fetch", payload)
     if sweep_due(store, config):
         worker.spawn_worker(["sweep", "", "", str(store.root)], store.root)
+    if not start.usable(store):
+        start.start_worker(store)
     return None, notices.take_by_kind(store, config)
 
 

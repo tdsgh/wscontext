@@ -16,6 +16,7 @@ from wscontext.cli.main import main
 from wscontext.cli.sync import set_remote
 from wscontext.config import Config, StoreConfig, load_config
 from wscontext.githooks.install import HOOKS
+from wscontext.graph import db, start, worker
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, commit_paths, read_tip
 from wscontext.store.paths import StorePaths
 
@@ -39,7 +40,10 @@ def plugin(tmp_path: Path) -> dict[str, Path]:
     launcher = root / "bin" / "ctx"
     launcher.write_text('#!/bin/sh\nwhile [ "${1#--plugin}" != "$1" ]; do shift 2; done\n'
                         '[ "$1" = git-hook ] && shift\n'
-                        f"exec '{sys.executable}' -m wscontext.githooks.dispatch \"$@\"\n")
+                        # no graph worker, so none outlives a test
+                        f"exec '{sys.executable}' -c 'import sys; from wscontext.graph import start; "
+                        "start.start_worker = lambda store: True; from wscontext.githooks import dispatch; "
+                        "sys.exit(dispatch.main(sys.argv[1:]))' \"$@\"\n")
     launcher.chmod(0o755)
     data = tmp_path / "data"
     data.mkdir()
@@ -608,7 +612,11 @@ def test_doctor_reports_the_parser_languages_and_graph(repo, opts, capsys):
     assert "[  OK] code parser: tree-sitter" in _doctor_line(out, "code parser")
     for name in ("python", "typescript", "javascript", "rust"):
         assert _doctor_line(out, f"language {name}").endswith(": on")
-    assert "not built yet" in _doctor_line(out, "code graph")
+    assert _doctor_line(out, "code graph") == "[  OK] code graph: being built in the background"
+    start.release(StorePaths.resolve(repo))  # as if that worker had died
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert _doctor_line(out, "code graph") == "[WARN] code graph: not built"
+    assert "fix: run `ctx rebuild --graph`" in out and "ctx code" not in out and "ctx impact" not in out
     (repo / "a.py").write_text("def f():\n    pass\n")
     run_git(repo, "add", "a.py")
     ctx(capsys, *opts, "rebuild", "--graph")
@@ -616,6 +624,45 @@ def test_doctor_reports_the_parser_languages_and_graph(repo, opts, capsys):
     _, out, _ = ctx(capsys, *opts, "doctor")
     line = _doctor_line(out, "code graph")
     assert "1 files" in line and "last refresh 0 min ago" in line and "1 stale file" in line
+    assert line.startswith("[WARN]") and "behind" not in line
+    run_git(repo, "add", "a.py")
+    run_git(repo, "-c", "core.hooksPath=/nowhere", "commit", "-q", "-m", "a")
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert _doctor_line(out, "code graph").endswith("1 stale file, behind the current commit")
+    ctx(capsys, *opts, "init")
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    line = _doctor_line(out, "code graph")
+    assert line.startswith("[  OK]") and line.endswith("being refreshed in the background")
+    worker.main(["refresh", str(repo)])
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    # its run is not one of Claude Code's hooks
+    assert "no run recorded" in _doctor_line(out, "claude code hooks") and "] graph worker" not in out
+    line = _doctor_line(out, "code graph")
+    assert line.startswith("[  OK]") and line.endswith("0 stale files")
+    conn = db.connect(StorePaths.resolve(repo))
+    conn.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
+    conn.close()
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert "[WARN] code graph: in the format of another version" in out
+
+
+def test_doctor_names_a_failed_graph_worker(repo, opts, capsys):
+    ctx(capsys, *opts, "init")
+    db.db_path(StorePaths.resolve(repo)).mkdir(parents=True)  # no database can open here
+    worker.main(["refresh", str(repo)])
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert "[WARN] graph worker: 1 runs, 1 failed" in out and "OperationalError" in _doctor_line(out, "graph worker")
+
+
+def test_init_starts_the_graph_worker_and_does_not_wait(repo, opts, spawned, capsys, monkeypatch):  # noqa: F811
+    code, out, _ = ctx(capsys, *opts, "init")
+    assert code == 0 and "The code graph is built in the background." in out.splitlines()
+    assert spawned == [["refresh", str(StorePaths.resolve(repo).root)]]
+    assert not (StorePaths.resolve(repo).index / "graph.db").exists()
+    start.release(StorePaths.resolve(repo))
+    monkeypatch.setattr(start, "start_worker", lambda store: False)
+    code, out, _ = ctx(capsys, *opts, "init")
+    assert code == 0 and "could not be started: run `ctx rebuild --graph`" in out
 
 
 def test_doctor_reports_a_language_whose_grammar_is_unavailable(repo, opts, capsys, monkeypatch):

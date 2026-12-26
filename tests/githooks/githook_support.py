@@ -45,15 +45,38 @@ def isolated_git(tmp_path_factory, monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture
-def launcher(tmp_path: Path) -> Path:
+# Runs the Git-hook dispatcher after a change to it.
+HOOK_RUN = """\
+import sys
+from wscontext.githooks import dispatch
+from wscontext.stdio import use_utf8
+{change}
+use_utf8()
+sys.exit(dispatch.main(sys.argv[1:]))
+"""
+NO_GRAPH_WORKER = """\
+from wscontext.graph import start
+start.start_worker = lambda store: True
+"""
+
+
+def write_launcher(folder: Path, change: str) -> Path:
     """A stand-in for the plugin's `bin/ctx`: `ctx git-hook …` runs the Git-hook dispatcher."""
-    path = tmp_path / "plugin" / "bin" / "ctx"
+    path = folder / "bin" / "ctx"
     path.parent.mkdir(parents=True)
+    script = folder / "hook_run.py"
+    script.write_text(HOOK_RUN.format(change=change))
     path.write_text(f'#!/bin/sh\n[ "$1" = git-hook ] && shift\n'
-                    f"exec '{sys.executable}' -m wscontext.githooks.dispatch \"$@\"\n")
+                    f"exec '{sys.executable}' '{script}' \"$@\"\n")
     path.chmod(0o755)
     return path
+
+
+@pytest.fixture
+def launcher(tmp_path: Path) -> Path:
+    """Its hooks start no graph worker, so none outlives a test. `test_githooks_graph.py` has a
+    launcher whose hooks do."""
+    return write_launcher(tmp_path / "plugin", NO_GRAPH_WORKER)
 
 
 @pytest.fixture

@@ -20,6 +20,7 @@ from wscontext.cli.output import Reply, error
 from wscontext.config import Config, load_config
 from wscontext.githooks.install import install
 from wscontext.gitutil import GitError, git
+from wscontext.graph import start
 from wscontext.history.sync import fetch
 from wscontext.store.paths import StorePaths
 from wscontext.store.records import atomic_write
@@ -162,6 +163,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                          + (" and materialized" if changed else ": nothing new"))
         except GitError as e:
             lines.append(f"history fetch from {configured.sync.remote} failed: {e}")
+    lines.append("The code graph is built in the background." if start.start_worker(store) else
+                 "The build of the code graph could not be started: run `ctx rebuild --graph`.")
     lines.append("Run `ctx doctor` to check the setup.")
     try:
         offer = importer.find(store, configured)

@@ -68,21 +68,21 @@ def remove(store: StorePaths) -> None:
         Path(str(db_path(store)) + suffix).unlink(missing_ok=True)
 
 
-def _open(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path, timeout=30, isolation_level=None)
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+def _open(path: Path, timeout: float = 30) -> sqlite3.Connection:
+    return sqlite3.connect(path, timeout=timeout, isolation_level=None)
 
 
-def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
+def connect(store: StorePaths, readonly: bool = False,
+            timeout: float = 30) -> sqlite3.Connection:
     """Open the graph. A writer must hold `index/graph.lock`; it recreates the file when the
     schema version differs. A read-only connection never waits on writers (WAL) and raises
-    `GraphUnavailable` for a missing or mismatched file."""
+    `GraphUnavailable` for a missing or mismatched file. `timeout`: the seconds a read waits for a
+    file that is locked."""
     path = db_path(store)
     if readonly:
         if not path.is_file():
             raise GraphUnavailable(str(path))
-        conn = _open(path)
+        conn = _open(path, timeout)
         conn.execute("PRAGMA query_only=ON")
         if _version(conn) != SCHEMA_VERSION:
             conn.close()

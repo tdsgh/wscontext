@@ -6,12 +6,14 @@ import threading
 import time
 
 import pytest
+from conftest import run_git
 
 from graph_support import config, store, table, unknown_language, write  # noqa: F401
 from wscontext.capture import worker as capture_worker
 from wscontext.config import GraphConfig
-from wscontext.graph import db, parse, worker
-from wscontext.graph.build import claim_path, refresh
+from wscontext.graph import build, db, parse, start, worker
+from wscontext.graph.build import refresh
+from wscontext.graph.start import claim_path
 from wscontext.store.locks import FileLock
 
 pytestmark = pytest.mark.usefixtures("unknown_language")
@@ -219,3 +221,63 @@ def test_no_language_part_logs_skipped(store, fixed_values):
     assert entry["ok"] and entry["skipped"] == "no language part available"
     assert entry["unavailable"] == ["cobol"]
     assert not db.db_path(store).exists()
+
+
+def test_a_commit_during_the_refresh_starts_no_second_worker_and_is_in_the_graph(store, monkeypatch):
+    write(store, "a.py", "def a():\n    pass\n")
+    real, late = build.refresh, ["b", "c"]
+
+    def refresh_then_commit(*args):
+        done = real(*args)
+        if late:  # too late for this refresh
+            name = late.pop(0)
+            write(store, f"{name}.py", f"def {name}():\n    pass\n")
+            run_git(store.root, "add", ".")
+            run_git(store.root, "commit", "-q", "-m", name)
+            assert start.start_worker(store)
+        return done
+
+    monkeypatch.setattr(build, "refresh", refresh_then_commit)
+    assert start.start_worker(store) and len(spawns()) == 1
+    worker.main(["refresh", str(store.root)])
+
+    assert len(spawns()) == 1
+    assert not claim_path(store).exists()
+    [entry] = entries(store)
+    assert entry["ok"] and entry["parsed"] == 3
+    assert table(store, "SELECT path FROM files ORDER BY path") == [("a.py",), ("b.py",), ("c.py",)]
+    conn = db.connect(store, readonly=True)
+    try:
+        assert not start.behind(store, conn)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("key", ["off", None])
+def test_the_worker_does_nothing_where_capture_is_off(store, key):
+    write(store, "a.py", "def a():\n    pass\n")
+    start.start_worker(store)
+    run_git(store.root, "config", "--unset", "wscontext.capture")
+    if key:
+        run_git(store.root, "config", "wscontext.capture", key)
+    assert worker.main(["refresh", str(store.root)]) == 0
+    assert [p.name for p in store.local.rglob("*")] == ["index"]  # the claim is gone too
+
+
+def test_a_graph_is_usable_in_the_current_format_only_and_behind_after_a_commit(store):
+    write(store, "a.py", "def a():\n    pass\n")
+    assert not start.usable(store)
+    refresh(store, config())
+    assert start.usable(store)
+    conn = db.connect(store)
+    try:
+        assert not start.behind(store, conn)  # an edit that is not committed does not count
+        run_git(store.root, "add", ".")
+        run_git(store.root, "commit", "-q", "-m", "a")
+        assert start.behind(store, conn)
+        conn.execute("UPDATE meta SET value='3' WHERE key='schema_version'")
+    finally:
+        conn.close()
+    assert not start.usable(store)
+    db.db_path(store).write_bytes(b"no database")
+    assert not start.usable(store)

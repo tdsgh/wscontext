@@ -133,7 +133,8 @@ def case(git_repo, monkeypatch, capsys, isolated_git):  # noqa: F811
     (git_repo / ".wscontext").mkdir()
     (git_repo / ".wscontext" / "config.toml").write_text("")
     started: list[list[str]] = []
-    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd, module="": started.append(args))
+    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd, module="":
+                        None if module else started.append(args))
     made = Case(git_repo, capsys)
     real = made.hook
 

@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from conftest import run_git
 
 from wscontext.capture import worker as capture_worker
 from wscontext.config import Config, GraphConfig
@@ -28,6 +29,7 @@ def store(git_repo: Path, monkeypatch) -> StorePaths:
     fake.calls = calls
     fake.real = capture_worker.spawn_worker
     monkeypatch.setattr(capture_worker, "spawn_worker", fake)
+    run_git(git_repo, "config", "wscontext.capture", "on")
     return StorePaths.resolve(git_repo)
 
 

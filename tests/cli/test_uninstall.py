@@ -16,6 +16,7 @@ from wscontext.cli import uninstall
 from wscontext.cli.main import main
 from wscontext.config import Config
 from wscontext.githooks import dispatch as githook
+from wscontext.graph import worker as graph_worker
 from wscontext.history import sync
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, commit_paths
 from wscontext.logs import now_iso
@@ -78,6 +79,12 @@ def more(world: World, sid: str) -> None:
     commit_paths(world.store, add_session(world.store, sid), f"session {sid}")
 
 
+def set_up(world: World, tmp_path: Path, capsys) -> None:
+    """`ctx init`, and the graph worker it starts, which `spawned` keeps from running."""
+    assert world.ctx(capsys, "init", "--launcher", str(tmp_path / "ctx"))[0] == 0
+    assert graph_worker.main(["refresh", str(world.repo)]) == 0
+
+
 def mark_active(world: World, sid: str, started: str) -> None:
     update_json(active_path(world.store),
                 lambda d: d.setdefault(str(world.repo), {}).update({sid: started}), Config())
@@ -126,7 +133,7 @@ def test_an_old_token_is_refused(world, capsys):
 
 def test_deletion_leaves_no_file_and_no_ref_and_hooks_bring_nothing_back(world, tmp_path, capsys):
     repo = world.repo
-    assert world.ctx(capsys, "init", "--launcher", str(tmp_path / "ctx"))[0] == 0
+    set_up(world, tmp_path, capsys)
     run_git(repo, "add", ".wscontext/config.toml", "CLAUDE.md")
     run_git(repo, "commit", "-q", "--no-verify", "-m", "set up")
     committed = (repo / ".wscontext" / "config.toml").read_bytes()
@@ -220,6 +227,19 @@ def test_a_held_lock_refuses_and_a_stale_one_does_not(world, capsys, name):
     assert world.store.records.is_dir()
     os.utime(lock, (OLD, OLD))
     assert delete(world, capsys, token)[0] == 0
+
+
+def test_deleting_waits_for_the_graph_worker_that_init_started(world, tmp_path, capsys):
+    assert world.ctx(capsys, "init", "--launcher", str(tmp_path / "ctx"))[0] == 0
+    code, _, err = delete(world, capsys, token_of(preview(world, capsys)))
+    assert code == 1 and "a worker holds index/graph.worker. Wait for it" in err
+    assert graph_worker.main(["refresh", str(world.repo)]) == 0
+    assert (world.store.index / "graph.db").is_file()
+    code, out, err = delete(world, capsys, token_of(preview(world, capsys)))
+    assert code == 0, out + err
+    # a worker that comes up only now finds capture off
+    assert graph_worker.main(["refresh", str(world.repo)]) == 0
+    assert not world.store.local.exists()
 
 
 def test_the_claim_of_a_0_7_0_distill_worker_holds_as_long_as_it_did_there(world, capsys):
@@ -354,7 +374,7 @@ def test_paths_with_spaces_and_non_ascii_names(git_repo, tmp_path, monkeypatch, 
 
 
 def test_a_settings_file_that_was_never_committed_goes_too(world, tmp_path, capsys):
-    assert world.ctx(capsys, "init", "--launcher", str(tmp_path / "ctx"))[0] == 0
+    set_up(world, tmp_path, capsys)
     folder = world.repo / ".wscontext"
     out = preview(world, capsys)
     assert "It also deletes .wscontext/config.toml" in out
@@ -371,7 +391,7 @@ def test_a_settings_file_that_was_never_committed_goes_too(world, tmp_path, caps
 
 
 def test_a_changed_committed_settings_file_stays(world, tmp_path, capsys):
-    assert world.ctx(capsys, "init", "--launcher", str(tmp_path / "ctx"))[0] == 0
+    set_up(world, tmp_path, capsys)
     run_git(world.repo, "add", ".wscontext/config.toml")
     run_git(world.repo, "commit", "-q", "--no-verify", "-m", "set up")
     settings = world.repo / ".wscontext" / "config.toml"

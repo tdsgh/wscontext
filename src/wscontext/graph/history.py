@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git, git_bytes
-from wscontext.graph import parse
+from wscontext.graph import parse, start
 from wscontext.graph.languages.base import LanguagePart
 from wscontext.graph.scope import MAX_FILE_BYTES, excluded
 from wscontext.store.paths import StorePaths
@@ -33,13 +33,6 @@ _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 def _set_meta(conn: sqlite3.Connection, values: dict[str, str]) -> None:
     conn.executemany("INSERT OR REPLACE INTO meta VALUES(?, ?)", list(values.items()))
-
-
-def _head(store: StorePaths) -> str | None:
-    try:
-        return git("rev-parse", "--verify", "-q", "HEAD", cwd=store.root).strip()
-    except GitError:
-        return None
 
 
 def _is_ancestor(store: StorePaths, old: str, new: str) -> bool:
@@ -64,7 +57,7 @@ def cochange(store: StorePaths, conn: sqlite3.Connection, config: Config,
              deadline: float | None = None) -> int:
     """Count the file pairs changed by the same commit over the last `cochange_commits`
     non-merge commits. Returns 1 when the budget was spent before starting, else 0."""
-    head = _head(store)
+    head = start.head(store)
     meta = dict(conn.execute("SELECT key, value FROM meta"))
     last = meta.get("cochange_head")
     exclude = list(config.graph.exclude)

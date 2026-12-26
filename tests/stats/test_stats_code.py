@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cli"))
 from cli_support import add_session, run_json, spawned, world  # noqa: F401
 
 from wscontext.config import Config
-from wscontext.graph import build, db
+from wscontext.graph import build, db, start
 from wscontext.store.records import SessionRecord, write_session
 
 
@@ -75,10 +75,11 @@ def test_stats_code_never_refreshes_locks_or_starts_a_worker(world, capsys, monk
     def boom(*a, **k):
         raise AssertionError("stats code must not write the graph")
 
-    for name in ("refresh", "rebuild", "_run", "_spawn_worker"):
+    for name in ("refresh", "rebuild", "_run"):
         monkeypatch.setattr(build, name, boom)
+    monkeypatch.setattr(start, "start_worker", boom)
     real = db.connect
-    monkeypatch.setattr(db, "connect", lambda store, readonly=False: real(store, readonly=True)
+    monkeypatch.setattr(db, "connect", lambda store, readonly=False, **k: real(store, readonly=True, **k)
                         if readonly else boom())
     assert world.ctx(capsys, "dev", "stats", "code")[0] == 0
     assert world.ctx(capsys, "dev", "stats", "code", "--json")[0] == 0

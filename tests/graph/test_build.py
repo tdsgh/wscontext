@@ -354,11 +354,13 @@ def test_changed_files_agrees_with_a_refresh_on_a_part_version_change(store, toy
     assert changed_files(store, cfg) == 0
 
 
-def test_changed_files_counts_a_racy_row_until_its_mtime_ages(store):
+def test_changed_files_compares_the_content_of_a_racy_row(store):
     write(store, "a.py", "def f():\n    pass\n")
     refresh(store, config())  # just written: stored with mtime 0
-    assert changed_files(store, config()) == 1
+    assert changed_files(store, config()) == 0
     assert refresh(store, config()).parsed == 0  # same digest: nothing parsed, mtime kept at 0
+    write(store, "a.py", "def g():\n    pass\n")  # an edit of the same size, in the same tick
+    assert changed_files(store, config()) == 1
 
 
 def test_a_definition_marked_as_a_test_keeps_the_mark(store, mark):

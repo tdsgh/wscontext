@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git_bytes
-from wscontext.graph import db, history, parse
+from wscontext.graph import db, history, parse, start
 from wscontext.graph.languages import REGISTRY, load_parts
 from wscontext.graph.languages.base import FileFacts, Import, LanguagePart, RepoFiles
 from wscontext.graph.scope import MAX_FILE_BYTES, excluded
@@ -35,9 +35,6 @@ BATCH = 200
 # an mtime this close to the start of a refresh can hide a same-size edit made in the same tick;
 # such a row stores mtime 0, so the next refresh compares its digest again
 RACY_NS = 2_000_000_000
-WORKER = "wscontext.graph.worker"
-# a worker clears its claim as it tries the lock; a claim this old is from one that never started
-CLAIM_STALE_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -111,8 +108,9 @@ def _compare(store: StorePaths, wanted: dict[str, LanguagePart], rows: dict[str,
 
 
 def changed_files(store: StorePaths, config: Config) -> int | None:
-    """How many files the next refresh would read or drop, by stat alone: no lock, no write, no
-    parse. None when there is no usable graph or Git fails."""
+    """How many files the graph has an older state of, or should drop: no lock, no write, no parse.
+    By stat alone, except for a file stored right after an edit (`RACY_NS`), whose content is
+    compared. None when there is no usable graph or Git fails."""
     try:
         conn = db.connect(store, readonly=True)
     except db.GraphUnavailable:
@@ -127,7 +125,17 @@ def changed_files(store: StorePaths, config: Config) -> int | None:
     finally:
         conn.close()
     gone, todo = _compare(store, wanted, rows)
-    return len(gone) + len(todo)
+
+    def same(path: str, part: LanguagePart, st: os.stat_result) -> bool:
+        if rows.get(path, ())[:4] != (part.name, part.version, st.st_size, 0):
+            return False
+        try:
+            data = store.root.joinpath(*path.split("/")).read_bytes()
+        except OSError:
+            return False
+        return hashlib.sha256(data).hexdigest() == rows[path][4]
+
+    return len(gone) + sum(not same(*found) for found in todo)
 
 
 def _owner(found: list[tuple[int, int, int]], line: int) -> int | None:
@@ -335,28 +343,6 @@ def _walk(store: StorePaths, config: Config, parts: list[LanguagePart],
         conn.close()
 
 
-def claim_path(store: StorePaths) -> Path:
-    """Present from the moment a refresh starts the graph worker until that worker tries the
-    lock. While it is there, no other refresh starts one."""
-    return store.index / "graph.worker"
-
-
-def _spawn_worker(store: StorePaths) -> None:
-    """Start the graph worker to finish what a budgeted refresh left, unless one is on its way."""
-    from wscontext.capture import worker  # loads the capture modules only when a worker starts
-
-    claim = FileLock(claim_path(store), stale_after=CLAIM_STALE_SECONDS, timeout=0)
-    try:
-        claim.__enter__()
-    except LockTimeout:
-        return
-    try:
-        worker.spawn_worker(["refresh", str(store.root)], store.root, module=WORKER)
-    except Exception as e:  # the answer is still good; the next refresh carries on
-        claim.__exit__(None, None, None)
-        log.warning("graph: starting the graph worker failed: %s", e)
-
-
 def _run(store: StorePaths, config: Config, budget_ms: int | None, lock_timeout: float,
          wipe: bool) -> Freshness:
     enabled = config.graph.languages
@@ -372,7 +358,7 @@ def _run(store: StorePaths, config: Config, budget_ms: int | None, lock_timeout:
     complete = not pending and not pending_history
     if budget_ms is not None and not complete and parts:
         # after the lock is released, so the worker can take it
-        _spawn_worker(store)
+        start.start_worker(store)
     return Freshness(complete=complete, pending_files=pending,
                      parse_errors=errors, unavailable=tuple(unavailable), off=off, parsed=parsed,
                      pending_history=pending_history)

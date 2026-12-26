@@ -46,7 +46,11 @@ def hook(git_repo: Path, capture_on, transcript: Path, monkeypatch):
             worker.run(*started.pop(0))
         return entry
 
-    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd: started.append(args))
+    def record(args: list[str], cwd: Path, module: str = "wscontext.capture.worker") -> None:
+        if module == "wscontext.capture.worker":  # the graph worker is left out
+            started.append(args)
+
+    monkeypatch.setattr(worker, "spawn_worker", record)
     monkeypatch.setattr(dispatch, "run", run_then_work)
     store = StorePaths.resolve(git_repo)
 

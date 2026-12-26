@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from wscontext.capture.state import CAPTURE_KEY, setup_state
 from wscontext.cli.init import claude_block, current_block, launcher_path
 from wscontext.cli.output import Reply
 from wscontext.config import Config, ignored_settings
-from wscontext.graph import build, db as graph_db
+from wscontext.graph import build, db as graph_db, start
 from wscontext.graph.languages import load_parts
 from wscontext.githooks.install import CHAINED_SUFFIX, HOOKS, hooks_dir, _is_shim
 from wscontext.gitutil import GitError, git
@@ -124,7 +125,7 @@ def _runs(check: str, runs: list[dict]) -> dict:
 
 def _claude_hooks(store: StorePaths) -> dict:
     runs = [r for r in read_log(store, HOOKS_LOG, None)
-            if not str(r.get("event", "")).startswith(("git:", "worker:git-"))]
+            if not str(r.get("event", "")).startswith(("git:", "worker:git-", "worker:graph"))]
     if not runs:
         return _item("claude code hooks", WARN, "no run recorded in this repository",
                      "start a Claude Code session here; if still empty, check the plugin is enabled (`/plugin`) and `/hooks` lists wscontext")
@@ -132,12 +133,14 @@ def _claude_hooks(store: StorePaths) -> dict:
 
 
 def _git_workers(store: StorePaths) -> list[dict]:
-    """The workers of the Git hooks, and the Git hooks themselves when one failed."""
+    """The workers of the Git hooks, and the Git hooks and the graph worker when one failed."""
     runs = read_log(store, HOOKS_LOG, None)
     workers = [r for r in runs if str(r.get("event", "")).startswith("worker:git-")]
     hooks = [r for r in runs if str(r.get("event", "")).startswith("git:")]
+    graph = [r for r in runs if r.get("event") == "worker:graph"]
     items = [_runs("git workers", workers) if workers else _item("git workers", OK, "no run recorded")]
-    return items + ([_runs("git hook runs", hooks)] if any(r.get("ok") is False for r in hooks) else [])
+    return items + [_runs(check, runs) for check, runs in (("git hook runs", hooks), ("graph worker", graph))
+                    if any(r.get("ok") is False for r in runs)]
 
 
 def _store(store: StorePaths) -> dict:
@@ -249,7 +252,7 @@ def _parser() -> dict:
     try:
         import tree_sitter
     except ImportError:
-        return _item("code parser", WARN, "tree-sitter is not installed, so `ctx code` and `ctx impact` cannot run",
+        return _item("code parser", WARN, "tree-sitter is not installed, so the code graph cannot be built",
                      "run any `ctx` command from the plugin; it builds the environment (needs uv and network)")
     return _item("code parser", OK, f"tree-sitter {getattr(tree_sitter, '__version__', 'installed')}")
 
@@ -262,14 +265,30 @@ def _languages(config: Config) -> list[dict]:
             _item(f"language {name}", OK, "on") for name in sorted(config.graph.languages)]
 
 
+def _graph_worker_runs(store: StorePaths) -> bool:
+    for path, stale_after in ((start.claim_path(store), start.CLAIM_STALE_SECONDS),
+                              (graph_db.lock_path(store), build.LOCK_STALE_SECONDS)):
+        try:
+            if time.time() - path.stat().st_mtime <= stale_after:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def _graph(store: StorePaths, config: Config) -> dict:
-    absent = _item("code graph", OK, "not built yet: the first `ctx code`, `ctx impact` or `ctx rebuild --graph` builds it")
+    running = _graph_worker_runs(store)
     try:
         conn = graph_db.connect(store, readonly=True)
     except graph_db.GraphUnavailable:
-        return absent
+        if running:
+            return _item("code graph", OK, "being built in the background")
+        missing = ("not built" if not graph_db.db_path(store).exists() else
+                   "in the format of another version, or damaged")
+        return _item("code graph", WARN, missing, "run `ctx rebuild --graph`")
     try:
         summary = graph_db.summary(conn)
+        behind = start.behind(store, conn)
     except sqlite3.DatabaseError:
         return _item("code graph", WARN, "cannot be read", "run `ctx rebuild --graph`")
     finally:
@@ -286,8 +305,12 @@ def _graph(store: StorePaths, config: Config) -> dict:
     except Exception:
         changed = None
     stale = "stale files unknown" if changed is None else f"{changed} stale file{'s' * (changed != 1)}"
-    return _item("code graph", OK if not changed else WARN, f"{files} files, {age}, {stale}",
-                 "the next `ctx code` or `ctx impact` refreshes it; `ctx rebuild --graph` rebuilds it")
+    if behind:
+        stale += ", behind the current commit"
+    if running:
+        stale += ", being refreshed in the background"
+    return _item("code graph", OK if running or not (changed or behind) else WARN, f"{files} files, {age}, {stale}",
+                 "the next commit or `ctx map` refreshes it; `ctx rebuild --graph` rebuilds it")
 
 
 def _measured(store: StorePaths, config: Config) -> list[dict]:

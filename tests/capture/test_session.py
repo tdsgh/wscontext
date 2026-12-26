@@ -298,7 +298,8 @@ def test_sweep_leaves_fresh_sessions_and_skips_while_another_runs(hook):
 def test_session_start_spawns_sweep_when_due(hook, monkeypatch):
     store = hook.store
     calls: list[list[str]] = []
-    monkeypatch.setattr(worker, "spawn_worker", lambda args, cwd, **kw: calls.append(args))
+    monkeypatch.setattr(worker, "spawn_worker",
+                        lambda args, cwd, module="": None if module else calls.append(args))
     hook("SessionStart", "session_start")
     assert [c[0] for c in calls] == ["sweep"]  # never swept yet
     (store.state / "last_sweep").write_text(f"{datetime.now().timestamp()}\n")

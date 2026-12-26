@@ -22,7 +22,8 @@ from wscontext.cli.output import Reply, error
 from wscontext.config import Config
 from wscontext.githooks.install import uninstall
 from wscontext.gitutil import GitError, git
-from wscontext.graph.build import CLAIM_STALE_SECONDS, LOCK_STALE_SECONDS as GRAPH_STALE_SECONDS
+from wscontext.graph.build import LOCK_STALE_SECONDS as GRAPH_STALE_SECONDS
+from wscontext.graph.start import CLAIM_STALE_SECONDS
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, ls_blobs, read_blob
 from wscontext.index.build import LOCK_STALE_SECONDS as INDEX_STALE_SECONDS
 from wscontext.stats.render import size

@@ -13,6 +13,7 @@ from wscontext.capture.state import (active_path, drop_edits, edits_path, git_va
 from wscontext.capture.worker import spawn_worker
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git, git_bytes
+from wscontext.graph import start
 from wscontext.redact.redactor import redact_text
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import atomic_write, checkpoint_path
@@ -199,7 +200,8 @@ def _clean_edits(store: StorePaths, config: Config, listed: dict[str, dict[str, 
                and done.get(path, {}).get(sid) == at)
 
 
-def post_commit(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
+def _committed(store: StorePaths, config: Config) -> None:
+    """`HEAD` is a commit made here: its checkpoint, a sweep that is due, and the list of edits."""
     listed = _listed_edits(store, config)
     # The files come with the one Git call that reads the trailers.
     files = ("--name-only", "--no-renames") if listed else ("--no-patch",)
@@ -218,6 +220,12 @@ def post_commit(store: StorePaths, config: Config, args: list[str], stdin: str) 
         # A conflict solved with one side unchanged leaves the file out of the merge commit.
         _clean_edits(store, config, listed, None if " " in parents
                      else _names(names.lstrip(b"\0").removeprefix(b"\n")))
+
+
+def post_commit(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
+    _committed(store, config)
+    if not _rebasing(store):  # the end of the rebase starts it
+        start.start_worker(store)
 
 
 def _queue_rewrites(store: StorePaths, config: Config, stdin: str) -> None:
@@ -244,6 +252,7 @@ def post_rewrite(store: StorePaths, config: Config, args: list[str], stdin: str)
     if args[:1] == ["rebase"]:
         # its commits left the list alone; Git's state folder is still there
         _clean_edits(store, config, _listed_edits(store, config), None)
+        start.start_worker(store)
 
 
 def pre_push(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
@@ -259,19 +268,9 @@ def pre_push(store: StorePaths, config: Config, args: list[str], stdin: str) -> 
         spawn(store, "push")
 
 
-def _graph_refresh(store: StorePaths) -> None:
-    """Start the graph worker, only where a graph already exists. Imports nothing from the graph."""
-    if not (store.index / "graph.db").exists():
-        return
-    try:
-        spawn_worker(["refresh", str(store.root)], store.root, module="wscontext.graph.worker")
-    except OSError:
-        pass  # the next graph command refreshes on its own
-
-
 def post_merge(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
-    """Refreshes the graph; a merge commit made here is also checkpointed like a `post-commit` one."""
-    _graph_refresh(store)
+    """Starts the graph worker; a merge commit made here also gets what `post-commit` does."""
+    start.start_worker(store)
     # `--squash` (argument "1") commits later through `post-commit`.
     if args[:1] == ["1"]:
         return
@@ -283,13 +282,21 @@ def post_merge(store: StorePaths, config: Config, args: list[str], stdin: str) -
         return
     if git("reflog", "-1", "--format=%gs", "HEAD", cwd=store.root).strip().endswith("Fast-forward"):
         return
-    post_commit(store, config, args, stdin)
+    _committed(store, config)
 
 
 def post_checkout(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
     """Arguments: old HEAD, new HEAD, and "1" for a branch checkout, "0" for a file checkout."""
-    if args[2:3] == ["1"]:
-        _graph_refresh(store)
+    if args[2:3] != ["1"]:
+        return
+    try:
+        # A rebase checks out its base first. With nothing to replay, as when it only moves the
+        # branch forward, that is also its end: `post-rewrite` does not run.
+        todo = (store.git_dir / "rebase-merge" / "git-rebase-todo").read_text(encoding="utf-8")
+    except OSError:
+        todo = ""
+    if todo.strip() in ("", "noop"):
+        start.start_worker(store)
 
 
 HANDLERS = {
