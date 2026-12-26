@@ -43,6 +43,18 @@ class Turn:
     # full content in order; the first item is the whole prompt. Built from the store's
     # already-redacted raw copy. Callers render it, never persist it.
     items: list[Item] = field(default_factory=list)
+    automatic: bool = False  # Claude Code wrote the prompt, not the user
+
+
+@dataclass
+class UserWords:
+    """A sentence the user typed, or their answer to one question from Claude. Whole.
+
+    question: set for an answer. typed: False when the answer was picked from the options."""
+    timestamp: str | None
+    text: str
+    question: str | None = None
+    typed: bool = True
 
 
 @dataclass
@@ -76,6 +88,8 @@ class ToolUse:
 
 
 class TranscriptAdapter(Protocol):
+    def user_words(self, path: Path) -> list[UserWords]: ...
+
     def detect(self, lines: Sequence[str]) -> bool: ...
 
     def parse(self, path: Path, sidechain: bool = False, whole: bool = False) -> ParsedTranscript: ...

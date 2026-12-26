@@ -6,7 +6,8 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from wscontext.adapters.base import Event, Item, ParsedTranscript, SubagentRef, ToolUse, Turn
+from wscontext.adapters.base import (Event, Item, ParsedTranscript, SubagentRef, ToolUse, Turn,
+                                     UserWords)
 
 KNOWN_MAJOR_VERSIONS = frozenset({1, 2})
 PROMPT_PREVIEW = 200
@@ -113,6 +114,110 @@ def count_prompts(turns: Iterable[Turn]) -> int:
                 or any(i.kind in ("text", "tool_call") and i.text for i in turn.items)):
             count += 1
     return count
+
+
+# Blocks in a typed prompt that the user did not type: pasted text, shell mode, placeholders.
+_PASTED = re.compile(
+    r"<(pasted_content|bash-input|bash-stdout|bash-stderr)\b[^>]*>.*?</\1\b[^>]*>"
+    r"|\[Pasted text #\d+[^\]]*\]|\[Image(?: #\d+|: source:[^\]]*)\]", re.DOTALL)
+# How a line that Claude Code wrote begins; decides only where a line carries no `origin`.
+_AUTOMATIC_STARTS = ("<task-notification>", "[SYSTEM NOTIFICATION", "[Request interrupted",
+                     "This session is being continued", "Another Claude session sent")
+_ANSWER_TRAILERS = ('". You can now continue with', '". Read the answers carefully')
+_ANSWER_EXTRAS = ('" selected preview:', '" user notes:')
+RECOMMENDED = " (Recommended)"
+
+
+def _origin(obj: dict) -> object:
+    origin = obj.get("origin")
+    return origin.get("kind") if isinstance(origin, dict) else None
+
+
+def _is_automatic(obj: dict, text: str) -> bool:
+    origin = _origin(obj)
+    if obj.get("isCompactSummary") or origin not in (None, "human"):
+        return True
+    text = _DROPPED_TAGS.sub(" ", text).lstrip()
+    # an interruption is Claude Code's line whatever its origin says
+    return text.startswith("[Request interrupted" if origin else _AUTOMATIC_STARTS)
+
+
+def _typed_text(obj: dict, text: str) -> str:
+    """What the user typed in a prompt; "" for an automatic message or a slash command."""
+    if _is_automatic(obj, text):
+        return ""
+    text = _DROPPED_TAGS.sub(" ", text).strip()
+    if text.startswith(("<command-name>", "<command-args>")):
+        return ""
+    return _PASTED.sub(" ", text).strip()
+
+
+def _picked(answer: str, labels: list[str], multi: bool) -> str | None:
+    """The answer as picked from the option labels, "(Recommended)" removed; None when the
+    user typed it. A multiple choice answer is its labels joined by commas."""
+    if answer in labels:
+        return answer.removesuffix(RECOMMENDED)
+    if multi:
+        for label in sorted(labels, key=len, reverse=True):
+            if answer.startswith(label + ", "):
+                rest = _picked(answer[len(label) + 2:], labels, multi)
+                if rest is not None:
+                    return f"{label.removesuffix(RECOMMENDED)}, {rest}"
+    return None
+
+
+def _answers(given: dict, content: str, timestamp: str | None) -> list[UserWords]:
+    """One entry for each question of an AskUserQuestion call that its result answers. The
+    result is prose holding `"question"="answer"`; the known questions delimit the answers, so
+    quotation marks inside one do not end it. A stored result that was cut ends in "…"."""
+    cut = _CUT_MARK.search(content)
+    if cut:
+        content = content[:cut.start()]
+    questions = given.get("questions")
+    found = []  # (marker start, answer start, question)
+    for q in questions if isinstance(questions, list) else ():
+        if isinstance(q, dict) and isinstance(q.get("question"), str):
+            marker = f'"{q["question"]}"="'
+            at = content.find(marker)
+            if at >= 0:
+                found.append((at, at + len(marker), q))
+    found.sort(key=lambda f: f[0])
+    end = max(content.rfind(t) for t in _ANSWER_TRAILERS)
+    ends = [f[0] for f in found[1:]] + [end + 1 if end >= 0 else len(content)]
+    out = []
+    for (_, start, q), stop in zip(found, ends):
+        segment = content[start:stop].rstrip().removesuffix(",")
+        for extra in _ANSWER_EXTRAS:
+            if extra in segment:
+                segment = segment[:segment.index(extra) + 1]
+        close = segment.rfind('"')
+        if cut and stop == len(content) and not segment.endswith('"'):
+            answer = segment + "…"
+        else:
+            answer = segment[:close] if close >= 0 else segment
+        if not answer.strip():
+            continue
+        options = q.get("options")
+        labels = [o["label"] for o in (options if isinstance(options, list) else ())
+                  if isinstance(o, dict) and isinstance(o.get("label"), str)]
+        picked = _picked(answer, labels, bool(q.get("multiSelect")))
+        if picked is None and q.get("multiSelect"):  # picked labels beside typed words
+            for label in labels:
+                answer = answer.replace(label, label.removesuffix(RECOMMENDED))
+        out.append(UserWords(timestamp, answer if picked is None else picked,
+                             q["question"], picked is None))
+    return out
+
+
+def _objects(path: Path) -> list[dict]:
+    """A transcript's lines as objects; [] for a file of an unknown format version."""
+    objs = []
+    for line in path.read_bytes().decode("utf-8", errors="replace").splitlines():
+        obj = _loads(line) if line.strip() else None
+        if obj is not None:
+            objs.append(obj)
+    version = next((o["version"] for o in objs if isinstance(o.get("version"), str)), None)
+    return objs if _major(version) in KNOWN_MAJOR_VERSIONS else []
 
 
 def _result_text(content: object) -> str:
@@ -434,14 +539,7 @@ class ClaudeCodeAdapter:
         """Every tool call in transcript order, paired with its result by ID. Input and
         result are whole, not cut. Sidechain lines are skipped in a main transcript; an
         unsupported version gives []."""
-        objs = []
-        for line in path.read_bytes().decode("utf-8", errors="replace").splitlines():
-            obj = _loads(line) if line.strip() else None
-            if obj is not None:
-                objs.append(obj)
-        version = next((o["version"] for o in objs if isinstance(o.get("version"), str)), None)
-        if _major(version) not in KNOWN_MAJOR_VERSIONS:
-            return []
+        objs = _objects(path)
         uses: list[ToolUse] = []
         by_id: dict[str, ToolUse] = {}
         for obj in objs:
@@ -468,6 +566,47 @@ class ClaudeCodeAdapter:
                         use.timestamp = obj.get("timestamp") or use.timestamp
         return uses
 
+    def user_words(self, path: Path) -> list[UserWords]:
+        """Every sentence the user typed in the main session and every answered question, in
+        transcript order and whole. A sentence sent while Claude worked counts too. Automatic
+        messages, meta lines, slash commands, refused questions and pasted or wrapper blocks
+        are left out. An unsupported version gives []."""
+        words: list[UserWords] = []
+        asked: dict[str, dict] = {}  # AskUserQuestion call ID -> its input
+        for obj in _objects(path):
+            if obj.get("isSidechain") or obj.get("isMeta"):
+                continue
+            message = obj.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            blocks = [b for b in content if isinstance(b, dict)] \
+                if isinstance(content, list) else []
+            if obj.get("type") == "assistant":
+                for block in blocks:
+                    if (block.get("type") == "tool_use" and block.get("name") == "AskUserQuestion"
+                            and isinstance(block.get("id"), str)
+                            and isinstance(block.get("input"), dict)):
+                        asked[block["id"]] = block["input"]
+                continue
+            queued = obj.get("attachment")
+            if (obj.get("type") == "attachment" and isinstance(queued, dict)
+                    and queued.get("type") == "queued_command"
+                    and queued.get("commandMode") == "prompt" and not queued.get("isMeta")):
+                line, message = queued, {"content": queued.get("prompt")}
+            elif obj.get("type") == "user" and isinstance(message, dict):
+                line = obj
+                for block in blocks:
+                    given = asked.get(block.get("tool_use_id"))
+                    if (given is not None and block.get("type") == "tool_result"
+                            and not block.get("is_error")):
+                        words += _answers(given, _result_text(block.get("content")),
+                                          obj.get("timestamp"))
+            else:
+                continue
+            text = _typed_text(line, _prompt_text(message) or "")
+            if text:
+                words.append(UserWords(obj.get("timestamp"), text))
+        return words
+
     def _turns(self, objs: Iterable[dict], sidechain: bool = False,
                whole: bool = False) -> list[Turn]:
         turns: list[Turn] = []
@@ -484,7 +623,8 @@ class ClaudeCodeAdapter:
                     usages.append(usage)
                     turns.append(Turn(index=len(turns), prompt=prompt[:PROMPT_PREVIEW],
                                       started_at=obj.get("timestamp"),
-                                      items=[Item("prompt", prompt)]))
+                                      items=[Item("prompt", prompt)],
+                                      automatic=_is_automatic(obj, prompt)))
                     continue
             if obj.get("type") == "user" and turns:
                 self._result_items(obj, message, turns[-1], whole)
