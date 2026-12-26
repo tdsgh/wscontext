@@ -16,8 +16,8 @@ Each language the graph reads is one part behind the contract in
 - [ ] Write `src/wscontext/graph/languages/<lang>.py`:
   - [ ] A `LanguagePart` subclass and a module-level `PART = <Class>()`.
   - [ ] `name` matches the registry key and the `GraphConfig.languages` entry.
-  - [ ] `version = 1`. Raise it whenever extraction or resolution changes, so
-        that language's files reparse on the next refresh.
+  - [ ] `version = 1`. Raise it whenever extraction, resolution or `is_test`
+        changes, so that language's files reparse on the next refresh.
   - [ ] `extensions`: lower-case, with the dot, claimed by no other part.
   - [ ] `load()` imports `tree_sitter` and the grammar inside the function, never
         at module import, and raises `LanguageUnavailable` on any failure.
@@ -26,7 +26,8 @@ Each language the graph reads is one part behind the contract in
   - [ ] `extract` returns `FileFacts`: definitions with kind `function`,
         `class`, `method` or `type`, qualnames `Class.method` and
         `outer.inner`, 1-based lines, the start including decorators; imports
-        as written; calls by short name with the enclosing definition's
+        as written, with the local names they create (`local`); calls by short
+        name with the path before it (`via`) and the enclosing definition's
         qualname, or None at file level. Set `test` on a definition only when it is a
         test by in-file rules; leave it `False` when `is_test` covers the file.
   - [ ] `resolve_import` returns repository paths only, through `files`
@@ -42,7 +43,8 @@ Each language the graph reads is one part behind the contract in
       `asdict(parse.facts(part, source, path))`), then read every entry against
       the sample before keeping it.
 - [ ] Write `tests/graph/languages/test_<lang>.py`: definitions, imports,
-      resolution, calls, `is_test`, and a syntax error recorded as `error`.
+      local names, resolution, calls and their paths, links through an import
+      (`uses` in `graph_support.py`), `is_test`, and a syntax error recorded as `error`.
 - [ ] Run `.venv/bin/pytest tests/graph`. `test_language_contract.py` picks the
       new part up with no edit.
 - [ ] Check the diff touches only the paths above. Another language's

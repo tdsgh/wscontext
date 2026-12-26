@@ -34,6 +34,44 @@ def _string(node) -> str | None:
     return _text(node)[1:-1] or None
 
 
+def _path(node) -> str:
+    """`a.b` for a chain of names, else empty. `a?.b` and `a!.b` read as `a.b`."""
+    while node.type == "non_null_expression":
+        node = node.named_children[0]
+    if node.type in ("identifier", "this", "super"):
+        return _text(node)
+    if node.type == "member_expression":
+        base = _path(node.child_by_field_name("object"))
+        return f"{base}.{_text(node.child_by_field_name('property'))}" if base else ""
+    return ""
+
+
+def _pattern_names(node) -> list[str]:
+    """The names a declarator creates: `x`, or each name in `{ a, b: c, d = 1 }`."""
+    if node.type in ("identifier", "shorthand_property_identifier_pattern"):
+        return [_text(node)]
+    if node.type == "pair_pattern":
+        return _pattern_names(node.child_by_field_name("value"))
+    if node.type in ("object_assignment_pattern", "assignment_pattern"):
+        return _pattern_names(node.child_by_field_name("left"))
+    if node.type in ("object_pattern", "array_pattern", "rest_pattern"):
+        return [n for c in node.named_children for n in _pattern_names(c)]
+    return []
+
+
+def _declared_names(call) -> tuple[str, ...]:
+    """The names a `require()` or `import()` call is bound to: `const x = require("./x")`,
+    `const { y } = await import("./x")`, `const z = require("./x").z`."""
+    node = call
+    while node.parent.type in ("await_expression", "member_expression", "non_null_expression",
+                               "parenthesized_expression", "as_expression"):
+        node = node.parent
+    declarator = node.parent
+    if declarator.type != "variable_declarator" or declarator.child_by_field_name("value") != node:
+        return ()
+    return tuple(_pattern_names(declarator.child_by_field_name("name")))
+
+
 def _end_line(node) -> int:
     end = node.end_point
     return end.row if end.column == 0 and end.row > node.start_point.row else end.row + 1
@@ -201,22 +239,25 @@ class _Extractor:
         if fn.type == "import" or (fn.type == "identifier" and _text(fn) == "require"):
             spec = _string(first)
             if spec is not None:
-                self.imports.append(Import(spec=spec, names=(), line=node.start_point.row + 1))
+                self.imports.append(Import(spec=spec, names=(), line=node.start_point.row + 1,
+                                           local=_declared_names(node)))
                 return
         self.named_call(fn, scope)
 
     def named_call(self, fn, scope) -> None:
         if fn is None:
             return
+        via = None
         if fn.type == "identifier":
             name_node = fn
         elif fn.type == "member_expression":
             name_node = fn.child_by_field_name("property")
+            via = _path(fn.child_by_field_name("object"))
         else:
             return
         if name_node is not None:
             self.calls.append(Call(name=_text(name_node), line=name_node.start_point.row + 1,
-                                   caller=scope[-1][0] if scope else None))
+                                   caller=scope[-1][0] if scope else None, via=via))
 
     def import_statement(self, node) -> None:
         line = node.start_point.row + 1
@@ -225,8 +266,8 @@ class _Extractor:
             spec = _string(source)
             if spec is not None:
                 clause = next((c for c in node.children if c.type == "import_clause"), None)
-                names = self.import_names(clause) if clause is not None else ()
-                self.imports.append(Import(spec=spec, names=names, line=line))
+                names, local = self.import_names(clause) if clause is not None else ((), ())
+                self.imports.append(Import(spec=spec, names=names, line=line, local=local))
             return
         # `import x = require("./x")`
         for clause in node.children:
@@ -235,22 +276,29 @@ class _Extractor:
                 if spec is None:
                     spec = next((_string(c) for c in clause.children if c.type == "string"), None)
                 if spec is not None:
-                    self.imports.append(Import(spec=spec, names=(), line=line))
+                    self.imports.append(Import(
+                        spec=spec, names=(), line=line,
+                        local=tuple(_text(c) for c in clause.children if c.type == "identifier")))
 
-    def import_names(self, clause) -> tuple[str, ...]:
+    def import_names(self, clause) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """(imported names, the local name of each)"""
         names: list[str] = []
+        local: list[str] = []
         for c in clause.children:
             if c.type == "identifier":
                 names.append("default")
+                local.append(_text(c))
             elif c.type == "namespace_import":
                 names.append("*")
+                local += [_text(n) for n in c.children if n.type == "identifier"]
             elif c.type == "named_imports":
                 for s in c.children:
                     if s.type == "import_specifier":
                         n = s.child_by_field_name("name")
                         if n is not None:
                             names.append(_text(n))
-        return tuple(names)
+                            local.append(_text(s.child_by_field_name("alias") or n))
+        return tuple(names), tuple(local)
 
     def export_from(self, node) -> None:
         spec = _string(node.child_by_field_name("source"))

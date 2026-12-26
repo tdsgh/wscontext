@@ -1,8 +1,11 @@
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from graph_support import config, store, uses, write  # noqa: F401
 from wscontext.config import Config, GraphConfig
 from wscontext.graph import db, parse
 from wscontext.graph.build import refresh
@@ -339,3 +342,55 @@ def test_a_syntax_error_is_recorded_as_error_and_keeps_the_facts_around_it(git_r
                             "ORDER BY start_line").fetchall() == [("good",), ("bad",), ("after",)]
     finally:
         conn.close()
+
+
+def test_imports_keep_the_local_names_they_create():
+    assert [i.local for i in source(
+        "mod store;\n"
+        "use a::{self, b, c::{d as e, *}};\n"
+        "use a::{self as x};\n"
+        "use a::Trait as _;\n"
+        "use super::{self};\n"
+        "extern crate alloc as al;\n"
+        "mod m { mod n; use super::k; }\n").imports] == [
+        ("store",), ("a",), ("b",), ("e",), ("*",), ("x",), (), (), ("al",), ("n",), ("k",)]
+
+
+def test_calls_keep_the_path_before_the_name_also_inside_macros():
+    shapes = ("f(); a::b::f(); crate::x.y.f(); self.0.f(); V::<u8>::f(); <T as Q>::f(); g().f(); "
+              "x?.f(); a::f!();")
+    paths = [None, "a::b", "crate::x.y", "self.0", "V", "", "", "", "a"]
+    assert [c.via for c in source(f"fn t() {{ {shapes} }}").calls if c.name == "f"] == paths
+    # in a macro the tokens do not show the type arguments as part of a path
+    paths[4] = ""
+    assert [c.via for c in source(f"fn t() {{ m!({shapes}); }}").calls if c.name == "f"] == paths
+
+
+def test_a_call_links_to_a_file_only_through_an_import_of_it(store):
+    write(store, "Cargo.toml", "[package]\nname = 'x'\n")
+    write(store, "src/lib.rs", "mod own;\nmod outside;\nmod inside;\nmod renamed;\nmod star;\n"
+                               "mod hidden;\nmod nothing;\nfn f() { own::load(); own.load(); }\n")
+    write(store, "src/own.rs", "pub struct Store;\npub fn search() {}\npub fn load() {}\n")
+    write(store, "src/outside.rs", "use crate::own::Store;\nuse regex;\n"
+                                   "fn f() { regex::search(); item.search(); }\n")
+    write(store, "src/inside.rs", "use crate::own::{self, search, Store};\n"
+                                  "fn f() {\n    search();\n    own::load();\n    Store::new();\n"
+                                  "    assert!(own::search());\n}\n")
+    write(store, "src/renamed.rs", "use crate::own::search as find;\n"
+                                   "fn f() {\n    find();\n    search();\n}\n")
+    write(store, "src/star.rs", "use super::own::*;\nfn load() {}\n"
+                                "fn f() {\n    search();\n    load();\n    other();\n}\n")
+    write(store, "src/hidden.rs", "use crate::own::search;\nfn g() { search(); }\n"
+                                  "fn f() {\n    fn search() {}\n    search();\n}\n")
+    write(store, "src/nothing.rs", "use regex::search;\nfn f() { search(); }\n")
+    refresh(store, config("rust"))
+
+    found = uses(store, "src/own.rs")
+    # a variable with the name of a module is not told apart from it
+    assert found.pop(("src/lib.rs", "src/own.rs")) == [("load", 8), ("load", 8)]
+    assert found == {
+        ("src/hidden.rs", "src/own.rs"): [("search", 2)],
+        ("src/inside.rs", "src/own.rs"): [("search", 3), ("load", 4), ("new", 5), ("search", 6)],
+        ("src/outside.rs", "src/own.rs"): [],
+        ("src/renamed.rs", "src/own.rs"): [("find", 3)],
+        ("src/star.rs", "src/own.rs"): [("search", 4)]}

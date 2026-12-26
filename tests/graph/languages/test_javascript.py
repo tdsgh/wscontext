@@ -1,7 +1,10 @@
+import sys
 from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from graph_support import config, store, uses, write  # noqa: F401
 from wscontext.config import Config, GraphConfig
 from wscontext.graph import db, parse
 from wscontext.graph.build import refresh
@@ -124,3 +127,55 @@ def test_a_syntax_error_is_recorded_as_error_and_keeps_the_facts_around_it(git_r
                             "ORDER BY start_line").fetchall() == [("good",)]
     finally:
         conn.close()
+
+
+OWN = "export default function make() {}\nexport function search() {}\nexport function load() {}\n"
+
+
+def test_imports_keep_the_local_names_they_create():
+    assert [(i.spec, i.local) for i in sample("imports.js").imports] == [
+        ("./default", ("def",)), ("./ns", ("ns",)), ("./named", ("a", "c")),
+        ("./side-effect", ()), ("./all", ()), ("./tools", ()), ("./reexport", ()),
+        ("./cjs", ("m",)), ("./destructured", ("q",)), ("./lazy", ("mod",))]
+    facts = parse.facts(PART, b"const { a, b: c, d = 1, ...e } = require('./x');\n"
+                              b"const y = require('./y').z;\nrequire('./w').run();\n", "x.js")
+    assert [i.local for i in facts.imports] == [("a", "c", "d", "e"), ("y",), ()]
+
+
+def test_calls_keep_the_path_before_the_name():
+    calls = parse.facts(PART, b"f(); ns.f(); a.b.f(); a?.b.f(); this.x.f(); g().f(); d[0].f(); "
+                              b"new ns.f();", "x.js").calls
+    assert [c.via for c in calls if c.name == "f"] == [
+        None, "ns", "a.b", "a.b", "this.x", "", "", "ns"]
+
+
+def test_a_call_links_to_a_file_only_through_an_import_of_it(store):
+    write(store, "own.js", OWN)
+    write(store, "outside.js", "import lib from 'lib';\nimport './own';\nlib.search();\n"
+                              "item.search();\n")
+    write(store, "inside.js", "import make, { search } from './own';\nmake();\nsearch();\n")
+    write(store, "renamed.js", "import { search as find } from './own';\nfind();\nsearch();\n")
+    write(store, "space.js", "import * as own from './own';\nown.load();\nload();\n")
+    write(store, "cjs.js", "const own = require('./own');\nconst { load: l } = require('./own');\n"
+                          "own.search();\nl();\n")
+    write(store, "nothing.js", "import { search } from 'lib';\nsearch();\n")
+    refresh(store, config("javascript"))
+
+    assert uses(store, "own.js") == {
+        ("cjs.js", "own.js"): [("search", 3), ("l", 4)],
+        ("inside.js", "own.js"): [("make", 2), ("search", 3)],
+        ("outside.js", "own.js"): [],
+        ("renamed.js", "own.js"): [("find", 2)],
+        ("space.js", "own.js"): [("load", 2)]}
+
+
+def test_a_local_function_hides_an_import_and_a_wildcard_reexport_creates_no_name(store):
+    write(store, "own.js", OWN)
+    write(store, "hidden.js", "import { search } from './own';\nfunction f() {\n"
+                             "  const search = () => 1;\n  search();\n}\n"
+                             "function g() {\n  search();\n}\n")
+    write(store, "all.js", "export * from './own';\nsearch();\n")
+    refresh(store, config("javascript"))
+
+    assert uses(store, "own.js") == {
+        ("all.js", "own.js"): [], ("hidden.js", "own.js"): [("search", 7)]}

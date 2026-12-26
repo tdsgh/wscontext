@@ -1,8 +1,8 @@
 import pytest
 
-from graph_support import config, store, unknown_language, write  # noqa: F401
+from graph_support import config, store, unknown_language, uses, write  # noqa: F401
 from wscontext.graph import db, query
-from wscontext.graph.build import refresh
+from wscontext.graph.build import rebuild, refresh
 
 pytestmark = pytest.mark.usefixtures("unknown_language")
 
@@ -139,3 +139,48 @@ def test_name_count_counts_the_definitions_sharing_a_short_name(conn):
     assert query.name_count(conn, "area") == 3
     assert query.name_count(conn, "render") == 1
     assert query.name_count(conn, "missing") == 0
+
+
+def test_dependents_gives_each_importer_and_target_with_the_calls_through_that_import(store):
+    write(store, "pkg/__init__.py", "def setup():\n    pass\n")
+    write(store, "pkg/shapes.py", SHAPES)
+    write(store, "pkg/util.py", "from pkg.shapes import Shape\n\n\ndef load():\n    pass\n")
+    write(store, "plan.py", "from pkg import setup, shapes, util\n\n"
+                            "setup()\nshapes.area_of(1)\nutil.load()\nshapes.Shape().area()\n")
+    # the same names with no import of a listed file
+    write(store, "other.py", "def load():\n    pass\n\n\nload()\nutil.load()\n")
+    refresh(store, config())
+
+    # `from pkg import a, b` names several files; a call belongs to the one its root comes from
+    assert uses(store, "pkg/shapes.py", "pkg/util.py", "pkg/__init__.py", "missing.py") == {
+        ("pkg/util.py", "pkg/shapes.py"): [],
+        ("plan.py", "pkg/__init__.py"): [("setup", 3)],
+        ("plan.py", "pkg/shapes.py"): [("area_of", 4), ("Shape", 6)],
+        ("plan.py", "pkg/util.py"): [("load", 5)]}
+    assert uses(store) == {}
+
+
+def test_dependents_after_files_appear_and_go_equals_a_fresh_build(store):
+    write(store, "pkg/__init__.py", "")
+    write(store, "plan.py", "from pkg import core as c, run as r\n\nc.go()\nr()\n")
+    refresh(store, config())
+    assert uses(store, "pkg/__init__.py") == {
+        ("plan.py", "pkg/__init__.py"): [("go", 3), ("r", 4)]}
+
+    core = write(store, "pkg/core.py", "def go():\n    pass\n")
+    refresh(store, config())
+    split = {("plan.py", "pkg/__init__.py"): [("r", 4)], ("plan.py", "pkg/core.py"): [("go", 3)]}
+    assert uses(store, "pkg/__init__.py", "pkg/core.py") == split
+    rebuild(store, config())
+    assert uses(store, "pkg/__init__.py", "pkg/core.py") == split
+
+    core.unlink()
+    refresh(store, config())
+    assert uses(store, "pkg/__init__.py", "pkg/core.py") == {
+        ("plan.py", "pkg/__init__.py"): [("go", 3), ("r", 4)]}
+
+
+def test_a_file_that_imports_itself_is_not_its_own_dependent(store):
+    write(store, "solo.py", "import solo\n\nsolo.run()\n")
+    refresh(store, config())
+    assert uses(store, "solo.py") == {}

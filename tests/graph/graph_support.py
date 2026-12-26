@@ -9,7 +9,7 @@ import pytest
 
 from wscontext.capture import worker as capture_worker
 from wscontext.config import Config, GraphConfig
-from wscontext.graph import db
+from wscontext.graph import db, query
 from wscontext.graph.languages import REGISTRY
 from wscontext.graph.languages.base import LanguagePart
 from wscontext.graph.languages.python import PART as PYTHON
@@ -53,12 +53,22 @@ def table(store: StorePaths, sql: str, params: tuple = ()) -> list[tuple]:
 def snapshot(store: StorePaths) -> dict[str, list[tuple]]:
     """Every fact row, and each file row without its mtime."""
     return {
-        "files": table(store, "SELECT path, language, lang_version, size, digest, status, error "
-                              "FROM files ORDER BY path"),
+        "files": table(store, "SELECT path, language, lang_version, size, digest, status, error, "
+                              "test FROM files ORDER BY path"),
         "symbols": table(store, "SELECT * FROM symbols ORDER BY id"),
         "imports": table(store, "SELECT * FROM imports ORDER BY path, line, spec, target"),
         "calls": table(store, "SELECT * FROM calls ORDER BY path, line, name"),
     }
+
+
+def uses(store: StorePaths, *targets: str) -> dict[tuple[str, str], list[tuple[str, int]]]:
+    """(importing file, listed file) -> the (name, line) of each call through that import."""
+    conn = db.connect(store, readonly=True)
+    try:
+        return {(d.path, d.target): [(u.name, u.line) for u in d.uses]
+                for d in query.dependents(conn, targets)}
+    finally:
+        conn.close()
 
 
 class ToyPart(LanguagePart):

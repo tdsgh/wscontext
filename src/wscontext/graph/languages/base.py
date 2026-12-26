@@ -39,6 +39,9 @@ class Import:
     # the imported names, `*` for a wildcard; empty for a plain module import
     names: tuple[str, ...]
     line: int
+    # the names it creates in the file, in the order of `names`: `g` for `from a import f as g`,
+    # `a.b` for `import a.b`, `*` when the file does not show them; empty when it creates none
+    local: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,9 @@ class Call:
     line: int
     # qualname of the enclosing definition; None at file level
     caller: str | None
+    # the path before the called name, joined with `.` or `::`: `a.b` for `a.b.f()`. None for a
+    # plain `f()`; empty when it is not a path of names, as in `g().f()`
+    via: str | None = None
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ def _language() -> Any:
 
 class JavaScriptPart(LanguagePart):
     name = "javascript"
-    version = 1
+    version = 2
     extensions = (".js", ".jsx", ".mjs", ".cjs")
 
     def load(self) -> Any:

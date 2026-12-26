@@ -13,7 +13,7 @@ import sqlite3
 import stat
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -144,14 +144,20 @@ def _insert_imports(conn: sqlite3.Connection, path: str, part: LanguagePart, imp
     for imp in imports:
         try:
             targets = part.resolve_import(imp, path, files)
+            bound = {t: imp.local for t in targets}
+            if len(targets) > 1 and len(imp.names) == len(imp.local):
+                # `from pkg import module, function` names two files: each gets its own names
+                each = [(local, part.resolve_import(replace(imp, names=(name,), local=(local,)),
+                                                    path, files))
+                        for name, local in zip(imp.names, imp.local)]
+                bound = {t: tuple(local for local, found in each if t in found) for t in targets}
         except Exception as e:
             log.warning("graph: %s: resolving %r failed: %s", path, imp.spec, e)
-            targets = []
-        names = ",".join(imp.names)
-        rows += [(path, imp.spec, names, t, imp.line) for t in targets] or [
-            (path, imp.spec, names, None, imp.line)]
-    conn.executemany("INSERT INTO imports(path, spec, names, target, line) VALUES(?,?,?,?,?)",
-                     rows)
+            bound = {}
+        rows += [(path, imp.spec, ",".join(imp.names), ",".join(imp.local), ",".join(names),
+                  target, imp.line) for target, names in (bound or {None: imp.local}).items()]
+    conn.executemany("INSERT INTO imports(path, spec, names, local, bound, target, line) "
+                     "VALUES(?,?,?,?,?,?,?)", rows)
 
 
 def _drop_facts(conn: sqlite3.Connection, path: str) -> None:
@@ -173,27 +179,29 @@ def _put_facts(conn: sqlite3.Connection, path: str, part: LanguagePart, facts: F
         by_qualname.setdefault(d.qualname, []).append((cur.lastrowid, d.start, d.end))
     _insert_imports(conn, path, part, facts.imports, files)
     conn.executemany(
-        "INSERT INTO calls(path, caller_id, name, line) VALUES(?,?,?,?)",
+        "INSERT INTO calls(path, caller_id, name, via, line) VALUES(?,?,?,?,?)",
         [(path, _owner(by_qualname.get(c.caller, []), c.line) if c.caller else None, c.name,
-          c.line) for c in facts.calls])
+          c.via, c.line) for c in facts.calls])
 
 
 def _put_file(conn: sqlite3.Connection, path: str, part: LanguagePart, size: int, mtime_ns: int,
               digest: str, status: str, error: str | None) -> None:
-    conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?)",
-                 (path, part.name, part.version, size, mtime_ns, digest, status, error))
+    conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?,?,?,?,?)",
+                 (path, part.name, part.version, size, mtime_ns, digest, status, error,
+                  int(part.is_test(path))))
 
 
 def _resolve_all(conn: sqlite3.Connection, parts: dict[str, LanguagePart],
                  files: RepoFiles) -> None:
     """Resolve every stored import again: the set of listed files changed."""
-    rows = conn.execute("SELECT DISTINCT i.path, f.language, i.spec, i.names, i.line "
+    rows = conn.execute("SELECT DISTINCT i.path, f.language, i.spec, i.names, i.local, i.line "
                         "FROM imports i JOIN files f ON f.path = i.path").fetchall()
     conn.execute("DELETE FROM imports")
-    for path, language, spec, names, line in rows:
+    for path, language, spec, names, local, line in rows:
         part = parts.get(language)
         if part is not None:
-            imp = Import(spec=spec, names=tuple(n for n in names.split(",") if n), line=line)
+            imp = Import(spec=spec, names=tuple(n for n in names.split(",") if n), line=line,
+                         local=tuple(n for n in local.split(",") if n))
             _insert_imports(conn, path, part, [imp], files)
 
 

@@ -1,6 +1,9 @@
-"""Read the graph: definitions by name, a file's outline, a target resolved to definitions."""
+"""Read the graph: definitions by name, a file's outline, a target resolved to definitions, the files
+that depend on a file."""
 
+import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -199,3 +202,99 @@ def callers_of(conn: sqlite3.Connection, name: str) -> list[Call]:
 def name_count(conn: sqlite3.Connection, name: str) -> int:
     """How many definitions have the short name `name`."""
     return conn.execute("SELECT count(*) FROM symbols WHERE name = ?", (name,)).fetchone()[0]
+
+
+@dataclass(frozen=True)
+class Use:
+    # the called name as the importing file writes it: `f` for `f()` and `module.f()`
+    name: str
+    line: int
+
+
+@dataclass(frozen=True)
+class Dependent:
+    # the importing file
+    path: str
+    # the listed file it imports
+    target: str
+    # the calls it makes through that import, by line; empty when none is found
+    uses: list[Use]
+
+
+def dependents(conn: sqlite3.Connection, paths: Iterable[str]) -> list[Dependent]:
+    """The files that import a listed file, one entry for each pair, by path and target. A listed
+    file that imports another listed file is included."""
+    importers: dict[str, list[str]] = {}
+    for target in sorted(set(paths)):
+        for (path,) in conn.execute(
+                "SELECT DISTINCT path FROM imports WHERE target = ? AND path <> target", (target,)):
+            importers.setdefault(path, []).append(target)
+    found = []
+    for path in sorted(importers):
+        uses = _uses(conn, path)
+        found += [Dependent(path, target, uses.get(target, [])) for target in importers[path]]
+    return found
+
+
+@dataclass(frozen=True)
+class _Binding:
+    # what gives the name its meaning: `f`, or `a.b` for Python's `import a.b`
+    name: tuple[str, ...]
+    # qualname of the definition it is visible in; '' for the whole file
+    scope: str
+    # the imported file; None for a definition of the file itself and an import from outside
+    target: str | None
+    definition: bool
+
+
+def _encloses(scope: str, caller: str) -> bool:
+    return not scope or caller == scope or caller.startswith(scope + ".")
+
+
+def _uses(conn: sqlite3.Connection, path: str) -> dict[str, list[Use]]:
+    """The calls in `path` that go through an import, by imported file. The first name of a call
+    decides: it means the innermost import or definition of that name around the call, and a
+    definition before an import in the same scope. A wildcard import counts for a name that nothing
+    else in the file creates and that the imported file defines. Variables are not known: one that
+    has the name of an import counts as that import."""
+    spans: list[tuple[str, int, int]] = []
+    bindings: dict[str, list[_Binding]] = {}
+    for name, qualname, kind, start, end, outer in conn.execute(
+            "SELECT s.name, s.qualname, s.kind, s.start_line, s.end_line, p.kind FROM symbols s "
+            "LEFT JOIN symbols p ON p.id = s.parent_id WHERE s.path = ? ORDER BY s.start_line, s.id",
+            (path,)):
+        spans.append((qualname, start, end))
+        # a member of a class is reached through the class or `self`, never by its bare name
+        if kind != "method" and outer != "class":
+            bindings.setdefault(name, []).append(
+                _Binding((name,), qualname[:-len(name)].rstrip("."), None, True))
+    wildcards: list[tuple[str, set[str]]] = []
+    for bound, target, line in conn.execute(
+            "SELECT bound, target, line FROM imports WHERE path = ? ORDER BY rowid", (path,)):
+        scope = next((q for q, start, end in reversed(spans) if start <= line <= end), "")
+        for local in filter(None, bound.split(",")):
+            if local != "*":
+                name = tuple(local.split("."))
+                bindings.setdefault(name[0], []).append(_Binding(name, scope, target, False))
+            elif target is not None:
+                wildcards.append((target, {q for (q,) in conn.execute(
+                    "SELECT qualname FROM symbols WHERE path = ?", (target,))}))
+
+    uses: dict[str, list[Use]] = {}
+    for name, via, line, caller in conn.execute(
+            "SELECT c.name, c.via, c.line, coalesce(s.qualname, '') FROM calls c "
+            "LEFT JOIN symbols s ON s.id = c.caller_id WHERE c.path = ? ORDER BY c.line, c.rowid",
+            (path,)):
+        parts = tuple(re.split(r"::|\.", name if via is None else via))
+        visible = [b for b in bindings.get(parts[0], ())
+                   if parts[:len(b.name)] == b.name and _encloses(b.scope, caller)]
+        if visible:
+            best = max((len(b.scope), b.definition, len(b.name)) for b in visible)
+            targets = [b.target for b in visible
+                       if (len(b.scope), b.definition, len(b.name)) == best]
+        else:
+            targets = [target for target, defined in wildcards if parts[0] in defined]
+        for target in dict.fromkeys(targets):
+            if target is not None:
+                uses.setdefault(target, []).append(Use(name, line))
+    return uses

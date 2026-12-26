@@ -5,13 +5,16 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
+# `files.test`: a test file by its language part. `imports` has one row for each target of an import:
+# `local` holds every name the import creates, `bound` those of them that come from `target`.
+# `calls.via` is as in `languages.base.Call`.
 _SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE files(path TEXT PRIMARY KEY, language TEXT NOT NULL, lang_version INTEGER NOT NULL,
                    size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, digest TEXT NOT NULL,
-                   status TEXT NOT NULL, error TEXT);
+                   status TEXT NOT NULL, error TEXT, test INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE symbols(id INTEGER PRIMARY KEY, path TEXT NOT NULL, name TEXT NOT NULL,
                      qualname TEXT NOT NULL, kind TEXT NOT NULL, start_line INTEGER NOT NULL,
                      end_line INTEGER NOT NULL, signature TEXT NOT NULL, parent_id INTEGER,
@@ -19,11 +22,12 @@ CREATE TABLE symbols(id INTEGER PRIMARY KEY, path TEXT NOT NULL, name TEXT NOT N
 CREATE INDEX symbols_path ON symbols(path);
 CREATE INDEX symbols_name ON symbols(name);
 CREATE INDEX symbols_qualname ON symbols(qualname);
-CREATE TABLE imports(path TEXT NOT NULL, spec TEXT NOT NULL, names TEXT NOT NULL, target TEXT,
+CREATE TABLE imports(path TEXT NOT NULL, spec TEXT NOT NULL, names TEXT NOT NULL,
+                     local TEXT NOT NULL, bound TEXT NOT NULL, target TEXT,
                      line INTEGER NOT NULL);
 CREATE INDEX imports_path ON imports(path);
 CREATE INDEX imports_target ON imports(target);
-CREATE TABLE calls(path TEXT NOT NULL, caller_id INTEGER, name TEXT NOT NULL,
+CREATE TABLE calls(path TEXT NOT NULL, caller_id INTEGER, name TEXT NOT NULL, via TEXT,
                    line INTEGER NOT NULL);
 CREATE INDEX calls_path ON calls(path);
 CREATE INDEX calls_name ON calls(name);

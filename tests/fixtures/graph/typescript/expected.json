@@ -37,7 +37,8 @@
    {
     "name": "good",
     "line": 10,
-    "caller": "after"
+    "caller": "after",
+    "via": null
    }
   ],
   "error": "syntax error at line 5"
@@ -61,14 +62,20 @@
     "names": [
      "default"
     ],
-    "line": 1
+    "line": 1,
+    "local": [
+     "def"
+    ]
    },
    {
     "spec": "./ns",
     "names": [
      "*"
     ],
-    "line": 2
+    "line": 2,
+    "local": [
+     "ns"
+    ]
    },
    {
     "spec": "./named",
@@ -76,38 +83,51 @@
      "a",
      "b"
     ],
-    "line": 3
+    "line": 3,
+    "local": [
+     "a",
+     "c"
+    ]
    },
    {
     "spec": "./types",
     "names": [
      "T"
     ],
-    "line": 4
+    "line": 4,
+    "local": [
+     "T"
+    ]
    },
    {
     "spec": "fs",
     "names": [],
-    "line": 5
+    "line": 5,
+    "local": [
+     "fs"
+    ]
    },
    {
     "spec": "./side-effect",
     "names": [],
-    "line": 6
+    "line": 6,
+    "local": []
    },
    {
     "spec": "./all",
     "names": [
      "*"
     ],
-    "line": 7
+    "line": 7,
+    "local": []
    },
    {
     "spec": "./tools",
     "names": [
      "*"
     ],
-    "line": 8
+    "line": 8,
+    "local": []
    },
    {
     "spec": "./reexport",
@@ -115,29 +135,40 @@
      "x",
      "y"
     ],
-    "line": 9
+    "line": 9,
+    "local": []
    },
    {
     "spec": "./cjs",
     "names": [],
-    "line": 11
+    "line": 11,
+    "local": [
+     "m"
+    ]
    },
    {
     "spec": "./destructured",
     "names": [],
-    "line": 12
+    "line": 12,
+    "local": [
+     "q"
+    ]
    },
    {
     "spec": "./lazy",
     "names": [],
-    "line": 16
+    "line": 16,
+    "local": [
+     "mod"
+    ]
    }
   ],
   "calls": [
    {
     "name": "require",
     "line": 13,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": null
@@ -321,94 +352,114 @@
     "names": [
      "registry"
     ],
-    "line": 1
+    "line": 1,
+    "local": [
+     "registry"
+    ]
    }
   ],
   "calls": [
    {
     "name": "paint",
     "line": 10,
-    "caller": "Color"
+    "caller": "Color",
+    "via": null
    },
    {
     "name": "normalize",
     "line": 14,
-    "caller": null
+    "caller": null,
+    "via": null
    },
    {
     "name": "trim",
     "line": 15,
-    "caller": "helper"
+    "caller": "helper",
+    "via": "value"
    },
    {
     "name": "helper",
     "line": 20,
-    "caller": "area.inner"
+    "caller": "area.inner",
+    "via": null
    },
    {
     "name": "inner",
     "line": 22,
-    "caller": "area"
+    "caller": "area",
+    "via": null
    },
    {
     "name": "double",
     "line": 25,
-    "caller": "short"
+    "caller": "short",
+    "via": null
    },
    {
     "name": "a",
     "line": 27,
-    "caller": "b"
+    "caller": "b",
+    "via": null
    },
    {
     "name": "make",
     "line": 31,
-    "caller": "Shape"
+    "caller": "Shape",
+    "via": null
    },
    {
     "name": "onEvent",
     "line": 32,
-    "caller": "Shape.handler"
+    "caller": "Shape.handler",
+    "via": "this"
    },
    {
     "name": "add",
     "line": 36,
-    "caller": "Shape.constructor"
+    "caller": "Shape.constructor",
+    "via": "registry"
    },
    {
     "name": "memo",
     "line": 39,
-    "caller": "Shape"
+    "caller": "Shape",
+    "via": null
    },
    {
     "name": "helper",
     "line": 42,
-    "caller": "Shape.area"
+    "caller": "Shape.area",
+    "via": null
    },
    {
     "name": "toUpperCase",
     "line": 48,
-    "caller": "Shape.label"
+    "caller": "Shape.label",
+    "via": "this.name"
    },
    {
     "name": "Point3D",
     "line": 52,
-    "caller": "Shape.#secret"
+    "caller": "Shape.#secret",
+    "via": null
    },
    {
     "name": "Shape",
     "line": 62,
-    "caller": "unit"
+    "caller": "unit",
+    "via": null
    },
    {
     "name": "toString",
     "line": 69,
-    "caller": "over"
+    "caller": "over",
+    "via": "a"
    },
    {
     "name": "register",
     "line": 72,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": null
@@ -442,29 +493,36 @@
     "names": [
      "useState"
     ],
-    "line": 1
+    "line": 1,
+    "local": [
+     "useState"
+    ]
    }
   ],
   "calls": [
    {
     "name": "useState",
     "line": 4,
-    "caller": "View"
+    "caller": "View",
+    "via": null
    },
    {
     "name": "setOpen",
     "line": 5,
-    "caller": "View"
+    "caller": "View",
+    "via": null
    },
    {
     "name": "map",
     "line": 5,
-    "caller": "View"
+    "caller": "View",
+    "via": "items"
    },
    {
     "name": "format",
     "line": 9,
-    "caller": "render"
+    "caller": "render",
+    "via": null
    }
   ],
   "error": null

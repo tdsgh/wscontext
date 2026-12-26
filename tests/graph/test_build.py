@@ -12,6 +12,7 @@ from wscontext.graph import db, query
 from wscontext.graph.build import MAX_FILE_BYTES, changed_files, rebuild, refresh
 from wscontext.graph.languages import load_parts
 from wscontext.graph.languages.base import LanguageUnavailable
+from wscontext.graph.languages.python import PART as PYTHON
 from wscontext.store.locks import FileLock
 
 pytestmark = pytest.mark.usefixtures("unknown_language")
@@ -110,7 +111,7 @@ def test_raising_a_part_version_reparses_only_its_language(store, toy):
 
     assert result.parsed == 2
     assert table(store, "SELECT path, lang_version FROM files ORDER BY path") == [
-        ("a.py", 1), ("x.toy", 2), ("y.toy", 2)]
+        ("a.py", PYTHON.version), ("x.toy", 2), ("y.toy", 2)]
     assert table(store, "SELECT * FROM symbols WHERE path='a.py'") == py_rows
 
 
@@ -384,3 +385,11 @@ def test_a_graph_file_with_schema_version_2_is_recreated(store):
 
     assert refresh(store, config()).parsed == 1
     assert table(store, "SELECT qualname, test FROM symbols") == [("f", 0)]
+
+
+def test_a_file_row_says_whether_it_is_a_test_file(store):
+    write(store, "tests/test_a.py", "def test_a():\n    pass\n")
+    write(store, "a.py", "def a():\n    pass\n")
+    refresh(store, config())
+    assert table(store, "SELECT path, test FROM files ORDER BY path") == [
+        ("a.py", 0), ("tests/test_a.py", 1)]

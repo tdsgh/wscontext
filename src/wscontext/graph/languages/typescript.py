@@ -23,7 +23,7 @@ def _language(tsx: bool) -> Any:
 
 class TypeScriptPart(LanguagePart):
     name = "typescript"
-    version = 1
+    version = 2
     extensions = (".ts", ".mts", ".cts", ".tsx")
 
     def load(self) -> Any:

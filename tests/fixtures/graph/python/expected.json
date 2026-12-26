@@ -37,7 +37,8 @@
    {
     "name": "good",
     "line": 10,
-    "caller": "after"
+    "caller": "after",
+    "via": null
    }
   ],
   "error": "syntax error at line 5"
@@ -59,17 +60,26 @@
    {
     "spec": "os",
     "names": [],
-    "line": 3
+    "line": 3,
+    "local": [
+     "os"
+    ]
    },
    {
     "spec": "os.path",
     "names": [],
-    "line": 4
+    "line": 4,
+    "local": [
+     "osp"
+    ]
    },
    {
     "spec": "json",
     "names": [],
-    "line": 4
+    "line": 4,
+    "local": [
+     "json"
+    ]
    },
    {
     "spec": "pkg.core",
@@ -77,40 +87,57 @@
      "Engine",
      "run"
     ],
-    "line": 5
+    "line": 5,
+    "local": [
+     "Engine",
+     "go"
+    ]
    },
    {
     "spec": ".",
     "names": [
      "sibling"
     ],
-    "line": 6
+    "line": 6,
+    "local": [
+     "sibling"
+    ]
    },
    {
     "spec": ".util",
     "names": [
      "tools"
     ],
-    "line": 7
+    "line": 7,
+    "local": [
+     "tools"
+    ]
    },
    {
     "spec": "..parent.mod",
     "names": [
      "*"
     ],
-    "line": 8
+    "line": 8,
+    "local": [
+     "*"
+    ]
    },
    {
     "spec": "pkg.lazy",
     "names": [],
-    "line": 12
+    "line": 12,
+    "local": [
+     "pkg.lazy"
+    ]
    }
   ],
   "calls": [
    {
     "name": "load",
     "line": 13,
-    "caller": "lazy"
+    "caller": "lazy",
+    "via": "pkg.lazy"
    }
   ],
   "error": null
@@ -232,79 +259,96 @@
    {
     "spec": "functools",
     "names": [],
-    "line": 3
+    "line": 3,
+    "local": [
+     "functools"
+    ]
    }
   ],
   "calls": [
    {
     "name": "normalize",
     "line": 7,
-    "caller": "helper"
+    "caller": "helper",
+    "via": null
    },
    {
     "name": "helper",
     "line": 11,
-    "caller": null
+    "caller": null,
+    "via": null
    },
    {
     "name": "helper",
     "line": 13,
-    "caller": "cached.inner"
+    "caller": "cached.inner",
+    "via": null
    },
    {
     "name": "inner",
     "line": 15,
-    "caller": "cached"
+    "caller": "cached",
+    "via": null
    },
    {
     "name": "make_registry",
     "line": 19,
-    "caller": "Shape"
+    "caller": "Shape",
+    "via": null
    },
    {
     "name": "strip",
     "line": 22,
-    "caller": "Shape.__init__"
+    "caller": "Shape.__init__",
+    "via": "name"
    },
    {
     "name": "value",
     "line": 26,
-    "caller": "Shape.area"
+    "caller": "Shape.area",
+    "via": ""
    },
    {
     "name": "compute",
     "line": 26,
-    "caller": "Shape.area"
+    "caller": "Shape.area",
+    "via": null
    },
    {
     "name": "get",
     "line": 32,
-    "caller": "Shape.fetch"
+    "caller": "Shape.fetch",
+    "via": "client"
    },
    {
     "name": "Shape",
     "line": 36,
-    "caller": "Shape.Inner.method"
+    "caller": "Shape.Inner.method",
+    "via": null
    },
    {
     "name": "register",
     "line": 39,
-    "caller": null
+    "caller": null,
+    "via": null
    },
    {
     "name": "super",
     "line": 42,
-    "caller": "Square.area"
+    "caller": "Square.area",
+    "via": null
    },
    {
     "name": "main",
     "line": 45,
-    "caller": null
+    "caller": null,
+    "via": null
    },
    {
     "name": "helper",
     "line": 45,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": null

@@ -31,6 +31,41 @@ def _text(node) -> str:
     return node.text.decode("utf-8", "replace")
 
 
+def _path(node) -> str:
+    """`a::b`, `x.y` or `a::B.c` for a path of names, without type arguments; else empty."""
+    t = node.type
+    if t in ("identifier", "type_identifier", "primitive_type", "crate", "self", "super"):
+        return _text(node)
+    if t == "generic_type":
+        return _path(node.child_by_field_name("type"))
+    if t in ("scoped_identifier", "scoped_type_identifier"):
+        path, name = node.child_by_field_name("path"), _text(node.child_by_field_name("name"))
+        if path is None:
+            return name
+        base = _path(path)
+        return f"{base}::{name}" if base else ""
+    if t == "field_expression":
+        base = _path(node.child_by_field_name("value"))
+        return f"{base}.{_text(node.child_by_field_name('field'))}" if base else ""
+    return ""
+
+
+def _token_path(tokens, i: int) -> str | None:
+    """The path before the name `tokens[i]` in a token tree: None when nothing leads to it, empty
+    when the tokens before it are not a path of names."""
+    start = i
+    while start and tokens[start - 1].type in ("::", "."):
+        if start < 2 or tokens[start - 2].type not in (
+                "identifier", "primitive_type", "crate", "self", "super", "integer_literal"):
+            return ""
+        start -= 2
+    if start == i:
+        return None
+    if start and tokens[start - 1].type == "$":
+        return ""
+    return "".join(_text(c) for c in tokens[start:i - 1])
+
+
 def _end_line(node) -> int:
     # a node ending at column 0 ends on the line before
     end = node.end_point
@@ -97,15 +132,20 @@ def _impl_name(node) -> str:
     return "".join(_text(t).split())
 
 
-def _use_paths(node, prefix: str) -> list[str]:
-    """Every path a `use` argument names: `a::{b, c::*}` gives `a::b`, `a::c::*`."""
+def _use_paths(node, prefix: str) -> list[tuple[str, tuple[str, ...]]]:
+    """Every path a `use` argument names, with the name it creates: `a::{b as x, c::*}` gives
+    `a::b` as `x` and `a::c::*` as `*`."""
     def join(a: str, b: str) -> str:
         return f"{a}::{b}" if a and b else a or b
 
     t = node.type
     if t == "use_as_clause":
-        path = node.child_by_field_name("path")
-        return _use_paths(path, prefix) if path is not None else []
+        path, alias = node.child_by_field_name("path"), node.child_by_field_name("alias")
+        if path is None:
+            return []
+        # `use a::Trait as _` creates no name
+        local = (_text(alias),) if alias is not None and _text(alias) != "_" else ()
+        return [(p, local) for p, _ in _use_paths(path, prefix)]
     if t == "use_list":
         return [p for c in node.named_children for p in _use_paths(c, prefix)]
     if t == "scoped_use_list":
@@ -115,13 +155,16 @@ def _use_paths(node, prefix: str) -> list[str]:
         return _use_paths(lst, base) if lst is not None else []
     if t == "use_wildcard":
         path = "".join(_text(node).split())
-        return [join(prefix, path)]
+        return [(join(prefix, path), ("*",))]
     if t == "self" and prefix:
         # `a::{self}` names `a`
-        return [prefix]
-    if t in ("identifier", "scoped_identifier", "crate", "self", "super"):
-        return [join(prefix, "".join(_text(node).split()))]
-    return []
+        path = prefix
+    elif t in ("identifier", "scoped_identifier", "crate", "self", "super"):
+        path = join(prefix, "".join(_text(node).split()))
+    else:
+        return []
+    name = path.rsplit("::", 1)[-1]
+    return [(path, () if name in ("crate", "self", "super") else (name,))]
 
 
 def _relative_to_file(spec: str, mods: tuple[str, ...]) -> str:
@@ -170,24 +213,24 @@ class _Extractor:
         if t == "use_declaration":
             arg = node.child_by_field_name("argument")
             mods = tuple(q.rsplit(".", 1)[-1] for q, k in scope if k == "mod")
-            for path in _use_paths(arg, "") if arg is not None else []:
+            for path, local in _use_paths(arg, "") if arg is not None else []:
                 self.imports.append(Import(spec=_relative_to_file(path, mods), names=(),
-                                           line=node.start_point.row + 1))
+                                           line=node.start_point.row + 1, local=local))
             return
         if t == "extern_crate_declaration":
             name = node.child_by_field_name("name")
             if name is not None:
+                local = _text(node.child_by_field_name("alias") or name)
                 self.imports.append(Import(spec=_text(name), names=(),
-                                           line=node.start_point.row + 1))
+                                           line=node.start_point.row + 1,
+                                           local=(local,) if local != "_" else ()))
             return
         if t == "call_expression":
             self.call(node.child_by_field_name("function"), scope)
         elif t == "macro_invocation":
             macro = node.child_by_field_name("macro")
-            if macro is not None and macro.type == "scoped_identifier":
-                macro = macro.child_by_field_name("name")
-            if macro is not None and macro.type == "identifier":
-                self.add_call(macro, scope)
+            if macro is not None:
+                self.call(macro, scope)
         elif t == "token_tree":
             self.token_calls(node, scope)
         for c in node.children:
@@ -238,7 +281,7 @@ class _Extractor:
         mods = [q.rsplit(".", 1)[-1] for q, k in scope if k == "mod"]
         if body is None:
             self.imports.append(Import(spec="mod " + "::".join([*mods, name]), names=(),
-                                       line=node.start_point.row + 1))
+                                       line=node.start_point.row + 1, local=(name,)))
             return
         _, attrs = _attributes(node)
         prefix = scope[-1][0] if scope else None
@@ -255,10 +298,10 @@ class _Extractor:
             name = _impl_name(node)
             self.visit(body, (*scope, (f"{prefix}.{name}" if prefix else name, "impl")), test)
 
-    def add_call(self, name_node, scope) -> None:
+    def add_call(self, name_node, scope, via: str | None) -> None:
         caller = next((q for q, k in reversed(scope) if k not in _CONTAINERS), None)
         self.calls.append(Call(name=_text(name_node), line=name_node.start_point.row + 1,
-                               caller=caller))
+                               caller=caller, via=via))
 
     def call(self, fn, scope) -> None:
         while fn is not None and fn.type == "generic_function":
@@ -266,15 +309,15 @@ class _Extractor:
         if fn is None:
             return
         if fn.type == "identifier":
-            self.add_call(fn, scope)
+            self.add_call(fn, scope, None)
         elif fn.type == "scoped_identifier":
-            name = fn.child_by_field_name("name")
+            name, path = fn.child_by_field_name("name"), fn.child_by_field_name("path")
             if name is not None:
-                self.add_call(name, scope)
+                self.add_call(name, scope, _path(path) if path is not None else "")
         elif fn.type == "field_expression":
             field = fn.child_by_field_name("field")
             if field is not None:
-                self.add_call(field, scope)
+                self.add_call(field, scope, _path(fn.child_by_field_name("value")))
 
     def token_calls(self, tree, scope) -> None:
         """In a macro's token tree: `name(` is a call, `name!(` a macro call. Nested token trees
@@ -285,15 +328,15 @@ class _Extractor:
                 continue
             after = children[i + 1]
             if after.type == "token_tree" and after.children and after.children[0].type == "(":
-                self.add_call(c, scope)
+                self.add_call(c, scope, _token_path(children, i))
             elif (after.type == "!" and i + 2 < len(children)
                   and children[i + 2].type == "token_tree"):
-                self.add_call(c, scope)
+                self.add_call(c, scope, _token_path(children, i))
 
 
 class RustPart(LanguagePart):
     name = "rust"
-    version = 1
+    version = 2
     extensions = (".rs",)
 
     def load(self) -> Any:

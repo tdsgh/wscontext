@@ -1,7 +1,10 @@
+import sys
 from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from graph_support import config, store, uses, write  # noqa: F401
 from wscontext.config import Config, GraphConfig
 from wscontext.graph import db, parse
 from wscontext.graph.build import refresh
@@ -118,3 +121,76 @@ def test_a_syntax_error_is_recorded_as_error_and_keeps_the_facts_around_it(git_r
                             "ORDER BY start_line").fetchall() == [("good",), ("bad",), ("after",)]
     finally:
         conn.close()
+
+
+OWN = "def search():\n    pass\n\n\ndef load():\n    pass\n"
+
+
+def test_imports_keep_the_local_names_they_create():
+    assert [(i.spec, i.local) for i in sample("imports.py").imports] == [
+        ("os", ("os",)), ("os.path", ("osp",)), ("json", ("json",)),
+        ("pkg.core", ("Engine", "go")), (".", ("sibling",)), (".util", ("tools",)),
+        ("..parent.mod", ("*",)), ("pkg.lazy", ("pkg.lazy",))]
+
+
+def test_calls_keep_the_path_before_the_name():
+    calls = parse.facts(PART, b"f()\nre.f()\na.b.f()\nself.x.f()\ng().f()\n''.f()\nd[0].f()\n",
+                        "x.py").calls
+    assert [c.via for c in calls if c.name == "f"] == [None, "re", "a.b", "self.x", "", "", ""]
+
+
+def test_a_call_links_to_a_file_only_through_an_import_of_it(store):
+    write(store, "own.py", OWN)
+    write(store, "outside.py", "import re\nimport own\n\nre.search()\nitem.search()\n")
+    write(store, "inside.py", "import own\n\nown.search()\n")
+    write(store, "renamed.py", "import own as o\nfrom own import search as find\n\n"
+                               "find()\no.load()\nsearch()\nown.load()\n")
+    write(store, "nothing.py", "import re\n\nre.search()\nsearch()\n")
+    refresh(store, config("python"))
+
+    assert uses(store, "own.py") == {
+        ("inside.py", "own.py"): [("search", 3)],
+        # it imports the file, and its `search` is the one of `re`
+        ("outside.py", "own.py"): [],
+        ("renamed.py", "own.py"): [("find", 4), ("load", 5)]}
+
+
+def test_a_local_function_hides_an_import_of_the_same_name_where_it_is_visible(store):
+    write(store, "own.py", OWN)
+    write(store, "hidden.py", "from own import search\n\n\ndef search():\n    pass\n\n\nsearch()\n")
+    write(store, "nested.py", "from own import search\n\n\ndef f():\n    def search():\n"
+                              "        pass\n    search()\n\n\ndef g():\n    search()\n")
+    write(store, "method.py", "from own import search\n\n\nclass A:\n    def search(self):\n"
+                              "        return search()\n")
+    refresh(store, config("python"))
+
+    assert uses(store, "own.py") == {
+        ("hidden.py", "own.py"): [], ("nested.py", "own.py"): [("search", 11)],
+        ("method.py", "own.py"): [("search", 6)]}
+
+
+def test_an_import_inside_a_function_counts_there_only(store):
+    write(store, "own.py", OWN)
+    write(store, "lazy.py", "def search():\n    from own import search\n    search()\n\n\n"
+                            "def g():\n    search()\n")
+    write(store, "outer.py", "from own import search\n\n\ndef f():\n"
+                             "    from re import search\n    search()\n\n\nsearch()\n")
+    refresh(store, config("python"))
+
+    assert uses(store, "own.py") == {
+        ("lazy.py", "own.py"): [("search", 3)], ("outer.py", "own.py"): [("search", 9)]}
+
+
+def test_a_dotted_import_and_a_wildcard_import(store):
+    write(store, "pkg/__init__.py", "")
+    write(store, "pkg/own.py", OWN)
+    write(store, "dotted.py", "import pkg\nimport pkg.own\n\npkg.own.load()\npkg.other.load()\n")
+    # a wildcard gives the names the file defines, unless this file has its own
+    write(store, "star.py", "from pkg.own import *\n\n\ndef load():\n    pass\n\n\n"
+                            "search()\nload()\nprint()\n")
+    refresh(store, config("python"))
+
+    assert uses(store, "pkg/own.py", "pkg/__init__.py") == {
+        ("dotted.py", "pkg/__init__.py"): [("load", 5)],
+        ("dotted.py", "pkg/own.py"): [("load", 4)],
+        ("star.py", "pkg/own.py"): [("search", 8)]}

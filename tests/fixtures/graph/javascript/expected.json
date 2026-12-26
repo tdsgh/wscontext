@@ -17,7 +17,8 @@
    {
     "name": "good",
     "line": 10,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": "syntax error at line 6"
@@ -41,14 +42,20 @@
     "names": [
      "default"
     ],
-    "line": 1
+    "line": 1,
+    "local": [
+     "def"
+    ]
    },
    {
     "spec": "./ns",
     "names": [
      "*"
     ],
-    "line": 2
+    "line": 2,
+    "local": [
+     "ns"
+    ]
    },
    {
     "spec": "./named",
@@ -56,26 +63,33 @@
      "a",
      "b"
     ],
-    "line": 3
+    "line": 3,
+    "local": [
+     "a",
+     "c"
+    ]
    },
    {
     "spec": "./side-effect",
     "names": [],
-    "line": 4
+    "line": 4,
+    "local": []
    },
    {
     "spec": "./all",
     "names": [
      "*"
     ],
-    "line": 5
+    "line": 5,
+    "local": []
    },
    {
     "spec": "./tools",
     "names": [
      "*"
     ],
-    "line": 6
+    "line": 6,
+    "local": []
    },
    {
     "spec": "./reexport",
@@ -83,29 +97,40 @@
      "x",
      "y"
     ],
-    "line": 7
+    "line": 7,
+    "local": []
    },
    {
     "spec": "./cjs",
     "names": [],
-    "line": 9
+    "line": 9,
+    "local": [
+     "m"
+    ]
    },
    {
     "spec": "./destructured",
     "names": [],
-    "line": 10
+    "line": 10,
+    "local": [
+     "q"
+    ]
    },
    {
     "spec": "./lazy",
     "names": [],
-    "line": 14
+    "line": 14,
+    "local": [
+     "mod"
+    ]
    }
   ],
   "calls": [
    {
     "name": "require",
     "line": 11,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": null
@@ -258,77 +283,92 @@
    {
     "name": "normalize",
     "line": 1,
-    "caller": null
+    "caller": null,
+    "via": null
    },
    {
     "name": "trim",
     "line": 2,
-    "caller": "helper"
+    "caller": "helper",
+    "via": "value"
    },
    {
     "name": "next",
     "line": 6,
-    "caller": "ids"
+    "caller": "ids",
+    "via": null
    },
    {
     "name": "helper",
     "line": 11,
-    "caller": "area.inner"
+    "caller": "area.inner",
+    "via": null
    },
    {
     "name": "inner",
     "line": 13,
-    "caller": "area"
+    "caller": "area",
+    "via": null
    },
    {
     "name": "double",
     "line": 16,
-    "caller": "short"
+    "caller": "short",
+    "via": null
    },
    {
     "name": "a",
     "line": 18,
-    "caller": "b"
+    "caller": "b",
+    "via": null
    },
    {
     "name": "make",
     "line": 21,
-    "caller": "Shape"
+    "caller": "Shape",
+    "via": null
    },
    {
     "name": "onEvent",
     "line": 22,
-    "caller": "Shape.handler"
+    "caller": "Shape.handler",
+    "via": "this"
    },
    {
     "name": "add",
     "line": 26,
-    "caller": "Shape.constructor"
+    "caller": "Shape.constructor",
+    "via": "registry"
    },
    {
     "name": "helper",
     "line": 30,
-    "caller": "Shape.area"
+    "caller": "Shape.area",
+    "via": null
    },
    {
     "name": "toUpperCase",
     "line": 34,
-    "caller": "Shape.label"
+    "caller": "Shape.label",
+    "via": "this.name"
    },
    {
     "name": "Shape",
     "line": 38,
-    "caller": "Shape.create"
+    "caller": "Shape.create",
+    "via": null
    },
    {
     "name": "Point3D",
     "line": 42,
-    "caller": "Shape.#secret"
+    "caller": "Shape.#secret",
+    "via": null
    },
    {
     "name": "register",
     "line": 50,
-    "caller": null
+    "caller": null,
+    "via": null
    }
   ],
   "error": null
@@ -362,29 +402,36 @@
     "names": [
      "useState"
     ],
-    "line": 1
+    "line": 1,
+    "local": [
+     "useState"
+    ]
    }
   ],
   "calls": [
    {
     "name": "useState",
     "line": 4,
-    "caller": "View"
+    "caller": "View",
+    "via": null
    },
    {
     "name": "setOpen",
     "line": 5,
-    "caller": "View"
+    "caller": "View",
+    "via": null
    },
    {
     "name": "map",
     "line": 5,
-    "caller": "View"
+    "caller": "View",
+    "via": "items"
    },
    {
     "name": "format",
     "line": 9,
-    "caller": "render"
+    "caller": "render",
+    "via": null
    }
   ],
   "error": null

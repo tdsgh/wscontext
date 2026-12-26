@@ -23,6 +23,16 @@ def _text(node) -> str:
     return node.text.decode("utf-8", "replace")
 
 
+def _path(node) -> str:
+    """`a.b` for a chain of names, else empty."""
+    if node.type == "identifier":
+        return _text(node)
+    if node.type == "attribute":
+        base = _path(node.child_by_field_name("object"))
+        return f"{base}.{_text(node.child_by_field_name('attribute'))}" if base else ""
+    return ""
+
+
 def _end_line(node) -> int:
     # a node ending at column 0 ends on the line before
     end = node.end_point
@@ -101,41 +111,49 @@ class _Extractor:
         fn = node.child_by_field_name("function")
         if fn is None:
             return
+        via = None
         if fn.type == "identifier":
             name_node = fn
         elif fn.type == "attribute":
             name_node = fn.child_by_field_name("attribute")
+            via = _path(fn.child_by_field_name("object"))
         else:
             return
         if name_node is not None:
             self.calls.append(Call(name=_text(name_node), line=name_node.start_point.row + 1,
-                                   caller=scope[-1][0] if scope else None))
+                                   caller=scope[-1][0] if scope else None, via=via))
 
     def import_modules(self, node) -> None:
         for c in node.children_by_field_name("name"):
-            module = c.child_by_field_name("name") if c.type == "aliased_import" else c
+            aliased = c.type == "aliased_import"
+            module = c.child_by_field_name("name") if aliased else c
             if module is not None:
+                local = c.child_by_field_name("alias") if aliased else c
                 self.imports.append(Import(spec=_text(module), names=(),
-                                           line=node.start_point.row + 1))
+                                           line=node.start_point.row + 1,
+                                           local=("".join(_text(local).split()),)))
 
     def import_from(self, node) -> None:
         module = node.child_by_field_name("module_name")
         if module is None:
             return
-        names = []
+        names, local = [], []
         for c in node.children_by_field_name("name"):
-            n = c.child_by_field_name("name") if c.type == "aliased_import" else c
+            aliased = c.type == "aliased_import"
+            n = c.child_by_field_name("name") if aliased else c
             if n is not None:
                 names.append(_text(n))
+                local.append(_text(c.child_by_field_name("alias") if aliased else c))
         if any(c.type == "wildcard_import" for c in node.children):
             names.append("*")
+            local.append("*")
         self.imports.append(Import(spec="".join(_text(module).split()), names=tuple(names),
-                                   line=node.start_point.row + 1))
+                                   line=node.start_point.row + 1, local=tuple(local)))
 
 
 class PythonPart(LanguagePart):
     name = "python"
-    version = 1
+    version = 2
     extensions = (".py",)
 
     def load(self) -> Any:
