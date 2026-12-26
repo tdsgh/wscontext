@@ -157,17 +157,40 @@ class GraphError(Exception):
     """The graph could not be refreshed or opened."""
 
 
+# how long a command waits for a refresh by another process, such as the one each commit starts
+REFRESH_WAIT_SECONDS = 1
+
+
 def open_graph(store: StorePaths, config):
-    """Refresh the graph within `config.graph.query_budget_ms`, then open it read-only.
+    """Refresh the graph within `config.graph.query_budget_ms`, then open it read-only. While another
+    process works on it, wait: that long for the first build, else `REFRESH_WAIT_SECONDS`.
 
     Returns the connection and the `Freshness` of the refresh; raises `GraphError`.
     """
     import sqlite3
+    import time
 
     from wscontext.graph import build, db
+    budget = config.graph.query_budget_ms
+    began = time.monotonic()
+    deadline = began + budget / 1000
     try:
-        fresh = build.refresh(store, config, config.graph.query_budget_ms)
-        return db.connect(store, readonly=True), fresh
+        while True:
+            fresh = build.refresh(store, config, budget)
+            budget = max(0, round((deadline - time.monotonic()) * 1000))
+            wait = fresh.busy and budget > 0
+            try:
+                conn = db.connect(store, readonly=True)
+            except db.GraphUnavailable:
+                if not wait:
+                    raise
+            else:
+                # `last_build_at` is there once a build is complete, history and sessions included
+                if not wait or time.monotonic() - began >= REFRESH_WAIT_SECONDS and conn.execute(
+                        "SELECT 1 FROM meta WHERE key='last_build_at'").fetchone():
+                    return conn, fresh
+                conn.close()
+            time.sleep(0.05)
     except (GitError, OSError, sqlite3.Error, db.GraphUnavailable) as e:
         raise GraphError(str(e)) from e
 

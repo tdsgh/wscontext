@@ -195,6 +195,8 @@ def preview_writes_nothing(acc: ImportAcc) -> str:
     transcript(acc, repo, new_sid(), "<command-name>/clear</command-name>", reply=False)
     store = acc.store(repo)
     time.sleep(1)
+    wait_for(lambda: (store / "index" / "graph.db").exists() and not any(
+        (store / "index" / name).exists() for name in ("graph.worker", "graph.lock")), "the graph worker to finish")
     before, tip, config = snapshot(store), history_tip(acc, repo), (repo / ".wscontext" / "config.toml").read_bytes()
     calls = len(call_lines(acc, repo))
     text = acc.ctx(repo, "import").stdout

@@ -16,7 +16,13 @@ process runs with its own HOME, Claude Code folder and Git configuration under `
 Hooks run the command lines of `hooks/hooks.json`, commits run the Git hooks `ctx init` installed,
 and commands run `bin/ctx`: separate processes through the launcher, against the code of this
 checkout. A detached worker a timed call starts is waited for, outside the timer, before the next
-call, so nothing of wscontext runs beside a measurement.
+call, so nothing of wscontext runs beside a measurement. Since 0.9.0 `ctx init` and a commit start
+the graph worker: it is waited for too.
+
+The plan hint (docs/wscontext-phase-7.md §12) has a line of its own: the waiting `PostToolUse` hook
+on a new plan each run, under the hooks' time budget on every run. A run without a hint fails, so
+that the line never times a hook that had nothing to do. To compare the other lines with 0.8.0, run
+the `speed.py` of the `v0.8.0` tree on the same source, with a `--work` of its own.
 """
 
 import argparse
@@ -42,6 +48,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from wscontext.adapters.claude_code import ClaudeCodeAdapter, prompt_without_wrappers  # noqa: E402
 from wscontext.config import Config  # noqa: E402
 from wscontext.index import embed  # noqa: E402
+from wscontext.graph import rank  # noqa: E402
 from wscontext.index.db import db_path  # noqa: E402
 from wscontext.store.paths import StorePaths  # noqa: E402
 from wscontext.store.records import (CheckpointRecord, read_session, write_checkpoint,  # noqa: E402
@@ -55,6 +62,7 @@ COMMITS = 20
 COLD_RUNS = 3
 WARM_RUNS = 5
 LINKED = 5  # sessions linked to commits of the clone
+PLANNED = 5  # files the measured plan names, at most
 WORKER_WAIT = 600
 COMMENT = {".py": "#"}  # every other language of the graph takes `//`
 GRAPH_FLAGS = {"graph-incomplete", "graph-busy"}
@@ -200,6 +208,30 @@ def pick_targets(graph: Path, limit: int) -> list[tuple[str, str, int]]:
     return ordered[skip:skip + limit]
 
 
+def pick_planned(graph: Path, root: Path, limit: int) -> list[str]:
+    """Files for a plan that gets a hint: each has a strong partner that the plan does not name, by
+    the bar of the ranking; those with the most partners first, the most work for the hint."""
+    with closing(sqlite3.connect(graph)) as conn:
+        rows = conn.execute(
+            "SELECT c.path, p.b, p.count, c.commits FROM cochange p JOIN cochange_commits c ON c.path = p.a "
+            "UNION ALL "
+            "SELECT c.path, p.a, p.count, c.commits FROM cochange p JOIN cochange_commits c ON c.path = p.b").fetchall()
+    partners: dict[str, set[str]] = {}
+    for path, other, count, commits in rows:
+        if count < rank.STRONG_COUNT or count / (commits + rank.SMOOTHING) < rank.STRONG_SHARE:
+            continue
+        if all(not rank.is_document(p) and (root / p).is_file() for p in (path, other)):
+            partners.setdefault(path, set()).add(other)
+    picked: list[str] = []
+    wanted: set[str] = set()  # the partners the plan must leave out
+    for path in sorted(partners, key=lambda p: (-len(partners[p]), p)):
+        free = partners[path] - set(picked)
+        if len(picked) < limit and path not in wanted and free:
+            picked.append(path)
+            wanted.add(min(free))
+    return picked
+
+
 # --- processes -----------------------------------------------------------------------------------
 
 def find_sh() -> str:
@@ -259,9 +291,27 @@ def wait_worker(work: Work, event: str, before: int) -> None:
         raise Fail(f"{event} failed: {failed[-1].get('error')}")
 
 
+def settle_graph(work: Work) -> None:
+    """Wait until the graph worker that `ctx init`, a commit or a hook started is done. Without
+    this it runs beside the next measurement, and its log line is taken for a later run."""
+    claim = work.store / "index" / "graph.worker"
+    if not claim.exists():
+        return
+    end = time.monotonic() + WORKER_WAIT
+    while claim.exists():
+        if time.monotonic() > end:
+            raise Fail(f"{claim} is still there after {WORKER_WAIT} s: the graph worker did not finish")
+        time.sleep(0.02)
+    time.sleep(0.2)  # the worker writes its log line after it gives up the claim
+    failed = [e for e in hooks_log(work) if e.get("event") == "worker:graph" and not e.get("ok")]
+    if failed:
+        raise Fail(f"worker:graph failed: {failed[-1].get('error')}")
+
+
 def ctx_call(work: Work, *args: str) -> tuple[float, str, dict]:
     """One `ctx` command: wall ms, output and its line in the call log. Waits for the graph worker
     it started, if any."""
+    settle_graph(work)
     graph_workers = count_events(work, "worker:graph")
     ms, out = timed(work, ctx_cmd(work, *args), work.clone)
     call = read_log(work.store / "logs" / "ctx-calls.jsonl")[-1]
@@ -270,10 +320,15 @@ def ctx_call(work: Work, *args: str) -> tuple[float, str, dict]:
     return ms, out, call
 
 
-def hook_call(work: Work, event: str, payload: dict) -> tuple[float, str]:
-    """One Claude Code hook as `hooks.json` has it, run by `sh`. Waits for its worker."""
+def hook_command(event: str, entry: int = 0) -> str:
+    """The first command of one entry of `event` in `hooks.json`."""
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    command = hooks[event][0]["hooks"][0]["command"]
+    return hooks[event][entry]["hooks"][0]["command"]
+
+
+def hook_call(work: Work, event: str, payload: dict, entry: int = 0) -> tuple[float, str]:
+    """One Claude Code hook as `hooks.json` has it, run by `sh`. Waits for its worker."""
+    command = hook_command(event, entry)
     worker = {"Stop": "worker:copy", "SessionEnd": "worker:final"}.get(event)
     before = count_events(work, worker) if worker else 0
     body = {"cwd": str(work.clone), "hook_event_name": event, **payload}
@@ -387,6 +442,7 @@ def reset_clone(work: Work, base: str) -> None:
     (work.store / "index").mkdir(parents=True)
     shutil.copy(work.repo / "first-graph.db", work.store / "index" / "graph.db")
     run_process(work, ctx_cmd(work, "init"), work.clone)
+    settle_graph(work)
     git(work, work.clone, "add", "-f", ".wscontext/config.toml", "CLAUDE.md")
     git(work, work.clone, *no_hooks, "commit", "--quiet", "-m", "speed: wscontext setup")
 
@@ -555,6 +611,7 @@ def measure_commits(work: Work, target: Target, count: int,
             if sid not in git(work, work.clone, "log", "-1", "--format=%B"):
                 raise Fail("a commit with the Git hooks got no AI-Session trailer: the hooks did not run")
             wait_worker(work, "worker:git-checkpoint", checkpoints)
+            settle_graph(work)
         (with_hooks if hooked else without).walls.append(ms)
     entries = hooks_log(work)[start:]
     for hook in GIT_HOOKS:
@@ -604,6 +661,42 @@ def measure_hooks(work: Work, targets: list[Target], transcript: Path, runs: int
         if max(figure.walls) >= budget:
             figure.note += f" WARNING: longest whole process {max(figure.walls):.0f} ms"
     return list(figures.values())
+
+
+def measure_hint(work: Work, runs: int, failures: list[str]) -> Figure:
+    """The waiting `PostToolUse` hook on a plan, a new plan file and session each run, so that each
+    one is the run that gives the hint."""
+    graph = work.store / "index" / "graph.db"
+    planned = pick_planned(graph, work.clone, PLANNED)
+    if not planned:
+        raise Fail("no two files of the clone change together often enough: no plan would get a hint")
+    ctx_call(work, "map", *planned)  # untimed: the graph takes in the last commits
+    text = "# Plan\n\n" + "Change the behaviour and keep the other callers working.\n" * 100
+    text += "".join(f"- change `{path}`\n" for path in planned)
+    plans = Path(work.env["CLAUDE_CONFIG_DIR"]) / "plans"
+    plans.mkdir(parents=True, exist_ok=True)
+    figure = Figure("PlanHint hook (PostToolUse, waits)")
+    given = 0
+    start = len(hooks_log(work))
+    for i in range(runs):
+        plan = plans / f"speed-{i}.md"
+        plan.write_text(text, encoding="utf-8")
+        ms, out = hook_call(work, "PostToolUse", {
+            "session_id": f"speed-{uuid.uuid4().hex}", "permission_mode": "plan", "tool_name": "Write",
+            "tool_input": {"file_path": str(plan)}, "tool_response": {"success": True}}, entry=1)
+        settle_graph(work)
+        figure.walls.append(ms)
+        given += "files this plan does not name" in out
+    mine = [e for e in hooks_log(work)[start:] if e.get("event") == "PlanHint"]
+    budget = Config().hooks.time_budget_ms
+    figure.inner = [e.get("ms", 0) for e in mine]
+    failures += hook_failures("PlanHint hook", mine, runs, budget)
+    figure.note = f"(a hint in {given} of {runs}; {len(planned)} files named; budget {budget} ms)"
+    if given != runs:
+        failures.append(f"PlanHint hook: a hint in only {given} of {runs} runs")
+    if max(figure.walls) >= budget:
+        figure.note += f" WARNING: longest whole process {max(figure.walls):.0f} ms"
+    return figure
 
 
 def store_size(work: Work) -> str:
@@ -656,6 +749,7 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         commit_figures = measure_commits(work, targets[1 % len(targets)], args.commits, failures)
         print(f"Measuring the Claude Code hooks, {args.runs} times each ...", flush=True)
         hooks = measure_hooks(work, targets, transcript, args.runs, failures)
+        hooks.append(measure_hint(work, args.runs, failures))
         elapsed = time.monotonic() - started
     finally:
         if snapshot(git_dir) != before:
@@ -674,7 +768,8 @@ First graph build   {facts['seconds']:.1f} s (`ctx rebuild --graph`, built {fact
 Search by meaning   {'on' if semantic else 'OFF (no embedding model on this machine): `ctx find` matches words only'}
 
 Claude Code hooks (whole process: sh, the hooks.json command, launcher, Python; inside: the hook's
-own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude Code does not wait for PostToolUse.""")
+own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude Code does not wait for PostToolUse;
+it does wait for PlanHint, which runs only after a Markdown file is written.""")
     print("\n".join(figure_line(f) for f in hooks))
     print("\nCommits (whole `git commit`; the checkpoint worker it starts is detached and not timed)")
     print("\n".join(figure_line(f) for f in commit_figures))

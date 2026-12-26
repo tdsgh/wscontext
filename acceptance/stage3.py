@@ -182,7 +182,8 @@ def working_tree(acc: Acc) -> str:
 def unparsable(acc: Acc) -> str:
     repo = python_repo(acc, "bad")
     write(repo, "pkg/bad.py", "def broken(:\n    pass\n\n\ndef fine_zq():\n    return 1\n")
-    doc = mapped(acc, repo, "pkg/bad.py")
+    # the worker that the commit started may still hold the graph
+    doc = wait_for(lambda: code_complete(d := mapped(acc, repo, "pkg/bad.py")) and d, "a complete map")
     check("parse-errors" in doc["flags"] and "pkg/bad.py" in doc["note"], f"flags {doc['flags']}, note {doc.get('note')!r}")
     check("fine_zq" in [d["name"] for d in definitions(acc, repo, path="pkg/bad.py")],
           "the definitions the parser did find were dropped")

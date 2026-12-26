@@ -4,7 +4,7 @@
 #     acceptance/linux/run.sh [--platform linux/arm64|linux/amd64] [--suite-only]
 #
 # It tests the working tree as it is now. The containers get a read-only temporary folder with a
-# bundle of HEAD and the v0.7.0 tag, the uncommitted changes and the untracked files that Git does not ignore. The
+# bundle of HEAD and the v0.7.0 and v0.8.0 tags, the uncommitted changes and the untracked files that Git does not ignore. The
 # repository folder is never mounted, so its ignored files and its captured sessions stay out.
 # Needs Docker and a network. No Claude login is used and nothing is spent.
 set -eu
@@ -32,8 +32,8 @@ trap 'exit 130' INT TERM
 mkdir "$work/src" "$work/build" "$work/logs"
 
 cd "$root"
-# stage6.py runs the code of the v0.7.0 tag
-git bundle create --quiet "$work/src/repo.bundle" HEAD $(git symbolic-ref -q HEAD || :) v0.7.0
+# stage6.py runs the code of the v0.7.0 tag, stage7.py that of v0.8.0
+git bundle create --quiet "$work/src/repo.bundle" HEAD $(git symbolic-ref -q HEAD || :) v0.7.0 v0.8.0
 # files are copied as they are on disk, so their line endings are the working tree's
 git diff --name-only -z --no-renames --diff-filter=d HEAD > "$work/changed"
 git diff --name-only -z --no-renames --diff-filter=D HEAD > "$work/src/deleted"

@@ -36,6 +36,38 @@ def test_every_claude_hook_of_the_plugin_is_measured():
     assert set(sp.HOOK_EVENTS) == set(hooks)
 
 
+def test_the_measured_hint_is_the_waiting_entry_of_the_plugin():
+    assert sp.hook_command("PostToolUse", 1).endswith("hook PlanHint Write")
+
+
+def test_the_measured_plan_names_files_with_a_partner_it_leaves_out(tmp_path):
+    for name in ("a.py", "b.py", "c.py", "d.py", "notes.md"):
+        (tmp_path / name).write_text("x")
+    graph = tmp_path / "graph.db"
+    with closing(sqlite3.connect(graph)) as conn, conn:
+        conn.execute("CREATE TABLE cochange(a, b, count)")
+        conn.execute("CREATE TABLE cochange_commits(path, commits)")
+        # a-b and a-c are strong; d shares one commit, gone.py is no file, a document is never suggested
+        conn.executemany("INSERT INTO cochange VALUES(?, ?, ?)", [
+            ("a.py", "b.py", 3), ("a.py", "c.py", 3), ("a.py", "d.py", 1), ("d.py", "gone.py", 3),
+            ("d.py", "notes.md", 3)])
+        conn.executemany("INSERT INTO cochange_commits VALUES(?, ?)",
+                         [(p, 3) for p in ("a.py", "b.py", "c.py", "d.py", "gone.py", "notes.md")])
+    assert sp.pick_planned(graph, tmp_path, 5) == ["a.py"]  # b and c are what the hint is to name
+
+
+def test_a_started_graph_worker_is_waited_for(tmp_path, monkeypatch):
+    work = sp.Work(tmp_path, tmp_path, tmp_path / "clone", tmp_path, tmp_path, {}, "sh")
+    claim = work.store / "index" / "graph.worker"
+    claim.parent.mkdir(parents=True)
+    sp.settle_graph(work)  # no worker: nothing to wait for
+    claim.write_text("")
+    waited = []
+    monkeypatch.setattr(sp.time, "sleep", lambda seconds: (waited.append(seconds), claim.unlink(missing_ok=True)))
+    sp.settle_graph(work)
+    assert waited and not claim.exists()
+
+
 def test_a_timeout_in_the_hook_log_fails_although_the_hook_exited_zero():
     entries = [{"ok": True, "ms": 40}, {"ok": False, "ms": 2001, "error": "timeout after 2000 ms"}]
     [failure] = sp.hook_failures("Stop hook", entries, 2, 2000)

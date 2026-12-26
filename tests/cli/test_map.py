@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 
 import pytest
 
@@ -7,6 +9,7 @@ from conftest import run_git
 
 from wscontext.cli.output import DEFAULT_BUDGET_TOKENS, estimate_tokens
 from wscontext.history.branch import commit_paths
+from wscontext.store.locks import FileLock
 
 PROMPT = "add a retry to the fetcher"
 
@@ -257,6 +260,54 @@ def test_map_flags_busy_and_incomplete_from_the_refresh(pairs, capsys, monkeypat
         assert data["flags"] == [flag] and flag in data["note"]
         _, text, _ = pairs.ctx(capsys, "map", "src/app.py")
         assert flag in text
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_map_waits_for_a_first_build_by_another_process(pairs, capsys, started):
+    from wscontext.config import Config
+    from wscontext.graph import build, db
+    before = run_json(pairs, capsys, "map", "src/app.py")
+    db.remove(pairs.store)
+    lock = FileLock(db.lock_path(pairs.store), stale_after=60, timeout=0)
+    lock.__enter__()
+    if started:
+        db.connect(pairs.store).close()  # the file is there, still without content
+
+    def other() -> None:
+        time.sleep(0.5)
+        lock.__exit__(None, None, None)
+        build.refresh(pairs.store, Config())
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    after = run_json(pairs, capsys, "map", "src/app.py")
+    thread.join()
+    assert after["results"] == before["results"] != []
+
+
+def test_map_waits_for_a_short_refresh_by_another_process(pairs, capsys):
+    from wscontext.graph import db
+    run_json(pairs, capsys, "map", "src/app.py")
+    lock = FileLock(db.lock_path(pairs.store), stale_after=60, timeout=0)
+    lock.__enter__()
+    thread = threading.Timer(0.3, lock.__exit__, (None, None, None))
+    thread.start()
+    assert run_json(pairs, capsys, "map", "src/app.py")["flags"] == []
+    thread.join()
+    with FileLock(db.lock_path(pairs.store), stale_after=60, timeout=0):  # a long one
+        assert run_json(pairs, capsys, "map", "src/app.py")["flags"] == ["graph-busy"]
+
+
+def test_map_waits_for_a_first_build_no_longer_than_the_budget(pairs, capsys, fixed_values):
+    from wscontext.config import GraphConfig
+    from wscontext.graph import db
+    fixed_values(graph=GraphConfig(query_budget_ms=300))
+    db.remove(pairs.store)
+    with FileLock(db.lock_path(pairs.store), stale_after=60, timeout=0):
+        code, _, err = pairs.ctx(capsys, "map", "src/app.py")
+        assert code == 1 and "no code graph available" in err
+        db.connect(pairs.store).close()
+        assert run_json(pairs, capsys, "map", "src/app.py")["flags"] == ["graph-busy"]
 
 
 def test_map_refresh_gets_the_query_budget(pairs, capsys, fixed_values, monkeypatch):

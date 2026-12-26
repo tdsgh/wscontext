@@ -200,8 +200,15 @@ class Acc:
         return [line.strip() for line in out.splitlines() if line.strip()]
 
     def checkpoint(self, repo: Path, sha: str) -> Path:
-        return wait_for(lambda: (p := self.store(repo) / "records" / "checkpoints" / f"{sha}.json").exists() and p,
-                        f"checkpoint for {sha[:12]}")
+        try:
+            return wait_for(lambda: (p := self.store(repo) / "records" / "checkpoints" / f"{sha}.json").exists() and p,
+                            f"checkpoint for {sha[:12]}")
+        except Fail as e:
+            # without a trailer the commit hooks lost the link, else the worker did
+            log = self.store(repo) / "logs" / "hooks.jsonl"
+            runs = [line for line in (log.read_text(encoding="utf-8").splitlines() if log.exists() else [])
+                    if '"git:' in line or '"worker:' in line]
+            raise Fail(f"{e}; its trailers: {self.trailers(repo, sha)}; the last Git hook and worker runs: {runs[-8:]}")
 
     def session(self, repo: Path, sid: str) -> dict | None:
         found = self.ctx_json(repo, "sessions", "--full")["results"]
