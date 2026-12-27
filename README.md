@@ -94,6 +94,7 @@ Use `!`, or ask Claude. Each has `--help`.
 - `ctx why <file>:<line>`: the reason, commits and sessions behind the code.
 - `ctx find <words>`: search past sessions and the commits linked to them.
 - `ctx show <session-id>`: read one session.
+- `ctx after`: [documents to check](#check-documents-after-a-change).
 
 ### The reason in `ctx why`
 
@@ -144,6 +145,32 @@ get it again). [Settings](#settings) can turn it off.
 No hint comes if the plan names no files (documents aside), is not a Markdown
 file, the graph is not built yet, or no file matches strongly enough.
 
+## Check documents after a change
+
+`ctx after` lists Markdown files to check:
+
+```
+!ctx after
+!ctx after HEAD~3..HEAD
+```
+
+The first takes unpushed and uncommitted changes, and needs a remote branch. It
+lists documents that name a removed function, setting, option or file, then
+those naming a changed file. It skips changelogs, decision logs, roadmaps and
+archives, and can miss a document.
+
+### The commit notice
+
+When a commit removes a name documents still use, `git commit` says so:
+
+```
+wscontext: this commit removed names that documents still use.
+- docs/guide.md:12 `load_settings`
+Check these lines. All documents to check: ctx after 1a2b3c4
+```
+
+Each name comes once per document. Rebases, merges and cherry-picks give none.
+
 ## Privacy
 
 ### What is captured
@@ -158,6 +185,7 @@ Capture runs where you ran `ctx init`, or in a clone with a committed
   token counts, edited files.
 - Which commits belong to which session.
 - Logs of hook runs and of `ctx` calls, including search words.
+- Names in commit notices.
 
 Elsewhere the hooks record nothing. A `ctx` command there still keeps indexes and
 a log of your `ctx` calls, with search words, in `.git/wscontext/`.
@@ -188,9 +216,9 @@ you turn sharing on.
   ([below](#share-history-with-a-team)).
 - **Commit messages:** the `AI-Session:` line, an ID only, goes out with your
   own `git push`.
-- **What Claude reads:** `ctx` answers, the [plan hint](#the-plan-hint) and the
-  first-prompt brief (a note on past sessions matching your first prompt) join
-  your conversation and use a little Claude usage. wscontext makes no Claude
+- **What Claude reads:** `ctx` answers, the [plan hint](#the-plan-hint), the
+  [commit notice](#the-commit-notice) and the first-prompt brief (a note on past
+  sessions matching your first prompt) join your conversation and use a little Claude usage. wscontext makes no Claude
   calls.
 - **Downloads:** uv downloads Python and its packages, and
   [search by meaning](#search-by-meaning) downloads its model.
@@ -316,6 +344,7 @@ lists sessions, `ctx rebuild` rebuilds the indexes.
 - `[retrieval] prompt_brief`: `false` disables the first-prompt brief.
 - `[graph] exclude`: paths the code graph skips.
 - `[graph] plan_hint`: `false` disables the [plan hint](#the-plan-hint).
+- `[graph] commit_notice`: `false` disables the [commit notice](#the-commit-notice).
 
 ### Update to a newer version
 
@@ -328,6 +357,9 @@ claude plugin update wscontext@wscontext
 
 Restart Claude Code. Data and settings stay. **From 0.7.0**,
 read [CHANGELOG.md](CHANGELOG.md) first.
+
+With your own hooks folder (husky), run `!ctx doctor` for the
+[commit notice](#the-commit-notice).
 
 ## Known limits
 
@@ -344,7 +376,7 @@ read [CHANGELOG.md](CHANGELOG.md) first.
 
 ## Systems
 
-| System | 0.7.0 tested | 0.10.0 tested |
+| System | 0.7.0 tested | 0.11.0 tested |
 |---|---|---|
 | macOS, Apple silicon | yes | yes |
 | Linux (Debian container, ARM) | yes | yes |

@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.11.0 - unreleased
+
+wscontext now shows which documents to check after a change.
+
+### Action needed if you used 0.10.0
+
+[Update the plugin](README.md#update-to-a-newer-version). Nothing else is needed:
+you do not have to run any command. The update deletes no captured session or
+commit link.
+
+One exception: your repository keeps its Git hooks in its own folder, for
+example with husky. wscontext does not change hooks there, so the commit notice
+needs one changed line. Run `ctx doctor` in Claude Code. It shows what to do.
+
+### Added
+
+- **`ctx after`** ([README](README.md#check-documents-after-a-change)). It takes a
+  commit or a range. With nothing, it takes the commits that are not pushed and
+  the changes that are not committed. It lists documents that still name
+  something the change removed, and documents that name a changed file. Each list
+  shows at most 10 entries; `--limit`, `--full` and `--json` work as in the other
+  commands. It changes no file.
+- **A notice after a commit** ([README](README.md#the-commit-notice)). When a
+  commit removes a name that documents still use, the output of `git commit`
+  shows the document, the line and the name, at most 3 of them. It appears for
+  your commits and for Claude's.
+- A new setting, `[graph] commit_notice`, on by default. `false` turns the notice
+  off. It is also off if your settings file still has
+  `[retrieval] enabled = false`.
+- Claude is told to run `ctx after` when a change is finished.
+- `ctx stats` counts the commit notices, and counts `ctx after` as a lookup.
+- `ctx doctor` warns about a `post-commit` hook that throws the notice away.
+
+### Changed
+
+- **The `post-commit` hook now lets messages through.** A new Claude
+  Code session in a repository updates the hook file by itself. The first session
+  after the plugin update may still run the old version, so it can take a second
+  one. Until then, a commit there gives no notice.
+- If the plugin is gone, the `post-commit` hook ends without an error message.
+
+### Fixed
+
+- A session that was resumed while wscontext was still saving its end could lose
+  counts from that moment, such as tool calls and edited files, or have them
+  counted twice. The stored conversation was not affected.
+
+### Known limits
+
+- Only Markdown documents are checked. Changelogs, decision logs, roadmaps and
+  archives are left out, known by their file or folder name.
+- A removed name is missed when it is an ordinary word, unless the removed line
+  defines it, for example with `def` or `class`.
+- A document that describes something without naming it is not found.
+- There is no notice for a rebase, a merge or a cherry-pick, or when the check
+  takes too long. After a revert, or a commit that follows `git merge --squash`,
+  there can be one.
+
+### Systems
+
+0.11.0 is not tested on Windows.
+
 ## 0.10.0 - 2026-12-26
 
 `ctx why` now starts with the reason behind a commit, in your own words.

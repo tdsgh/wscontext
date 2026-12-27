@@ -38,6 +38,11 @@ large repository. It works in a throwaway clone under `~/.cache/wscontext-speed`
 (`--work` changes that) and never writes to the given repository. `--clone`
 downloads once. It spends no API usage. Run nothing else at the same time.
 
+Two lines time the commit notice: commits that each remove a function that a
+document names, with `graph.commit_notice` on and off in turn. The run fails when
+a commit with the setting on gives no notice, when one with it off gives one, or
+when the notice adds over 0.1 seconds at the median.
+
 ### Search quality
 
 ```bash
@@ -70,6 +75,20 @@ The clones stay in `~/.cache/wscontext-map-replay` (`--work` changes that). It
 needs the Git history of this repository, not a shallow clone. It uses no network
 and spends no API usage. Run it after a change to a ranking value in
 `src/wscontext/graph/rank.py`.
+
+### Removed names
+
+```bash
+.venv/bin/python acceptance/document_replay.py
+.venv/bin/python acceptance/document_replay.py --repo <path-to-another-clone>
+```
+
+It runs the removed-name search of the commit notice and `ctx after` on every
+commit up to `HEAD`. It prints each find, and whether a later commit took the
+name out of the document. It exits 1 when fewer than 90% of the finds were taken
+out ([the limit](wscontext-phase-9.md#12-acceptance)). With `--repo` it prints
+the results for another clone and applies no limit. It needs the Git history, not
+a shallow clone. It uses no network and spends no API usage.
 
 ### Reason check
 
