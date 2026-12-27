@@ -72,7 +72,7 @@ Each one works fully without the other. Together they are more useful.
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
 | 9 | After the change | Which documents to check after a change. No list of decisions | Released as 0.11.0 |
-| 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
+| 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Requirements reviewed |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
 
 Each stage can be used on its own. Later stages may change or be dropped when
@@ -376,19 +376,21 @@ wscontext is installed and is skipped without a message when it is not.
 
 | Kit step | What it asks wscontext |
 |---|---|
-| Roadmap | Past ideas and postponed items |
-| Feature description | Was this discussed or rejected before? |
-| Build plan | The change map. Each strong suggestion is added to the plan or marked as not affected, with the reason |
-| Parallel steps | Do the two steps touch connected files? |
-| After each work package | Documents that name something removed |
-| Docs step | Documents to check. wscontext lists no decisions (→ ADR-108 in [adr.md](adr.md)) |
+| Review of a build plan | The change map. Each strong suggestion is added to the plan or marked as not affected, with the reason |
+| End of a stage, before and after the docs step | Documents to check. wscontext lists no decisions (→ ADR-108 in [adr.md](adr.md)) |
 
 The build-plan template asks for the list of files each step expects to change.
+Steps that list the same file do not run at the same time. This works without
+wscontext too.
+
+**Left out after trials on 2026-12-27:** a search in past sessions for a roadmap or
+a feature description, the change map for parallel steps, and a check of the
+documents after each work package. The numbers are in the stage document.
 
 **Gate:** the kit's full flow runs on a small feature with wscontext installed
 and without it. Without it, nothing fails and nothing is mentioned.
 
-The build-plan row can be tried as soon as stage 7 has a working command.
+**Requirements:** [wscontext-phase-10.md](wscontext-phase-10.md), reviewed 2026-12-27.
 
 ## Stage 11 — Proof
 
