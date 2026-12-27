@@ -79,8 +79,8 @@ sessions already running.
   `hook` and `git-hook` calls and prints an error otherwise. The stable launcher
   `ctx init` writes is an `sh` script that starts `bin/ctx`
   (src/wscontext/githooks/install.py:24-31, src/wscontext/cli/init.py:53-56).
-  → ADR-070. For `git-hook post-commit` it ends without a word when the plugin is
-  gone (→ ADR-106).
+  → ADR-070. For a `git-hook` call it ends without a word when the plugin is gone
+  (→ ADR-106).
 - **Supported systems.** macOS on Apple silicon, Linux, and Windows 11, where
   Git for Windows is required. Search by meaning needs macOS 14 or later there,
   and exists for Apple silicon, Linux on x86_64 and ARM, and Windows on x86_64,

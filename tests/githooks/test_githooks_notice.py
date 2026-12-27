@@ -354,7 +354,7 @@ def data(documented, tmp_path):
 
 
 @pytest.mark.parametrize("plugin", ["gone", "not executable", "no record"])
-def test_a_commit_is_silent_when_the_plugin_is_gone(documented, data, tmp_path, plugin):
+def test_a_commit_and_a_push_are_silent_when_the_plugin_is_gone(documented, data, tmp_path, plugin):
     if plugin == "not executable":
         (tmp_path / "gone" / "bin").mkdir(parents=True)
         (tmp_path / "gone" / "bin" / "ctx").write_text("no program\n")
@@ -363,13 +363,14 @@ def test_a_commit_is_silent_when_the_plugin_is_gone(documented, data, tmp_path, 
     stable = write_stable_launcher(data)
     install(documented, stable)
     write(documented, {"a.py": "x = 0\n"})
+    git_run(tmp_path, "init", "-q", "--bare", "remote.git")
     # the other hooks throw their error output away
-    done = git_run(documented, "commit", "-q", "-m", "change")
-    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
-    # any other call says what is wrong, as before
-    for args in (["git-hook", "pre-push"], ["why", "a.py"]):
-        other = subprocess.run([*script_command(stable), *args], capture_output=True, text=True)
-        assert other.returncode != 0 and other.stderr
+    for args in (["commit", "-q", "-m", "change"], ["push", "-q", str(tmp_path / "remote.git"), "HEAD"]):
+        done = git_run(documented, *args)
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    # a command says what is wrong, as before
+    other = subprocess.run([*script_command(stable), "why", "a.py"], capture_output=True, text=True)
+    assert other.returncode != 0 and other.stderr
 
 
 def test_a_session_start_renews_the_stable_launcher_of_0_10_0(documented, data):

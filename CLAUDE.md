@@ -58,7 +58,8 @@ it instead of restating them — `→ ADR-0NN` refers to
 - No POSIX-only calls in application code; shell stays in the plugin launchers
   (`bin/ctx`, `bin/ctx.cmd`), the stable launcher `ctx init` writes and the
   Git-hook shims (→ ADR-020, ADR-022).
-- Put launcher logic in `bin/ctx` only. `bin/ctx.cmd` only finds Git's `sh` and
+- Put launcher logic in `bin/ctx` only, except the plugin-gone test in the
+  stable launcher (→ ADR-106). `bin/ctx.cmd` only finds Git's `sh` and
   hands over to `bin/ctx` (→ ADR-070).
 
 ## Test gates

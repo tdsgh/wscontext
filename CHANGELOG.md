@@ -39,7 +39,9 @@ needs one changed line. Run `ctx doctor` in Claude Code. It shows what to do.
   Code session in a repository updates the hook file by itself. The first session
   after the plugin update may still run the old version, so it can take a second
   one. Until then, a commit there gives no notice.
-- If the plugin is gone, the `post-commit` hook ends without an error message.
+- If the plugin is gone but its Git hooks are still there, a commit and a push
+  print no error message. The README says
+  [how to clean up](README.md#if-you-removed-the-plugin-first).
 
 ### Fixed
 

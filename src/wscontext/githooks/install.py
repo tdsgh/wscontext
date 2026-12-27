@@ -22,13 +22,13 @@ PRINTING_HOOKS = frozenset({"post-commit", "pre-push"})
 # How the `post-commit` shim up to 0.10.0 ran wscontext, with its stderr thrown away.
 SILENT = b'git-hook post-commit "$@" </dev/null >/dev/null 2>&1; fi'
 # The stable launcher that `ctx init` writes, up to 0.10.0 and now. A plugin that is gone is no
-# error of a commit, and `post-commit` prints since 0.11.0: that call ends without a word.
+# error of a commit or a push: a Git hook then ends without a word.
 OLD_STABLE_LAUNCHER = (
     b'#!/bin/sh\n'
     b'# wscontext stable launcher: forwards to the plugin launcher named in ../plugin-root, which every launcher run refreshes.\n'
     b'd=$(cd "$(dirname "$0")/.." && pwd); exec "$(cat "$d/plugin-root")/bin/ctx" --plugin-data "$d" "$@"\n')
 STABLE_LAUNCHER = OLD_STABLE_LAUNCHER.replace(b'exec ', (
-    b'[ "$1 $2" = "git-hook post-commit" ] && [ ! -x "$(cat "$d/plugin-root" 2>/dev/null)/bin/ctx" ] && exit 0\nexec '))
+    b'[ "$1" = git-hook ] && [ ! -x "$(cat "$d/plugin-root" 2>/dev/null)/bin/ctx" ] && exit 0\nexec '))
 # the launcher in a shim, as `_quote` writes it
 SHIM_LAUNCHER = re.compile(rb"""\bl='((?:[^']|'\\'')*)'; if""")
 CHAINED_SUFFIX = ".pre-wscontext"

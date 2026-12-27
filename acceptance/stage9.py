@@ -57,7 +57,7 @@ NOTICE_FOOT = re.compile(r"Check these lines(?: and \d+ more)?\. All documents t
 # the redirect of the `post-commit` file of 0.10.0, and what a session start makes of it
 OLD_REDIRECT = b'git-hook post-commit "$@" </dev/null >/dev/null 2>&1; fi'
 NEW_REDIRECT = b'git-hook post-commit "$@" </dev/null >/dev/null; fi'
-LAUNCHER_GUARD = b'"git-hook post-commit"'
+LAUNCHER_GUARD = b'[ "$1" = git-hook ]'
 PAID_MODEL = "haiku"
 FUNCTION = "round_invoice_total"
 TOTALS = f"def {FUNCTION}(rows):\n    return round(sum(rows), 2)\n\n\ndef keep_rows(rows):\n    return list(rows)\n"

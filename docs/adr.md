@@ -1973,19 +1973,24 @@ and only its redirect (src/wscontext/githooks/install.py:137-152).
 
 **Guardrail.** Do not edit a hook file that has no wscontext mark.
 
-### ADR-106 — The stable launcher ends a `post-commit` call without a word when the plugin is gone
+### ADR-106 — The stable launcher ends a Git-hook call without a word when the plugin is gone
 
-**Decision.** The stable launcher exits 0, and prints nothing, for
-`git-hook post-commit` when the plugin's `bin/ctx` is not there
+**Decision.** The stable launcher exits 0, and prints nothing, for every
+`git-hook` call when the plugin's `bin/ctx` is not there
 (src/wscontext/githooks/install.py:24-31). This is one test in a launcher, an
 exception to the guardrail of ADR-022.
 
 **Implications.**
-- Without it, a removed plugin would make every commit print shell errors, because
-  `post-commit` lets stderr through (→ ADR-104).
-- Every other call goes to the plugin launcher as before.
+- Uninstalling the plugin does not remove the Git hooks. `ctx uninstall` does, in
+  each repository.
+- A default uninstall also deletes the launcher, and the hook files then do
+  nothing. The test is for a launcher that stayed, for example after
+  `claude plugin uninstall --keep-data`.
+- Without it, every commit and every push would print shell errors then, because
+  `post-commit` and `pre-push` let stderr through (→ ADR-104).
+- Every other call goes to the plugin launcher and reports the error.
 - `ctx init` writes this launcher. A session start replaces a launcher that is
-  byte for byte the old one.
+  byte for byte the one of 0.10.0.
 
 **Guardrail.** The launcher holds this one test and no other logic.
 

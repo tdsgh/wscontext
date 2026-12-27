@@ -10,7 +10,7 @@ It is history. When it disagrees with your code or documents, they win.
 
 - Git, and Claude Code with plugin support.
 - [uv](https://docs.astral.sh/uv/), a Python package manager.
-- macOS on Apple silicon, Linux, or Windows 11 with
+- Mac (Apple silicon), Linux, or Windows 11 with
   [Git for Windows](https://git-scm.com/download/win). See [Systems](#systems).
 
 ## Install and get a first answer
@@ -82,18 +82,18 @@ turns capture on for this clone and adds Git hooks (scripts Git runs); your own
 hooks still run first. For hooks outside `.git/`, it prints lines to add by hand.
 It builds the code graph in the background.
 
-A commit message gets an `AI-Session: <id>` line for the session that made the
-commit, and for each session with an uncommitted edit to a file in it, also when
-you commit outside Claude Code. Talk alone gives no link.
+A commit message gets a line `AI-Session: <id>` for the session that made the
+commit, and for each session whose edits are in it. This also works when you
+commit outside Claude Code.
 
 ## Everyday commands
 
 Use `!`, or ask Claude. Each has `--help`.
 
-- `ctx init`: set up this repository.
 - `ctx why <file>:<line>`: the reason, commits and sessions behind the code.
 - `ctx find <words>`: search past sessions and the commits linked to them.
 - `ctx show <session-id>`: read one session.
+- `ctx map <file>`: [what else a change touches](#see-what-else-a-change-touches).
 - `ctx after`: [documents to check](#check-documents-after-a-change).
 
 ### The reason in `ctx why`
@@ -111,6 +111,11 @@ An answer to Claude comes with its question. No model rewords it. Limits:
 - It may be about another file or line of the commit.
 - You may have changed your mind later.
 
+### The first-prompt brief
+
+With your first prompt in a session, Claude may get a short note on up to 3 past
+sessions that match it. [Settings](#settings) can turn it off.
+
 ## See what else a change touches
 
 Give `ctx map` the files you expect to change:
@@ -127,8 +132,8 @@ your files:
 [test tests/test_login.py] imports `src/login.py` and calls `check()`
 ```
 
-Here "its" means `login.py`. Open a suggested file before you rely on it.
-`ctx map` takes files, not folders.
+So 9 commits changed `login.py`, and 6 of them also changed `auth.py`. Open a
+suggested file before you rely on it. `ctx map` takes files, not folders.
 
 The code graph updates itself. It reads imports and calls in Python, TypeScript,
 JavaScript and Rust.
@@ -154,8 +159,10 @@ file, the graph is not built yet, or no file matches strongly enough.
 !ctx after HEAD~3..HEAD
 ```
 
-The first takes unpushed and uncommitted changes, and needs a remote branch. It
-lists documents that name a removed function, setting, option or file, then
+Without a range, it looks at what you have not pushed or not committed. For this,
+your branch must follow a remote branch.
+
+It lists documents that name a removed function, setting, option or file, then
 those naming a changed file. It skips changelogs, decision logs, roadmaps and
 archives, and can miss a document.
 
@@ -180,7 +187,7 @@ Capture runs where you ran `ctx init`, or in a clone with a committed
 
 - The session transcript: your prompts, Claude's replies, tool calls and results,
   including files that Claude read and the work of subagents (helper agents).
-- A session in which you run `ctx init` is copied whole.
+- If you run `ctx init` in a running session, the part before it is saved too.
 - Facts about the session: your Git email or name, branch, folder path, times,
   token counts, edited files.
 - Which commits belong to which session.
@@ -192,7 +199,8 @@ a log of your `ctx` calls, with search words, in `.git/wscontext/`.
 
 ### What is masked
 
-Stores and logs show known secret shapes as `[REDACTED:<name>]`:
+Before wscontext saves anything, it replaces secrets that it recognizes with
+`[REDACTED:<name>]`:
 
 - private keys;
 - AWS, Google, GitHub, GitLab, Slack, `Bearer` and JSON Web Tokens;
@@ -216,10 +224,10 @@ you turn sharing on.
   ([below](#share-history-with-a-team)).
 - **Commit messages:** the `AI-Session:` line, an ID only, goes out with your
   own `git push`.
-- **What Claude reads:** `ctx` answers, the [plan hint](#the-plan-hint), the
-  [commit notice](#the-commit-notice) and the first-prompt brief (a note on past
-  sessions matching your first prompt) join your conversation and use a little Claude usage. wscontext makes no Claude
-  calls.
+- **What Claude reads:** `ctx` answers, the
+  [first-prompt brief](#the-first-prompt-brief), the [plan hint](#the-plan-hint)
+  and the [commit notice](#the-commit-notice) join your conversation and
+  use a little Claude usage. wscontext makes no Claude calls.
 - **Downloads:** uv downloads Python and its packages, and
   [search by meaning](#search-by-meaning) downloads its model.
 
@@ -271,18 +279,24 @@ deleted objects from Git at once.
 
 ### Remove the plugin
 
-Run `ctx uninstall` in **each** repository, close Claude Code, then **in a
-terminal**:
+If you added [search by meaning](#search-by-meaning), run `!ctx meaning remove`
+first; it says where the model is. Run `ctx uninstall` in **each** repository,
+close Claude Code, then **in a terminal**:
 
 ```bash
 claude plugin uninstall wscontext@wscontext
 claude plugin marketplace remove wscontext
 ```
 
-What stays: data you did not delete, committed files, uv's cache,
-`~/.claude/plugins/cache/wscontext/`, and the search-by-meaning model
-(`models--Qdrant--bge-small-en-v1.5-onnx-Q` and a large file in `blobs`, in
-`~/.cache/huggingface/hub/`).
+What stays: data you did not delete, committed files, uv's cache, the model until
+you delete it, and for a while Claude Code's copy of the plugin.
+
+### If you removed the plugin first
+
+Git still works, but the Git hooks and the `CLAUDE.md` block stay. To clean up,
+[install the plugin](#install-and-get-a-first-answer) again. In each repository
+run `!ctx init`, close Claude Code, and
+[remove wscontext](#remove-wscontext-from-a-repository). Then remove the plugin.
 
 ## Special cases
 
@@ -319,7 +333,7 @@ repositories:
 ```
 
 It downloads up to 65 MB of packages and a 67 MB model, and survives updates.
-It needs macOS 14+ on Apple silicon or Linux (not Alpine); Windows is untested.
+Systems: Mac (Apple silicon, macOS 14+), Linux (not Alpine). Windows: not tested.
 `!ctx meaning remove` removes it.
 
 ### Import past work
@@ -332,7 +346,7 @@ decline them. Claude Code deletes transcripts after 30 days by default.
 `ctx stats` shows whether it works, `ctx doctor` checks the setup, `ctx sessions`
 lists sessions, `ctx rebuild` rebuilds the indexes.
 
-### Settings
+## Settings
 
 `.wscontext/config.toml` has:
 
@@ -346,7 +360,7 @@ lists sessions, `ctx rebuild` rebuilds the indexes.
 - `[graph] plan_hint`: `false` disables the [plan hint](#the-plan-hint).
 - `[graph] commit_notice`: `false` disables the [commit notice](#the-commit-notice).
 
-### Update to a newer version
+## Update to a newer version
 
 **In a terminal:**
 
@@ -355,11 +369,8 @@ claude plugin marketplace update wscontext
 claude plugin update wscontext@wscontext
 ```
 
-Restart Claude Code. Data and settings stay. **From 0.7.0**,
-read [CHANGELOG.md](CHANGELOG.md) first.
-
-With your own hooks folder (husky), run `!ctx doctor` for the
-[commit notice](#the-commit-notice).
+Restart Claude Code. Data and settings stay. [CHANGELOG.md](CHANGELOG.md) says
+if a version needs anything else from you.
 
 ## Known limits
 
@@ -368,7 +379,6 @@ With your own hooks folder (husky), run `!ctx doctor` for the
 - A link can be wrong after a thrown-away change, an aborted rebase or merge, or
   a conflict solved during `git am` or `cherry-pick`. `git reset --soft` or a very
   busy computer can lose a link.
-- With several clones, a shared session can keep an older copy after an update.
 - A new or renamed file has little history, so `ctx map` and the hint say little
   about it.
 - Only one developer has used wscontext, sharing included. It is not proven to
@@ -376,18 +386,14 @@ With your own hooks folder (husky), run `!ctx doctor` for the
 
 ## Systems
 
-| System | 0.7.0 tested | 0.11.0 tested |
-|---|---|---|
-| macOS, Apple silicon | yes | yes |
-| Linux (Debian container, ARM) | yes | yes |
-| Windows 11, Intel | yes | no |
-| Mac with an Intel processor | no | no |
-| Windows on ARM | no | no |
+- Tested with 0.11.0: Mac (Apple silicon), Linux (ARM, Debian container).
+- Last tested with 0.7.0: Windows 11 (Intel).
+- Not tested: Mac (Intel), Windows (ARM).
 
-With 0.7.0, on a large public repository (32,000 commits), each commit was about
-half a second slower.
+In a very large repository (32,000 commits), a commit is about 0.5 sec slower.
 
-## Developing wscontext
+## More
 
-See [docs/developing.md](docs/developing.md) and
+[What wscontext does](docs/what-wscontext-does.md) describes each feature in more
+detail. To work on wscontext, see [docs/developing.md](docs/developing.md) and
 [docs/architecture.md](docs/architecture.md). License: [MIT](LICENSE).
