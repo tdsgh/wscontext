@@ -139,6 +139,7 @@ class Acc:
     budget: float
     env: dict[str, str]
     extra: tuple[str, ...] = ()  # opt-in claude flags appended to every headless call
+    limit: float = CLAUDE_TIMEOUT  # seconds one headless call may take
 
     @property
     def commit(self) -> str:
@@ -249,10 +250,10 @@ class Acc:
 
     def claude_finish(self, sid: str, proc: subprocess.Popen, run: str) -> Claude:
         try:
-            proc.wait(timeout=CLAUDE_TIMEOUT)
+            proc.wait(timeout=self.limit)
         except subprocess.TimeoutExpired:
             proc.kill()
-            raise Fail(f"claude -p ran longer than {CLAUDE_TIMEOUT}s")
+            raise Fail(f"claude -p ran longer than {self.limit}s")
         out = Path(f"{run}.out").read_text()
         err = Path(f"{run}.err").read_text()
         tools, result = [], {}

@@ -234,11 +234,13 @@ def test_figures_from_a_transcript_count_returned_calls_with_the_subagents(tmp_p
         result("1"), result("2"), result("3", failed=True), result("4"), result("5", agent="a1"),
         assistant(call("6", "Read"), ts="2026-11-11T10:02:30Z", mid="m2")])  # no result: the session was cut off
     jsonl(tmp_path / "s" / "subagents" / "agent-a1.jsonl", [
+        asked() | {"isSidechain": True},  # an agent's file starts with its task
         assistant(call("7", "Read"), usage=usage, side=True), result("7", side=True)])
     found = bm.figures(*bm.read_transcript(path))
     assert found == {"prompts": 1, "tool_calls": 5, "search": 1, "read": 1, "edit": 1, "shell": 0, "other": 2,
                      "tool_kinds": {"search": 1, "ctx": 1, "edit": 1, "agent": 1, "read": 1},
-                     "ctx": 2, "ctx_calls": {"find": 1, "why#name": 1}, "tokens": 1350, "output_tokens": 50,
+                     "ctx": 2, "ctx_calls": {"find": 1, "why#name": 1}, "tokens": 1350,
+                     "tokens_with_agents": 2700, "output_tokens": 50,
                      "token_kinds": {"input": 100, "output": 50, "cache_read": 1000, "cache_creation": 200},
                      "seconds": 150.0}
 

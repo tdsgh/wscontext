@@ -1,6 +1,6 @@
 """Replays the change map on finished steps of this repository (docs/hist/wscontext-phase-7.md §13).
 
-    .venv/bin/python acceptance/map_replay.py [--work DIR]
+    .venv/bin/python acceptance/map_replay.py [--work DIR] [--repo DIR --steps FILE]
 
 Not part of the offline suite. No Claude Code session, no API usage, no network.
 
@@ -17,6 +17,10 @@ It prints one line for each step, then the four results for all steps, the steps
 chosen on, the older steps and the steps of stage 6. Only the results for all steps have limits; it
 exits 1 when one is not met. The clones stay under `--work` (default `~/.cache/wscontext-map-replay`)
 for the next run; each graph is built again.
+
+With `--repo` and `--steps` it replays the steps of another repository, cloned from `DIR`, and prints
+the four results for all of them without a limit. `FILE` is written like `eval/map/steps.toml`,
+without `trial`.
 """
 
 import argparse
@@ -57,11 +61,11 @@ class Replayed:
     hint: Score
 
 
-def prepare(step: dict, work: Path) -> StorePaths:
+def prepare(step: dict, work: Path, repo: Path | None = None) -> StorePaths:
     """A clone at the parent of the step's commit, with a new graph."""
     clone = work / step["commit"]
     if not (clone / ".git").is_dir():
-        git("clone", "-q", "--no-checkout", str(ROOT), str(clone), cwd=work)
+        git("clone", "-q", "--no-checkout", str(repo or ROOT), str(clone), cwd=work)
     git("checkout", "-q", "--force", "--detach", step["commit"] + "^", cwd=clone)
     store = StorePaths.resolve(clone)
     build.rebuild(store, Config())
@@ -89,8 +93,8 @@ def measure(step: dict, store: StorePaths) -> Replayed:
                     score((s.path for s in found.strong), missed, min(len(missed), HINT_FILES)))
 
 
-def replay(step: dict, work: Path) -> Replayed:
-    return measure(step, prepare(step, work))
+def replay(step: dict, work: Path, repo: Path | None = None) -> Replayed:
+    return measure(step, prepare(step, work, repo))
 
 
 def results(replayed: list[Replayed]) -> list[tuple[int, int]]:
@@ -106,26 +110,35 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--work", type=Path, default=Path.home() / ".cache" / "wscontext-map-replay",
                         help="where the clones are kept")
+    parser.add_argument("--repo", type=Path, help="another repository, with --steps; no limit")
+    parser.add_argument("--steps", type=Path, help="its finished steps, with --repo")
     args = parser.parse_args(argv)
+    if (args.repo is None) != (args.steps is None):
+        parser.error("--repo and --steps go together")
+    repo = args.repo.resolve() if args.repo else None
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    steps = tomllib.loads(STEPS.read_text(encoding="utf-8"))["step"]
+    steps = tomllib.loads((args.steps or STEPS).read_text(encoding="utf-8"))["step"]
     with ProcessPoolExecutor() as pool:
-        replayed = list(pool.map(replay, steps, [work] * len(steps)))
+        replayed = list(pool.map(replay, steps, [work] * len(steps), [repo] * len(steps)))
     for step, r in zip(steps, replayed):
         print(f"{step['commit'][:8]}  {step['plan']} {step['step']}: named {len(step['named'])}, "
               f"missed {r.missed}; map {r.map.right} right of {r.map.shown}, counts {r.map.counted}; "
               f"hint {r.hint.right} right of {r.hint.shown}, counts {r.hint.counted}")
 
-    groups = (("all", lambda s: True), ("trial", lambda s: s["trial"]),
-              ("older", lambda s: s["plan"] != "stage 6"), ("stage 6", lambda s: s["plan"] == "stage 6"))
+    groups = [("all", lambda s: True)]
+    if repo is None:
+        groups += [("trial", lambda s: s["trial"]), ("older", lambda s: s["plan"] != "stage 6"),
+                   ("stage 6", lambda s: s["plan"] == "stage 6")]
     for name, belongs in groups:
         part = [r for step, r in zip(steps, replayed) if belongs(step)]
         print(f"\n{name}: {len(part)} steps")
         for (label, limit), (right, of) in zip(LIMITS, results(part)):
             share = f"{right / of:.1%}" if of else "-"
             print(f"  {label:33} {share:>6} ({right} of {of})"
-                  + (f", limit {limit:.0%}" if name == "all" else ""))
+                  + (f", limit {limit:.0%}" if name == "all" and repo is None else ""))
+    if repo is not None:
+        return 0
     low = [label for (label, limit), (right, of) in zip(LIMITS, results(replayed))
            if right < limit * of]
     if low:

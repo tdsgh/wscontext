@@ -8,3 +8,6 @@ eval/alpha/
 
 # names of private repositories, for acceptance/stage5.py no_private_names: stays local
 acceptance/private-names.txt
+
+# the stage 11 proof: tasks, tests, answers, session copies and reports stay local
+eval/proof/

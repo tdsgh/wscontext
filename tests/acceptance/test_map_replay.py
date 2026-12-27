@@ -86,6 +86,31 @@ def test_one_result_under_its_limit_fails(monkeypatch, tmp_path, capsys, map_sco
     assert capsys.readouterr().err == f"\nFAIL: under the limit: {label}\n"
 
 
+def test_another_repository_with_its_own_steps_is_printed_without_a_limit(git_repo, tmp_path,
+                                                                          capsys):
+    for _ in range(3):
+        commit(git_repo, "a.py", "b.py")
+    sha = commit(git_repo, "a.py", "b.py", "c.py")
+    steps = tmp_path / "steps.toml"
+    steps.write_text(f'[[step]]\nplan = "p"\nstep = "WP1"\ncommit = "{sha}"\nnamed = ["a.py"]\n')
+
+    assert mr.main(["--repo", str(git_repo), "--steps", str(steps),
+                    "--work", str(tmp_path / "work")]) == 0
+
+    out = capsys.readouterr()
+    assert "p WP1: named 1, missed 1; map 1 right of 1" in out.out
+    assert [line for line in out.out.splitlines() if line.endswith("steps")] == ["all: 1 steps"]
+    assert "limit" not in out.out and out.err == ""
+
+
+@pytest.mark.parametrize("alone", ["--repo", "--steps"])
+def test_a_repository_and_its_steps_go_together(tmp_path, capsys, alone):
+    with pytest.raises(SystemExit) as refused:
+        mr.main([alone, str(tmp_path), "--work", str(tmp_path / "work")])
+    assert refused.value.code == 2
+    assert "--repo and --steps go together" in capsys.readouterr().err
+
+
 def test_every_step_of_the_set_names_three_files_and_a_full_commit_id():
     steps = tomllib.loads(mr.STEPS.read_text(encoding="utf-8"))["step"]
     assert len({s["commit"] for s in steps}) == len(steps)

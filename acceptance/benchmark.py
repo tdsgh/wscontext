@@ -386,13 +386,13 @@ def claude_result(run: str | None) -> dict:
     return found
 
 
-def read_transcript(path: Path) -> tuple[ParsedTranscript, list[ToolUse]]:
-    """A session's parsed transcript, and its tool calls with those of its subagents."""
+def read_transcript(path: Path) -> tuple[ParsedTranscript, list[ToolUse], list[ParsedTranscript]]:
+    """A session's parsed transcript, its tool calls with those of its subagents, and the subagents' transcripts."""
     adapter = ClaudeCodeAdapter()
     main = adapter.parse(path)
     check(main.supported, f"the adapter does not support transcript version {main.format_version}")
     uses = adapter.tool_uses(path)
-    refs, seen = list(main.subagents), set()
+    refs, seen, agents = list(main.subagents), set(), []
     while refs:
         ref = refs.pop(0)
         if ref.agent_id in seen:
@@ -400,13 +400,15 @@ def read_transcript(path: Path) -> tuple[ParsedTranscript, list[ToolUse]]:
         seen.add(ref.agent_id)
         check(ref.path, f"no transcript of subagent {ref.agent_id}")
         uses += adapter.tool_uses(ref.path, sidechain=True)
-        refs += adapter.parse(ref.path, sidechain=True).subagents
-    return main, uses
+        agents.append(adapter.parse(ref.path, sidechain=True))
+        refs += agents[-1].subagents
+    return main, uses, agents
 
 
-def figures(main: ParsedTranscript, uses: list[ToolUse]) -> dict:
+def figures(main: ParsedTranscript, uses: list[ToolUse], agents: list[ParsedTranscript]) -> dict:
     """The per-session figures, by the rules of the store's session record: a tool call counts when
-    it returned without an error, subagents' included; tokens and seconds are the main session's."""
+    it returned without an error, subagents' included; tokens and seconds are the main session's.
+    `tokens_with_agents` adds the subagents' tokens; the report of this script does not show it."""
     kinds = dict.fromkeys(GROUPS + ("other",), 0)
     tool_kinds: dict[str, int] = {}
     ctx_calls: dict[str, int] = {}
@@ -424,11 +426,14 @@ def figures(main: ParsedTranscript, uses: list[ToolUse]) -> dict:
     for turn in main.turns:
         for key, n in (turn.tokens or {}).items():
             tokens[key] = tokens.get(key, 0) + n
+    of_agents = [n for a in agents for turn in a.turns for n in (turn.tokens or {}).values()]
     times = [t for turn in main.turns if (t := duration(turn)) is not None]
     return {"prompts": len(main.turns), "tool_calls": sum(kinds.values()), **kinds, "tool_kinds": tool_kinds,
             "ctx": sum(ctx_calls.values()), "ctx_calls": ctx_calls,
-            "tokens": sum(tokens.values()) if tokens else None, "output_tokens": tokens.get("output"),
-            "token_kinds": tokens or None, "seconds": sum(times) if times else None}
+            "tokens": sum(tokens.values()) if tokens else None,
+            "tokens_with_agents": sum([*tokens.values(), *of_agents]) if tokens or of_agents else None,
+            "output_tokens": tokens.get("output"), "token_kinds": tokens or None,
+            "seconds": sum(times) if times else None}
 
 
 def run_session(acc: Acc, subject: Subject, task: Task, arm: str, n: int, guard: list[Path]) -> dict:
@@ -460,8 +465,8 @@ def run_session(acc: Acc, subject: Subject, task: Task, arm: str, n: int, guard:
     try:
         path = next(projects_dir().glob(f"*/{sid}.jsonl"), None)
         check(path, f"no transcript of session {sid} under {projects_dir()}")
-        main, uses = read_transcript(path)
-        row.update(figures(main, uses), reached=reached(uses, guard, sid))
+        main, uses, agents = read_transcript(path)
+        row.update(figures(main, uses, agents), reached=reached(uses, guard, sid))
     except Fail as e:
         errors.append(f"no session figures: {e}")
     row["error"] = "; ".join(filter(None, errors)) or None

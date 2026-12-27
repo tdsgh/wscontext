@@ -1,2 +1,9 @@
 # Commits of this repository that lose every link under the new rule, and why that is right.
 d07b74f8 made on 2026-11-02, before the linked session began
+03b18815 made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+82c306cc made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+cfd551a8 made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+d428df2a made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+b27cad98 made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+783789d0 made by a script file, so the replay sees no `git commit` in the call; the link of today is right
+698f3fea made by a script file, so the replay sees no `git commit` in the call; the link of today is right
