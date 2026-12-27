@@ -1,4 +1,4 @@
-"""Stage-9 acceptance run: docs/wscontext-phase-9.md §4, §5, §8, §10 and §12 against the code of this working tree.
+"""Stage-9 acceptance run: docs/hist/wscontext-phase-9.md §4, §5, §8, §10 and §12 against the code of this working tree.
 
     .venv/bin/python acceptance/stage9.py [--only NAME ...] [--no-claude] [--list] [--keep]
                                           [--model NAME] [--max-budget-usd N] [--installed]

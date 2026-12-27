@@ -339,7 +339,7 @@ prints the notice. There is no list of decisions and no `ctx show --at`.
 decision links to the place in the session where it was made. The second sentence
 does not apply: no decisions are listed.
 
-**Requirements:** [wscontext-phase-9.md](wscontext-phase-9.md), reviewed
+**Requirements:** [wscontext-phase-9.md](hist/wscontext-phase-9.md), reviewed
 2026-12-27. A list of planned and changed files is left out: Git and Claude
 already give it.
 

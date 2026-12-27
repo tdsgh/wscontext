@@ -24,7 +24,7 @@ on a new plan each run, under the hooks' time budget on every run. A run without
 that the line never times a hook that had nothing to do. To compare the other lines with 0.8.0, run
 the `speed.py` of the `v0.8.0` tree on the same source, with a `--work` of its own.
 
-The notice after a commit (docs/wscontext-phase-9.md § 11) has two lines: commits that remove a
+The notice after a commit (docs/hist/wscontext-phase-9.md § 11) has two lines: commits that remove a
 function a document names, with `graph.commit_notice` on and off, in turn. Every commit must give the
 notice when it is on, and none when it is off. The run fails when the notice adds over 0.1 seconds.
 """

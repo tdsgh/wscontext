@@ -86,7 +86,7 @@ and spends no API usage. Run it after a change to a ranking value in
 It runs the removed-name search of the commit notice and `ctx after` on every
 commit up to `HEAD`. It prints each find, and whether a later commit took the
 name out of the document. It exits 1 when fewer than 90% of the finds were taken
-out ([the limit](wscontext-phase-9.md#12-acceptance)). With `--repo` it prints
+out ([the limit](hist/wscontext-phase-9.md#12-acceptance)). With `--repo` it prints
 the results for another clone and applies no limit. It needs the Git history, not
 a shallow clone. It uses no network and spends no API usage.
 

@@ -1,4 +1,4 @@
-"""Replays "names that are gone" on every commit (docs/wscontext-phase-9.md §12).
+"""Replays "names that are gone" on every commit (docs/hist/wscontext-phase-9.md §12).
 
     .venv/bin/python acceptance/document_replay.py [--repo DIR]
 

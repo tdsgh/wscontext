@@ -2009,7 +2009,7 @@ exception to the guardrail of ADR-022.
 
 **Decision.** wscontext does not list the decisions made in the sessions behind a
 change. `ctx after` lists documents only. The list of
-[wscontext-phase-9.md](wscontext-phase-9.md) § 6 missed the first limit of the
+[wscontext-phase-9.md](hist/wscontext-phase-9.md) § 6 missed the first limit of the
 check in § 7 ([roadmap.md](roadmap.md#stage-9--after-the-change)).
 
 **Implications.**
