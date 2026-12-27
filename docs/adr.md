@@ -375,6 +375,8 @@ and the Git-hook shims, which are `sh` on every platform.
 
 Superseded by ADR-070 for the `bin/ctx.cmd` implication; the rest stands.
 
+Changed by ADR-106: the stable launcher holds one test.
+
 ### ADR-023 — Git hooks call a stable launcher in the data directory; the plugin environment is rebuilt from a stamp
 
 **Decision.** `ctx init` writes `<data>/bin/ctx`, and every Git-hook shim embeds
@@ -1570,6 +1572,8 @@ src/wscontext/cli/meaning.py).
 
 Changed by ADR-095: there is a seventh setting, `graph.plan_hint`.
 
+Changed by ADR-107: there is an eighth setting, `graph.commit_notice`.
+
 ### ADR-079 — The session-start brief, document search and decision records are removed
 
 **Decision.** wscontext has no `SessionStart` brief, no index of Markdown
@@ -1893,3 +1897,123 @@ check in § 4 ([roadmap.md](roadmap.md#stage-8--history-without-asking)).
 
 **Guardrail.** Do not build the hint without a check that meets the limits of
 § 4.
+
+### ADR-101 — A removed name is found by text, not by parsing
+
+**Decision.** A name is gone when three things are true. A removed line has it.
+No added line and no code file has it. A Markdown document writes it as code. It
+must look like a name: it has an underscore, inner capitals or leading dashes, or
+the removed line defines it with a word such as `def`, `class` or `fn`. A deleted
+file counts by its full path (src/wscontext/graph/documents.py:81-141, 175-180).
+
+**Implications.**
+- It works for code in any language, with no parser.
+- Code is every file except `.md`, `.markdown`, `.mdx`, `.rst` and `.adoc`. A
+  name that any such file still has, in a comment or a test too, is not gone.
+- A function that moved to another file is not gone.
+- A removed name that is an ordinary word is missed, unless the removed line
+  defines it.
+- A name counts in a document only between backticks or in a code block. A file
+  path counts anywhere.
+- `acceptance/document_replay.py` checks the rule against past commits
+  ([developing.md](developing.md#removed-names)).
+
+### ADR-102 — One module serves `ctx after` and the commit notice
+
+**Decision.** `graph/documents.py` finds the removed names for both. It uses the
+standard library and Git only, and compares two states of the repository.
+
+**Implications.**
+- A range is judged by its end: a name that was removed and put back is not gone.
+- The module is on the hook path, so it imports no package from outside the
+  standard library.
+- It also holds the search for file names in a text, which the plan hint uses
+  (src/wscontext/graph/documents.py:271-306).
+
+### ADR-103 — Documents that record the past are known by their path
+
+**Decision.** A document records the past when a folder name, or the file name
+without its suffix, is `changelog`, `history`, `hist`, `archive`, `adr`,
+`decisions`, `news` or `roadmap` (src/wscontext/graph/documents.py:19-20, 53-56).
+
+**Implications.**
+- `ctx after` and the commit notice do not list such a document. `ctx after` says
+  how many it left out.
+- There is no setting for more words. A project with other names can only switch
+  the notice off.
+
+### ADR-104 — The commit notice is printed by `post-commit`, on its error output
+
+**Decision.** The Git hook `post-commit` prints the notice to stderr. No Claude
+Code hook takes part (src/wscontext/githooks/handlers.py:244-296).
+
+**Implications.**
+- A person and Claude read the same lines in the output of `git commit`, also for
+  a commit made outside Claude Code.
+- The notice comes after the commit, so it cannot block or change it.
+- The `post-commit` hook file lets stderr through, as `pre-push` does. The other
+  hook files discard both outputs.
+- A hook file or a pasted line that discards stderr gives no notice, and nothing
+  is remembered as reported (src/wscontext/githooks/handlers.py:234-241).
+
+**Guardrail.** Do not move the notice into a Claude Code hook: it would miss the
+commits of a person.
+
+### ADR-105 — A session start renews the `post-commit` file
+
+**Decision.** `SessionStart` updates a `post-commit` hook file of 0.10.0 or older,
+so that it lets stderr through. It changes only a file with the wscontext mark,
+and only its redirect (src/wscontext/githooks/install.py:137-152).
+
+**Implications.**
+- Nobody has to run `ctx init` after an update.
+- The same step replaces the stable launcher of 0.10.0 or older (→ ADR-106).
+- In a repository with its own hooks folder (`core.hooksPath`) nothing is
+  changed. `ctx doctor` gives the new line to paste.
+
+**Guardrail.** Do not edit a hook file that has no wscontext mark.
+
+### ADR-106 — The stable launcher ends a `post-commit` call without a word when the plugin is gone
+
+**Decision.** The stable launcher exits 0, and prints nothing, for
+`git-hook post-commit` when the plugin's `bin/ctx` is not there
+(src/wscontext/githooks/install.py:24-31). This is one test in a launcher, an
+exception to the guardrail of ADR-022.
+
+**Implications.**
+- Without it, a removed plugin would make every commit print shell errors, because
+  `post-commit` lets stderr through (→ ADR-104).
+- Every other call goes to the plugin launcher as before.
+- `ctx init` writes this launcher. A session start replaces a launcher that is
+  byte for byte the old one.
+
+**Guardrail.** The launcher holds this one test and no other logic.
+
+### ADR-107 — `graph.commit_notice` switches the notice, on by default
+
+**Decision.** `[graph] commit_notice` is a setting. An old settings file with
+`[retrieval] enabled = false` keeps the notice off, as for the plan hint
+(src/wscontext/config.py:133-140).
+
+**Implications.**
+- A file can now change eight settings (src/wscontext/config.py:8-10).
+- `ctx init` writes the line into a new settings file. It keeps an existing file.
+- The setting does not change `ctx after`.
+
+### ADR-108 — There is no list of decisions
+
+**Decision.** wscontext does not list the decisions made in the sessions behind a
+change. `ctx after` lists documents only. The list of
+[wscontext-phase-9.md](wscontext-phase-9.md) § 6 missed the first limit of the
+check in § 7 ([roadmap.md](roadmap.md#stage-9--after-the-change)).
+
+**Implications.**
+- Of 96 entries 40 are decisions (42%). The limit was half.
+- 7 decisions are in no document. The second limit, at least 3 such decisions
+  that the user wants written down, was not checked: the user did not review them.
+- `ctx show` has no `--at` option.
+- The `ctx` skill asks Claude to propose what to write down from the open session
+  (skills/ctx/SKILL.md).
+
+**Guardrail.** Do not build the list without a new check that meets the limits of
+§ 7.

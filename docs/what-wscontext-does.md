@@ -5,7 +5,7 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes release 0.10.0. The effects on quality, speed and cost
+This document describes version 0.11.0. The effects on quality, speed and cost
 are expected outcomes, not measured results. The benchmark runs of earlier
 versions are reported in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 
@@ -22,8 +22,8 @@ they win.
 - Only repositories that are set up are captured. In any other repository the
   hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
   as set up.
-- It runs on macOS, Linux and Windows 11. 0.9.0 and 0.10.0 are not tested on
-  Windows.
+- It runs on macOS, Linux and Windows 11. 0.9.0, 0.10.0 and 0.11.0 are not
+  tested on Windows.
   [README.md](../README.md#systems) says what was tested where.
 - From then on, every Claude Code session is captured and redacted
   automatically, including subagents and sessions from any worktree. Neither
@@ -77,6 +77,26 @@ they win.
   strongly enough, or when the graph is not built yet.
 - It blocks nothing. To turn it off, set `plan_hint = false` under `[graph]` in
   `.wscontext/config.toml`.
+
+**Check the documents after a change**
+- `ctx after` lists Markdown documents to check. First come those that still name
+  a function, setting, option or file that the change removed. Then come those
+  that name a changed file.
+- With nothing, it takes the commits that are not pushed and the changes that are
+  not committed. It also takes a commit or a range.
+- Changelogs, decision logs, roadmaps and archives are left out.
+- It changes no file, and it says nothing about decisions. Claude is told to run
+  it when a change is finished.
+
+**The commit notice** (on by default)
+- When a commit removes a name that documents still use, the output of
+  `git commit` names up to 3 of them, with document and line. It appears for your
+  commits and for Claude's.
+- Each name is reported once for each document. A rebase, a merge and a
+  cherry-pick give none.
+- It blocks nothing. To turn it off, set `commit_notice = false` under `[graph]`.
+- With your own Git hooks folder, such as husky's, one line needs a change.
+  `ctx doctor` shows it.
 
 **Special cases**
 - `ctx sessions` lists captured sessions.
@@ -153,7 +173,8 @@ listed, searched or counted.
 
 - **Better grounded changes.** The agent can check why code exists before
   editing it (`ctx why`; nothing adds the reason on its own) and what else a
-  change may touch (`ctx map`, and the plan hint).
+  change may touch (`ctx map`, and the plan hint). After the change, `ctx after`
+  and the commit notice name the documents to check.
 - **Past work comes back when it matters.** With the first prompt of a session,
   the agent gets a short brief of past sessions that match it, and nothing when
   none matches well. A skill tells the agent when `ctx` can help (ADR-048,
@@ -163,7 +184,8 @@ listed, searched or counted.
 - **Retrieved text cannot steer the agent.** Results are framed as quoted data,
   not instructions.
 - **Risk:** the agent is not told to run `ctx`, and may use it rarely.
-  `ctx stats` shows how often it does, and how many plan hints were given.
+  `ctx stats` shows how often it does, and how many plan hints and commit
+  notices were given.
 - **Risk:** a suggestion can be wrong, and a new or renamed file has little
   history. On finished plans of this repository, about one suggestion in five of
   the map and one in three of the hint were right
@@ -174,6 +196,8 @@ listed, searched or counted.
 - **Fewer exploration steps.** One `ctx` call is meant to replace a chain of
   grep, read and glob calls.
 - **Small overhead.**
+  - A commit does a little more work, to look for removed names. The notice has
+    0.3 seconds; after that there is none.
   - Hooks only start Python and exit; the per-tool-call hook runs
     asynchronously, so tool calls do not wait for it.
   - One hook is waited for: after Claude writes or edits a Markdown file, for the
@@ -186,7 +210,7 @@ listed, searched or counted.
 
 | Adds | Saves |
 |---|---|
-| Up to about 300 tokens when the first prompt of a session matches past work, and a few lines for a plan hint | Tokens spent on file dumps and repeated grep and read rounds |
+| Up to about 300 tokens when the first prompt of a session matches past work, and a few lines for a plan hint or a commit notice | Tokens spent on file dumps and repeated grep and read rounds |
 | Up to about 1,500 tokens per `ctx` call (budgeted, with `--limit` and `--full`) | Turns spent finding context again or redoing rejected approaches |
 | Local disk for the transcripts (only what wscontext reads), the search index and the code graph. By default, raw copies older than 180 days are removed locally | |
 

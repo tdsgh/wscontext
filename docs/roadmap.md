@@ -61,7 +61,7 @@ Each one works fully without the other. Together they are more useful.
 | Search by meaning | Good in tests; not proven in use; most of the install size | Separate install, off by default |
 | Session-start brief | Repeats what Claude's memory holds | Remove |
 | Search in Markdown documents | Does what grep does | Remove |
-| Decision records | Not reviewed in practice; compete with decision documents and go out of date | Remove; the idea returns in stage 9 |
+| Decision records | Not reviewed in practice; compete with decision documents and go out of date | Remove. Stage 9 checked a list of decisions and did not build it |
 | Detailed statistics, `ctx eval` | Useful for developing wscontext only | Move to developer tools |
 
 ## Overview
@@ -71,7 +71,7 @@ Each one works fully without the other. Together they are more useful.
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
-| 9 | After the change | Which docs are out of date, what was decided | Requirements reviewed |
+| 9 | After the change | Which documents to check after a change. No list of decisions | Built as 0.11.0 |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
 
@@ -298,20 +298,75 @@ inside their time budget.
 
 ## Stage 9 — After the change
 
-Show what is left to do when a change is finished. Each part answers from a list
-of files or a range of commits.
+Show what is left to do when a change is finished.
+
+**Planned:**
 
 - **Documents to check:** documents that mention the changed files.
 - **Decisions made:** the decisions in the sessions behind these commits, each
   with its source. wscontext lists them and stores no second set of decisions.
   The user, or the kit, decides what to write down.
+- **A notice after a commit** that removed a name a document still uses.
+
+**First step, before building the list of decisions:** check that it finds
+decisions that no document has. The limits are in the stage document.
+
+**Result of the check, 2026-12-27: a limit is missed, and the list of decisions
+is not built (→ ADR-108).**
+
+The check took 96 entries from four releases. Two reviewers judged them.
+
+| | Result | Limit |
+|---|---|---|
+| Entries that are decisions | 40 of 96 (42%) | at least half |
+| Decisions that no document has | 7, not reviewed by the user | at least 3 that the user wants written down |
+
+| Release | Entries | Decisions |
+|---|---|---|
+| 0.7.0 (40 of 398) | 40 | 14 |
+| 0.8.0 | 41 | 18 |
+| 0.9.0 | 8 | 3 |
+| 0.10.0 | 7 | 5 |
+
+- Of 48 answers 26 are decisions, of 48 typed sentences 14.
+- With every arguable "no" counted as a decision it is 47 of 96, still under half.
+- The user had nothing to review: one missed limit ends the list.
+
+**What is built:** `ctx after` shows the documents to check, and `git commit`
+prints the notice. There is no list of decisions and no `ctx show --at`.
 
 **Gate:** the scenarios pass on finished changes of this repository. Each listed
-decision links to the place in the session where it was made.
+decision links to the place in the session where it was made. The second sentence
+does not apply: no decisions are listed.
 
 **Requirements:** [wscontext-phase-9.md](wscontext-phase-9.md), reviewed
 2026-12-27. A list of planned and changed files is left out: Git and Claude
 already give it.
+
+**Status:** built as version 0.11.0, not released yet.
+
+**Gate result, 2026-12-27:**
+
+| Check | Result |
+|---|---|
+| Test suite | 1660 passed on the Mac and on Linux |
+| Repeats of the timing-sensitive tests | 5 runs, all green |
+| Free acceptance scripts | All passed on the Mac and on Linux |
+| Removed names, replayed on this repository | 162 commits, 3 with a find, 29 names; all 29 were later taken out of the document (limit 90%) |
+| Change map replay | Within its limits |
+| Speed on a large repository, against the real 0.10.0 | A commit with a notice is 62 ms slower at the median, a commit without one 8 ms (limit 100 ms) |
+| `speed.py`, notice on against off | 55 ms at the median (limit 100 ms) |
+| Paid scenarios, on the installed 0.11.0 | 15 of 15 passed. A real session read the notice in the output of its commit, and said that the document is out of date |
+| Check by hand | None: the check of the list of decisions left nothing to review |
+
+- The first run at the end of the stage was red twice. A commit with a notice was
+  102 ms slower than in 0.10.0; the search was made faster. A scenario on Linux
+  found a fault that 0.10.0 also has: counts that hooks added while a session's
+  final step ran were lost or counted twice. It is fixed
+  (`_drop_counted`, src/wscontext/capture/worker.py).
+- The first paid run of the notice tested nothing: a user setting that asks before
+  `git commit` refuses it in a session without a person. The scenario now commits
+  through the helper of the older scenarios.
 
 ## Stage 10 — claude-kit integration
 
@@ -326,7 +381,7 @@ wscontext is installed and is skipped without a message when it is not.
 | Build plan | The change map. Each strong suggestion is added to the plan or marked as not affected, with the reason |
 | Parallel steps | Do the two steps touch connected files? |
 | After each work package | Documents that name something removed |
-| Docs step | Documents to check, and decisions that are missing from the ADRs |
+| Docs step | Documents to check. wscontext lists no decisions (→ ADR-108 in [adr.md](adr.md)) |
 
 The build-plan template asks for the list of files each step expects to change.
 
