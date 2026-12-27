@@ -114,6 +114,12 @@ def install(repo: Path, launcher: str | Path, platform: str = sys.platform) -> I
     return report
 
 
+def shim_launcher(shim: bytes) -> str | None:
+    """The launcher path a shim names, without its quoting; None when it names none."""
+    found = SHIM_LAUNCHER.search(shim)
+    return os.fsdecode(found[1].replace(b"'\\''", b"'")) if found else None
+
+
 def _renew(path: Path, text: bytes) -> None:
     """Replace a file in one step, with its mode already set: a commit may be running it."""
     atomic_write(path, text, mode=stat.S_IMODE(path.stat().st_mode))
@@ -121,9 +127,9 @@ def _renew(path: Path, text: bytes) -> None:
 
 def _renew_launcher(shim: bytes) -> None:
     """Replace the launcher that a shim names when it is the stable one of 0.10.0 or older."""
-    if not (found := SHIM_LAUNCHER.search(shim)):
+    if (launcher := shim_launcher(shim)) is None:
         return
-    path = Path(os.fsdecode(found[1].replace(b"'\\''", b"'")))
+    path = Path(launcher)
     if path.is_file() and not path.is_symlink() and path.read_bytes() == OLD_STABLE_LAUNCHER:
         _renew(path, STABLE_LAUNCHER)
 

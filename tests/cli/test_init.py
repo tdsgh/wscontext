@@ -915,3 +915,69 @@ def test_sync_dry_run_fetches_only_the_tracking_ref_and_status_shows_the_last_ru
     _, out, _ = ctx(capsys, "sync", "--status")
     assert "last fetch: " in out and " ok" in out
     assert "last push: " in out and "failed (fatal: rejected)" in out
+
+
+def _checks(capsys, *argv: str) -> dict:
+    _, out, _ = ctx(capsys, *argv, "doctor", "--json")
+    return {c["check"]: c for c in json.loads(out)["checks"]}
+
+
+def _silenced(path: Path) -> None:
+    """The `post-commit` file as 0.10.0 wrote it, or the line it gave to paste."""
+    path.write_text(path.read_text().replace(">/dev/null", ">/dev/null 2>&1"))
+
+
+def test_doctor_says_that_a_session_start_renews_a_post_commit_file_that_cannot_print(repo, opts, capsys):
+    ctx(capsys, *opts, "init")
+    assert "commit notice" not in _checks(capsys, *opts)
+    hook = repo / ".git" / "hooks" / "post-commit"
+    _silenced(hook)
+    code, out, _ = ctx(capsys, *opts, "doctor")
+    assert code == 0, out
+    assert (f"[WARN] commit notice: {hook.resolve()} throws away the notice after a commit\n"
+            "       fix: the next Claude Code session start here renews it, or run `ctx init` in this "
+            "repository\n") in out
+    ctx(capsys, *opts, "init")
+    assert "commit notice" not in _checks(capsys, *opts)
+
+
+@pytest.mark.parametrize("hooks_path, edited", [("hooks", "hooks/post-commit"),
+                                                (".husky/_", ".husky/post-commit")])
+def test_doctor_shows_the_line_to_paste_into_a_hooks_folder_of_the_user(repo, opts, plugin, capsys,
+                                                                        hooks_path, edited):
+    run_git(repo, "config", "core.hooksPath", hooks_path)
+    _, out, _ = ctx(capsys, *opts, "init")
+    line = next(x for x in out.splitlines() if x.startswith("  post-commit: ")).removeprefix("  post-commit: ")
+    (repo / hooks_path).mkdir(parents=True)
+    hook = repo / edited
+    hook.write_text(f"#!/bin/sh\necho mine >/dev/null 2>&1\n{line}\n")
+    assert "commit notice" not in _checks(capsys, *opts)  # the new line prints
+    _silenced_line = line.replace(">/dev/null", ">/dev/null 2>&1")
+    hook.write_text(f"#!/bin/sh\n# {_silenced_line}\n")
+    assert "commit notice" not in _checks(capsys, *opts)  # a comment runs nothing
+    hook.write_text(f"#!/bin/sh\n{_silenced_line}\n")
+    code, out, _ = ctx(capsys, *opts, "doctor")
+    assert code == 0, out
+    assert (f"[WARN] commit notice: {hook.resolve()} throws away the notice after a commit\n"
+            "       fix: run `ctx init` in this repository, then put the post-commit line it prints in "
+            f"place of the old one in that file:\n              {line}\n") in out
+    assert str(plugin["data"].as_posix()) in line
+    assert _checks(capsys, *opts)["commit notice"]["fix"].endswith(line)
+
+
+def test_doctor_is_silent_about_the_post_commit_file_when_the_notice_is_off(repo, opts, capsys):
+    ctx(capsys, *opts, "init")
+    _silenced(repo / ".git" / "hooks" / "post-commit")
+    config = repo / ".wscontext" / "config.toml"
+    config.write_text(config.read_text().replace("commit_notice = true", "commit_notice = false"))
+    assert "commit notice" not in _checks(capsys, *opts)
+
+
+def test_doctor_reads_a_launcher_path_with_a_quote(repo, tmp_path, capsys):
+    launcher = tmp_path / "it's" / "ctx"
+    launcher.parent.mkdir()
+    launcher.write_text("#!/bin/sh\n")
+    launcher.chmod(0o755)
+    ctx(capsys, "init", "--launcher", str(launcher))
+    check = _checks(capsys)["git hook launcher"]
+    assert check["status"] == "ok" and check["detail"] == launcher.as_posix()

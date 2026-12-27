@@ -80,6 +80,15 @@ def test_skill_text_covers_search_and_the_one_screen():
         assert part in stats
 
 
+def test_skill_text_covers_the_check_after_a_change():
+    ctx = " ".join((ROOT / "skills" / "ctx" / "SKILL.md").read_text().split())
+    for text in ("ctx after [<commit>|<range>]", "when a change is finished", "Fix the documents it names",
+                 "It lists documents only, no decisions", "what to write down from the open session"):
+        assert text in ctx
+    stats = " ".join((ROOT / "skills" / "stats" / "SKILL.md").read_text().split())
+    assert "`map`, `after`)" in stats and "commit notices" in stats
+
+
 def test_skills_state_how_far_to_trust_results_and_order_no_ctx_call():
     ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
     assert "captured and linked to commits" in ctx

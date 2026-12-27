@@ -4,7 +4,7 @@ refs, and never fetches, refreshes an index or starts a worker."""
 import json
 from datetime import datetime, timedelta, timezone
 
-from wscontext.capture.state import read_json, setup_state, turn_state_path
+from wscontext.capture.state import commit_notices_path, read_json, setup_state, turn_state_path
 from wscontext.cli.data import parse_time
 from wscontext.config import Config
 from wscontext.history.sync import read_sync_state
@@ -17,7 +17,7 @@ FAILURE_DAYS = 7
 USE_DAYS = 30
 # the commands that look something up; setup, health and developer commands are not use
 # `code` and `impact` are removed commands; their calls in an old log still count
-LOOKUPS = frozenset({"why", "find", "show", "sessions", "map", "code", "impact"})
+LOOKUPS = frozenset({"why", "find", "show", "sessions", "map", "after", "code", "impact"})
 
 
 def _disk_bytes(store: StorePaths) -> int:
@@ -53,6 +53,8 @@ def collect(store: StorePaths, config: Config, since: datetime | None) -> dict:
             hints += (rec.plan_hints or 0) + len(state.get("hinted_plans", []))
     lookups = [c for c in queries.join_calls(store, start) if c["command"] in LOOKUPS]
     claude = sum(c["session_id"] is not None for c in lookups)
+    notices = sum(data.in_window(n.get("at"), start)
+                  for n in read_json(commit_notices_path(store)).get("notices", []))
 
     problems = []
 
@@ -80,7 +82,7 @@ def collect(store: StorePaths, config: Config, since: datetime | None) -> dict:
             "captured": {"sessions": len(sessions), **commits, "disk_bytes": _disk_bytes(store)},
             "used": {"since": start.isoformat(timespec="seconds"), "days": None if since else USE_DAYS,
                      "lookups_by_claude": claude, "lookups_by_you": len(lookups) - claude,
-                     "prompt_briefs": briefs, "plan_hints": hints},
+                     "prompt_briefs": briefs, "plan_hints": hints, "commit_notices": notices},
             "problems": problems}
 
 
@@ -105,7 +107,7 @@ def render(figures: dict) -> str:
              f"{c['linked']} with a link{linked}, {size(c['disk_bytes'])}",
              f"Used      {window}: {_count(u['lookups_by_claude'], 'lookup')} by Claude, "
              f"{u['lookups_by_you']} by you; {_count(u['prompt_briefs'], 'first-prompt brief')}, "
-             f"{_count(u['plan_hints'], 'plan hint')}"]
+             f"{_count(u['plan_hints'], 'plan hint')}, {_count(u['commit_notices'], 'commit notice')}"]
     lines += [f"Problem   {p['problem']}; run `{p['command']}`" for p in figures["problems"]]
     return "\n".join(lines)
 

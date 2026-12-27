@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,8 @@ from wscontext.cli.output import Reply
 from wscontext.config import Config, ignored_settings
 from wscontext.graph import build, db as graph_db, start
 from wscontext.graph.languages import load_parts
-from wscontext.githooks.install import CHAINED_SUFFIX, HOOKS, hooks_dir, _is_shim
+from wscontext.githooks.install import (CHAINED_SUFFIX, HOOKS, _is_shim, hooks_dir, manual_line,
+                                        shim_launcher)
 from wscontext.gitutil import GitError, git
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, read_tip
 from wscontext.history.sync import legacy_tracking_ref, read_sync_state
@@ -25,7 +27,8 @@ from wscontext.store.paths import StorePaths
 from wscontext.store.records import read_session
 
 OK, WARN, FAIL = "ok", "warn", "fail"
-SHIM_LAUNCHER = re.compile(r"\bl='([^']*)'")
+# a hook line that runs `post-commit` and throws its error output, the notice, away
+SILENT_POST_COMMIT = re.compile(r"git-hook post-commit\b[^;|\n]*?(?:2>&1|2>\s*/dev/null|&>)")
 REINIT = "run `ctx init` in this repository"
 
 
@@ -34,8 +37,7 @@ def _shim_launchers(directory: Path) -> dict[str, str | None]:
     for hook in HOOKS:
         path = directory / hook
         if _is_shim(path):
-            found = SHIM_LAUNCHER.search(path.read_text(encoding="utf-8", errors="replace"))
-            out[hook] = found.group(1) if found else None
+            out[hook] = shim_launcher(path.read_bytes())
     return out
 
 
@@ -80,7 +82,7 @@ def _git_hooks(args, store: StorePaths) -> list[dict]:
     directory, managed = hooks_dir(store.root)
     if not managed:
         return [_item("git hooks", WARN, f"{directory} is not wscontext's to edit",
-                      f"add the lines `{REINIT}` prints to the hooks there")]
+                      f"{REINIT} and add the lines it prints to the hooks there")]
     found = _shim_launchers(directory)
     missing = [h for h in HOOKS if h not in found]
     if not found:
@@ -110,6 +112,33 @@ def _git_hooks(args, store: StorePaths) -> list[dict]:
     if None in found.values():
         items.append(_item("git hook launcher", FAIL, "a shim has no launcher path", REINIT))
     return items
+
+
+def _commit_notice(args, store: StorePaths) -> list[dict]:
+    """A `post-commit` file that cannot print the notice; nothing when there is none."""
+    directory, managed = hooks_dir(store.root)
+    files = [directory / "post-commit"]
+    if not managed and directory.name == "_":  # husky keeps the user's own hooks one folder up
+        files.append(directory.parent / "post-commit")
+    for path in files:
+        # in wscontext's own folder only its shim counts: a missing one is already reported
+        if managed and not _is_shim(path):
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if not any(SILENT_POST_COMMIT.search(x) for x in lines if not x.lstrip().startswith("#")):
+            continue
+        if managed:
+            fix = f"the next Claude Code session start here renews it, or {REINIT}"
+        else:
+            fix = f"{REINIT}, then put the post-commit line it prints in place of the old one in that file"
+            if args.plugin_data:
+                line = manual_line("post-commit", launcher_path(args.plugin_data), sys.platform)
+                fix += f":\n              {line}"
+        return [_item("commit notice", WARN, f"{path} throws away the notice after a commit", fix)]
+    return []
 
 
 def _runs(check: str, runs: list[dict]) -> dict:
@@ -349,6 +378,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     items = _plugin(args)
     items.append(_repository(store, state))
     items += _git_hooks(args, store)
+    if state == "on" and config.graph.commit_notice:
+        items += _commit_notice(args, store)
     if state == "on":  # elsewhere the hooks do nothing, so their runs say nothing
         items.append(_claude_hooks(store))
     items += [*_git_workers(store), _store(store), _sync(store, config)]

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cli"))
 from cli_support import add_session, checkpoint, run_json, spawned, world  # noqa: F401
 from conftest import run_git
 
+from wscontext.capture.state import commit_notices_path
 from wscontext.cli.main import main
 from wscontext.config import Config, StoreConfig
 from wscontext.store.paths import StorePaths
@@ -76,7 +77,7 @@ def test_an_empty_repository(git_repo, monkeypatch, capsys, spawned):
         "Working   capture is on; no failures in the last 7 days",
         "          no session captured yet",
         "Captured  0 sessions, 1 commit, 0 with a link (0%), 0 B",
-        "Used      last 30 days: 0 lookups by Claude, 0 by you; 0 first-prompt briefs, 0 plan hints"]
+        "Used      last 30 days: 0 lookups by Claude, 0 by you; 0 first-prompt briefs, 0 plan hints, 0 commit notices"]
     assert not (git_repo / ".git" / "wscontext").exists() and spawned == []
 
 
@@ -120,7 +121,7 @@ def test_a_healthy_repository(world, capsys, spawned):
         f"          last session captured {local(ended)}",
         f"Captured  3 sessions, {data['captured']['commits']} commits, 1 with a link (33%), "
         f"{disk / 1024:.1f} KB",
-        "Used      last 30 days: 2 lookups by Claude, 1 by you; 1 first-prompt brief, 0 plan hints"]
+        "Used      last 30 days: 2 lookups by Claude, 1 by you; 1 first-prompt brief, 0 plan hints, 0 commit notices"]
     assert data["working"] == {"capture": "on", "failures": 0, "failure_days": 7, "last_captured": ended}
     assert (data["captured"]["sessions"], data["captured"]["commits"], data["captured"]["linked"]) == (3, 3, 1)
     assert data["used"]["days"] == 30 and data["problems"] == []
@@ -281,7 +282,7 @@ def test_plan_hints_of_finished_and_open_sessions_are_counted_in_the_window(worl
     turns.mkdir(parents=True, exist_ok=True)
     (turns / "s-run.json").write_text(json.dumps(
         {"turns": [{"started_at": now(minutes_ago=1), "ended_at": None}], "hinted_plans": ["a-plan.md", "b-plan.md"]}))
-    assert screen_of(capsys)[-1].endswith("1 first-prompt brief, 5 plan hints")
+    assert screen_of(capsys)[-1].endswith("1 first-prompt brief, 5 plan hints, 0 commit notices")
     assert values(capsys)["used"]["plan_hints"] == 5
     assert values(capsys, "--since", "90d")["used"]["plan_hints"] == 10
 
@@ -292,3 +293,22 @@ def test_map_is_a_lookup_and_old_code_and_impact_calls_still_count(world, capsys
         *call("impact alpha", False))
     used = values(capsys)["used"]
     assert (used["lookups_by_claude"], used["lookups_by_you"]) == (2, 1)
+
+
+def test_commit_notices_in_the_window_are_counted(world, capsys):
+    set_up(world.repo)
+    world.store.state.mkdir(parents=True, exist_ok=True)
+    commit_notices_path(world.store).write_text(json.dumps({"notices": [
+        {"at": now(days_ago=ago), "commit": "a" * 40, "names": [["a.md", "x_y"], ["b.md", "x_y"]]}
+        for ago in (60, 3, 0)]}))
+    assert screen_of(capsys)[-1].endswith("0 plan hints, 2 commit notices")  # one per notice, not per name
+    assert values(capsys)["used"]["commit_notices"] == 2
+    assert values(capsys, "--since", "90d")["used"]["commit_notices"] == 3
+    assert screen_of(capsys, "--since", "1d")[-1].endswith("0 plan hints, 1 commit notice")
+
+
+def test_after_is_a_lookup(world, capsys):
+    set_up(world.repo)
+    log(world.store, "ctx-calls.jsonl", *call("after", True), *call("after HEAD", False))
+    used = values(capsys)["used"]
+    assert (used["lookups_by_claude"], used["lookups_by_you"]) == (1, 1)
