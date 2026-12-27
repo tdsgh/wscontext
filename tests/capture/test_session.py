@@ -7,6 +7,8 @@ import time
 import warnings
 from pathlib import Path
 
+import pytest
+
 from wscontext.config import CaptureConfig
 from wscontext.history.branch import ls_blobs, read_tip
 from wscontext.store.records import read_session
@@ -138,6 +140,7 @@ def test_no_account_identifier_reaches_a_stored_copy(hook, git_repo, transcript)
 # --- stage 2: reduced copies, idle finalization, local pruning ---
 
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 
 from wscontext.adapters.claude_code import measure
@@ -267,6 +270,84 @@ def test_a_sweep_during_a_prompt_does_not_drop_the_session(hook, monkeypatch):
     handlers.user_prompt_submit(store, Config(), {"session_id": "sess-cap1"})
     assert worker_lines(store, "worker:sweep")[-1]["finalized"] == ["sess-cap1"]
     assert "sess-cap1" in read_json(active_path(store))[str(store.root)]
+
+
+@pytest.mark.parametrize("final", ["idle", "session-end"])
+def test_what_hooks_add_while_a_final_step_runs_is_kept(hook, git_repo, transcript, monkeypatch, final):
+    """A session resumed while its record is being committed: nothing is lost or counted twice."""
+    store = hook.store
+    transcript.unlink()  # the hooks' own counts are then the only source of turns
+    base = {"session_id": "sess-cap1", "transcript_path": str(transcript), "cwd": str(git_repo)}
+
+    def tool(name: str, **tool_input) -> None:
+        handlers.post_tool_use(store, Config(), {**base, "tool_name": name, "tool_input": tool_input})
+
+    def record_state(**values) -> None:
+        update_json(turn_state_path(store, "sess-cap1"), lambda d: d.update(values), Config())
+
+    hook("SessionStart", "session_start")
+    hook("UserPromptSubmit", "user_prompt_submit")
+    tool("Read")
+    tool("Edit", file_path=str(git_repo / "one.py"))
+    record_state(prompt_brief_tokens=100, prompt_brief_sessions=["s-a"], hinted_plans=["p1.md"])
+    commit = worker.commit_paths
+
+    def resume_then_commit(*args) -> None:
+        monkeypatch.setattr(worker, "commit_paths", commit)
+        handlers.user_prompt_submit(store, Config(), base)
+        tool("Read")
+        tool("Bash", command="ctx find x")
+        tool("Edit", file_path=str(git_repo / "two.py"))
+        record_state(hinted_plans=["p1.md", "p2.md"])
+        commit(*args)
+
+    monkeypatch.setattr(worker, "commit_paths", resume_then_commit)
+    if final == "idle":
+        make_idle(store, "sess-cap1")
+        worker.run("sweep", "", "", str(store.root))
+    else:
+        assert hook("SessionEnd", "session_end")["ok"]
+    rec = read_session(store, "sess-cap1")
+    assert rec.ended_by == final and len(rec.turns) == 1
+    state = read_json(turn_state_path(store, "sess-cap1"))
+    assert len(state.pop("turns")) == 1
+    assert state == {"transcript": str(transcript), "tool_calls": {"read": 1, "ctx": 1, "edit": 1},
+                     "ctx_calls": {"find": 1}, "files": ["two.py"], "hinted_plans": ["p2.md"]}
+    assert "sess-cap1" in read_json(active_path(store))[str(store.root)]
+
+    assert hook("SessionEnd", "session_end")["ok"]
+    rec = read_session(store, "sess-cap1")
+    assert len(rec.turns) == rec.prompts == 2
+    assert rec.tool_calls == {"read": 2, "edit": 2, "ctx": 1} and rec.ctx_calls == {"find": 1}
+    assert rec.files_touched == ["one.py", "two.py"]
+    assert (rec.prompt_brief_tokens, rec.prompt_brief_sessions, rec.plan_hints) == (100, ["s-a"], 2)
+    assert not turn_state_path(store, "sess-cap1").exists()
+
+
+def test_a_hook_write_never_brings_back_what_a_final_step_counted(hook, monkeypatch):
+    """A hook that holds the turn state's lock when the final step ends finishes its write first."""
+    store = hook.store
+    run_session(hook, end=False)
+    path = turn_state_path(store, "sess-cap1")
+    inside, threads = threading.Event(), []
+    commit = worker.commit_paths
+
+    def slow_tool_call(d: dict) -> None:
+        inside.set()
+        time.sleep(0.3)
+        d["tool_calls"]["read"] += 1
+
+    def commit_then_write(*args) -> None:
+        commit(*args)
+        threads.append(threading.Thread(target=update_json, args=(path, slow_tool_call, Config())))
+        threads[0].start()
+        assert inside.wait(5)
+
+    monkeypatch.setattr(worker, "commit_paths", commit_then_write)
+    assert hook("SessionEnd", "session_end")["ok"]
+    threads[0].join()
+    assert read_session(store, "sess-cap1").tool_calls == {"read": 1}
+    assert read_json(path)["tool_calls"] == {"read": 1}
 
 
 def test_sweep_finalizes_from_the_raw_copy_when_the_transcript_is_gone(hook, transcript):

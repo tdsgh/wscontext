@@ -30,7 +30,7 @@ from wscontext.redact.redactor import add_digests, redact_bytes
 from wscontext.store.locks import FileLock, LockTimeout
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import (RecordError, SessionRecord, TurnRecord, atomic_write,
-                                     read_session, write_session)
+                                     read_session, write_json, write_session)
 
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -134,6 +134,36 @@ def _read_record(store: StorePaths, session_id: str) -> SessionRecord | None:
         return None
 
 
+def _drop_counted(store: StorePaths, config: Config, session_id: str, counted: dict) -> None:
+    """Take out of the turn state what the record now holds: `counted`, the state as it was read.
+
+    Hooks can write while a final step runs, as when the session is resumed. What they added stays
+    for the session's next final step; without any the file goes."""
+    path = turn_state_path(store, session_id)
+    # The hooks' own lock: a write between the read and the unlink must not be lost or bring back
+    # what was counted. The timeout is longer than it takes a lock to go stale.
+    with FileLock(path.with_name(path.name + ".lock"), stale_after=10, timeout=15):
+        state = read_json(path)
+        left: dict = {}
+        for name in ("turns", "hinted_plans"):  # only ever appended to
+            left[name] = state.get(name, [])[len(counted.get(name, [])):]
+        for name in ("files", "prompt_brief_sessions"):
+            left[name] = [v for v in state.get(name, []) if v not in counted.get(name, [])]
+        for name in ("tool_calls", "ctx_calls"):
+            old = counted.get(name, {})
+            left[name] = {k: n - old.get(k, 0) for k, n in state.get(name, {}).items()
+                          if n > old.get(k, 0)}
+        left["prompt_brief_tokens"] = (state.get("prompt_brief_tokens", 0)
+                                       - counted.get("prompt_brief_tokens", 0))
+        left = {k: v for k, v in left.items() if v}
+        if not left:
+            path.unlink(missing_ok=True)
+            return
+        if "transcript" in state:
+            left["transcript"] = state["transcript"]
+        write_json(path, left, config)
+
+
 def _final(store: StorePaths, config: Config, session_id: str, source: Path | None,
            raw: Path, ended_by: str, ended_at: str | None = None) -> None:
     """The final step of a session: subagent copies, the record and the history commit.
@@ -194,7 +224,7 @@ def _final(store: StorePaths, config: Config, session_id: str, source: Path | No
     paths = [raw] if raw.is_file() else []
     commit_paths(store, [*paths, *copied, store.records / "sessions" / f"{session_id}.json"],
                  f"wscontext: session {session_id}")
-    turn_state_path(store, session_id).unlink(missing_ok=True)
+    _drop_counted(store, config, session_id, state)
 
 
 def _finalize_idle(store: StorePaths, config: Config) -> tuple[list[str], list[str]]:
