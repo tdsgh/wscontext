@@ -14,9 +14,9 @@ Load the `CLAUDE.md` of every subtree you touch.
   inside functions of `graph/parse.py` and `graph/languages/<lang>.py`, never
   at module import.
 - The hook path imports only the graph modules that use the standard library:
-  `graph/start.py`, `graph/db.py`, `graph/rank.py` and `graph/query.py`. Hooks
-  start `wscontext.graph.worker` through `graph/start.py` (→ ADR-016, ADR-093,
-  ADR-094).
+  `graph/start.py`, `graph/db.py`, `graph/rank.py`, `graph/query.py` and
+  `graph/documents.py`. Hooks start `wscontext.graph.worker` through
+  `graph/start.py` (→ ADR-016, ADR-093, ADR-094).
 - The graph is derived. Build it only from the working tree, Git, and the
   store's `records/`; it can be deleted and rebuilt at any time (→ ADR-005).
 - `index/graph.db` is SQLite in WAL mode. Writers take `index/graph.lock`; a

@@ -2,7 +2,6 @@
 Stdlib only (hook path)."""
 
 import os
-import re
 import shlex
 import sqlite3
 import time
@@ -18,8 +17,6 @@ from wscontext.store.paths import StorePaths
 GRAPH_SECONDS = 0.5
 # characters read from a plan
 PLAN_CHARS = 200_000
-# a path as a plan writes it, without the characters that Markdown and prose put around one
-_WRITTEN = re.compile(r"[\w.@+$%~/-]+")
 
 
 def plan_file(config: Config, payload: dict) -> Path | None:
@@ -37,52 +34,14 @@ def plan_file(config: Config, payload: dict) -> Path | None:
     return None
 
 
-def _named(text: str, root: Path, known: set[str]) -> tuple[list[str], set[str]]:
-    """The files of `known` that the text names, in its order: by the full path, or by an ending
-    that only one of them has. Then the files that an ending of more than one may mean."""
-    text = text.replace("\\", "/").replace(f"{root.as_posix()}/", "")
-    text = re.sub(r"(?<![\w.@+$%~/-])(\.\.?/)+", "", text)
-    written: list[tuple[int, str]] = []
-    # a path with a space or a bracket is no single word of the text: it is searched as a whole
-    endings = {"/".join(parts[i:]) for path in known if not _WRITTEN.fullmatch(path)
-               for parts in [path.split("/")] for i in range(len(parts))}
-    for ending in sorted(endings, key=lambda e: (-len(e), e)):
-        if ending in text and not _WRITTEN.fullmatch(ending):
-            found = re.compile(rf"(?<![\w/-]){re.escape(ending)}(?!\.?[\w/-])")
-            written += [(m.start(), ending) for m in found.finditer(text)]
-            text = found.sub(lambda m: "\n" * len(m[0]), text)
-    # a single word without a dot, such as `build`, is no file name
-    written += [(m.start(), name) for m in _WRITTEN.finditer(text)
-                if "/" in (name := m[0].rstrip("./")) or "." in name]
-
-    names = {name.rpartition("/")[2] for _, name in written}
-    by_name: dict[str, list[str]] = {}
-    for path in known:
-        if (name := path.rpartition("/")[2]) in names:
-            by_name.setdefault(name, []).append(path)
-    named: dict[str, None] = {}
-    unclear: set[str] = set()
-    for _, name in sorted(written):
-        # the history also knows files that are gone
-        fits = [p for p in by_name.get(name.rpartition("/")[2], [])
-                if (p == name or p.endswith("/" + name)) and (root / p).is_file()]
-        if "/" in name and name in fits:
-            fits = [name]
-        if len(fits) == 1:
-            named[fits[0]] = None
-        else:
-            unclear.update(fits)
-    return list(named), unclear
-
-
 def _suggest(store: StorePaths, conn: sqlite3.Connection, text: str) -> tuple[list[str], list]:
     """The code files the text names, and the strong suggestions it does not name."""
-    from wscontext.graph import rank  # only a plan loads the ranking, no other hook
+    from wscontext.graph import documents, rank  # only a plan loads these, no other hook
 
     # a name with a line break or another control character could leave its line of the hint
     known = {path for (path,) in conn.execute(
         "SELECT path FROM files UNION SELECT path FROM cochange_commits") if path.isprintable()}
-    named, unclear = _named(text, store.root, known)
+    named, unclear = documents.named(text, store.root, known)
     named = [path for path in named if not rank.is_document(path)]
     if not named:
         return [], []

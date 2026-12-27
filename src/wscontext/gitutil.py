@@ -12,11 +12,14 @@ class GitError(Exception):
         self.stderr = stderr
 
 
-def git_bytes(*args: str, cwd: Path, input: bytes | None = None) -> bytes:
-    """Run Git on raw bytes: no newline translation in either direction."""
+def git_bytes(*args: str, cwd: Path, input: bytes | None = None,
+              timeout: float | None = None) -> bytes:
+    """Run Git on raw bytes: no newline translation in either direction. A run over `timeout`
+    seconds is killed and raises `subprocess.TimeoutExpired`."""
     # Without input, stdin is closed so Git never reads a hook's own stdin.
     stdin = {"stdin": subprocess.DEVNULL} if input is None else {"input": input}
-    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, **stdin)
+    proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=timeout,
+                          **stdin)
     if proc.returncode != 0:
         raise GitError(args, proc.returncode, proc.stderr.decode("utf-8", "replace"))
     return proc.stdout

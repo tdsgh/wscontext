@@ -290,6 +290,6 @@ def test_the_hook_loads_the_standard_library_and_only_a_plan_loads_the_ranking(
                           check=True, env={**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path / "home")})
     *output, third, graph = done.stdout.splitlines()
     assert third == "['wscontext']"
-    assert graph == str(["wscontext.graph.db", *(["wscontext.graph.query", "wscontext.graph.rank"] * ranked),
-                         "wscontext.graph.start"])
+    plan_only = ["wscontext.graph.documents", "wscontext.graph.query", "wscontext.graph.rank"]
+    assert graph == str(["wscontext.graph.db", *(plan_only * ranked), "wscontext.graph.start"])
     assert len(output) == ranked
