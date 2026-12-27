@@ -80,7 +80,7 @@ A document is a Markdown file in the repository.
 **A user can see two groups:**
 
 1. **Names something that is gone.** The change removed a file, a function, a
-   class, a command or an option, and the document still names it. Each entry
+   class, a setting or an option, and the document still names it. Each entry
    gives the document, the line and the name.
 2. **Names a changed file.** The document may need an update. Each entry gives
    the document and the changed files it names. A document that the same change
@@ -97,14 +97,15 @@ A document is a Markdown file in the repository.
   were left out.
 - The list is short: at most 10 entries in each group. When there are more, it
   says how many.
-- Removed files are found in any language. Removed names are found in the
-  languages of the code graph: Python, TypeScript, JavaScript and Rust.
+- It works for code in any language.
 
 **Deliberately cannot:**
 
 - Say that a document is wrong. Only the first group is close to certain.
-- Find a document that describes the behaviour without naming a file, a command
+- Find a document that describes the behaviour without naming a file, a setting
   or a function.
+- Find every removed name. A name that is an ordinary word, such as a command
+  called `impact`, is found only when the removed line defines it.
 
 ## 6. Decisions made
 
@@ -219,7 +220,10 @@ This stage ends with a release, version 0.11.0.
 **Required:**
 
 - The update deletes no captured session or commit link.
-- Nobody has to run a command after the update.
+- Nobody has to run a command after the update. One exception: in a repository
+  that keeps its Git hooks in its own folder, for example with husky, wscontext
+  may not change them. The notice then needs one changed line, and `ctx doctor`
+  shows it.
 - A teammate who still has 0.10.0 can share history with one who has 0.11.0, in
   both directions.
 
@@ -264,6 +268,12 @@ developer, so they are a sign and not a proof.
     documents after the commit that removed them. All 20 were taken out later,
     within 10 commits. The trial left out the changelog, the decision log, the
     roadmap and the archive.
+  - **A better rule was tried on 2026-12-27.** It also finds settings and needs no
+    knowledge of the language. It found 26 names in the same 3 commits, and all 26
+    were taken out later. In Twisted, a large public project, it found something in
+    1 of 1,001 commits.
+  - **It is fast.** The search takes about 0.02 seconds for most commits, and 0.28
+    seconds for the slowest one in Twisted.
   - **This is rare.** The 20 names come from only 3 commits, all of them large
     removals. The documents were planned for the end of the stage, so here the
     notice would have reminded Claude of planned work.
@@ -318,23 +328,18 @@ not used. The rule drops some real decisions that Claude asked as "Should I
 A session is opened by page today, and a page can move while the session is
 still running. Planning decides how an entry points to its place.
 
-Removed names need the definitions before and after the change. The graph holds
-only the current state, so planning decides between reading the old files again
-and comparing the changed lines. Commands and options are not definitions in the
-graph. The trial found them by their form in this repository, which is not
-general. Planning decides what form counts, or leaves them out and says so here.
-
-The trial counted a name only when a document wrote it as code. An earlier trial
-without that rule and without the check of the whole code gave mostly wrong
-results, with words such as "build" and "block".
+Removed names need no parser: a name on a removed line, written as code in a
+document, and in no code file any more. The trial's first version took every word
+and found "architecture" and "Superseded" too, so a name must look like one.
 
 Documents that record the past have no common mark. Their file and folder names
 are a start: changelog, adr, decisions, history, archive. A project with other
 names needs a way out, perhaps the switch for the notice alone.
 
 The Git hooks print nothing after a commit today. Only the push hook talks to
-the person. The new notice must keep the rule that a hook never fails a commit,
-and it must not load the graph when nothing was removed.
+the person. An installed hook file throws the output of the others away, so it
+has to be renewed on update. The new notice must keep the rule that a hook never
+fails a commit.
 
 A possible order: the check and its result; removed names and their replay; the
 command; the notice; then skill, statistics, README and release.
