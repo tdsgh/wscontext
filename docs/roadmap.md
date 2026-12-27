@@ -71,7 +71,7 @@ Each one works fully without the other. Together they are more useful.
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
-| 9 | After the change | What differed from the plan, which docs are out of date, what was decided | Not started |
+| 9 | After the change | Which docs are out of date, what was decided | Requirements reviewed |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
 
@@ -282,7 +282,7 @@ below that are about the hint do not apply.
 `ctx`, and receives nothing where there is no relevant history. Hooks stay
 inside their time budget.
 
-**Requirements:** [wscontext-phase-8.md](wscontext-phase-8.md), reviewed 2026-12-26.
+**Requirements:** [wscontext-phase-8.md](hist/wscontext-phase-8.md), reviewed 2026-12-26.
 
 **Status:** released as 0.10.0 on 2026-12-26.
 
@@ -301,8 +301,6 @@ inside their time budget.
 Show what is left to do when a change is finished. Each part answers from a list
 of files or a range of commits.
 
-- **Planned and changed:** files that changed but were not planned, and planned
-  files that did not change.
 - **Documents to check:** documents that mention the changed files.
 - **Decisions made:** the decisions in the sessions behind these commits, each
   with its source. wscontext lists them and stores no second set of decisions.
@@ -310,6 +308,10 @@ of files or a range of commits.
 
 **Gate:** the scenarios pass on finished changes of this repository. Each listed
 decision links to the place in the session where it was made.
+
+**Requirements:** [wscontext-phase-9.md](wscontext-phase-9.md), reviewed
+2026-12-27. A list of planned and changed files is left out: Git and Claude
+already give it.
 
 ## Stage 10 — claude-kit integration
 
@@ -323,7 +325,7 @@ wscontext is installed and is skipped without a message when it is not.
 | Feature description | Was this discussed or rejected before? |
 | Build plan | The change map. Each strong suggestion is added to the plan or marked as not affected, with the reason |
 | Parallel steps | Do the two steps touch connected files? |
-| After each work package | Planned and changed files |
+| After each work package | Documents that name something removed |
 | Docs step | Documents to check, and decisions that are missing from the ADRs |
 
 The build-plan template asks for the list of files each step expects to change.
@@ -350,7 +352,6 @@ meaning, sharing and the automatic hints stay.
 
 | Question | Needed by |
 |---|---|
-| How are decisions found in a session: by Claude in the open session, or by a separate paid run? | Stage 9 |
 | Which repository and which tasks are used for the proof? | Stage 11 |
 
 ## Not planned

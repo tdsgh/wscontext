@@ -5,7 +5,7 @@
 Requirements for a person deciding whether these are the right ones. Technical
 design is a later document, `build-plan-wscontext-phase-8.md`, kept local and
 not in the repository. The stage summary is in
-[roadmap.md](roadmap.md#stage-8--history-without-asking).
+[roadmap.md](../roadmap.md#stage-8--history-without-asking).
 
 ## 1. Purpose
 

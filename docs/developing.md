@@ -79,7 +79,7 @@ and spends no API usage. Run it after a change to a ranking value in
 ```
 
 It prepares the check of the `ctx why` reason
-([the check](wscontext-phase-8.md#4-the-check-before-building)). A case is one
+([the check](hist/wscontext-phase-8.md#4-the-check-before-building)). A case is one
 file in one commit that changed lines written by other sessions. The script does
 not judge the cases.
 

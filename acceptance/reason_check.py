@@ -1,5 +1,5 @@
 """Picks past changes to older code and collects what a reviewer needs to judge each one
-(docs/wscontext-phase-8.md § 4).
+(docs/hist/wscontext-phase-8.md § 4).
 
     .venv/bin/python acceptance/reason_check.py pick
     .venv/bin/python acceptance/reason_check.py write

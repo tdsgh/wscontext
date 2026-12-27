@@ -1881,7 +1881,7 @@ version deletes the vectors.
 
 **Decision.** wscontext adds no history on its own when Claude changes code.
 `ctx why` is the one place that shows a reason. The hint of
-[wscontext-phase-8.md](wscontext-phase-8.md) § 7 missed the first limit of the
+[wscontext-phase-8.md](hist/wscontext-phase-8.md) § 7 missed the first limit of the
 check in § 4 ([roadmap.md](roadmap.md#stage-8--history-without-asking)).
 
 **Implications.**
