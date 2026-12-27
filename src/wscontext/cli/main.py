@@ -30,6 +30,7 @@ SPECIAL = {
     "uninstall": "switch capture off here, and remove its data if you want",
     "rebuild": "rebuild the search index or the code graph when it looks wrong",
     "map": "see what else a change to some files may concern",
+    "after": "the documents to check after a change",
     "meaning": "add or remove search by meaning, for the whole machine",
 }
 COMMANDS = {name: "wscontext.cli.import_" if name == "import" else f"wscontext.cli.{name}"
@@ -48,7 +49,7 @@ REMOVED = {
 # Read commands that start the throttled background fetch when a sync remote is set (ADR-008).
 # They also spawn the `sweep` worker when a session is idle or the last sweep is a day old.
 # `ctx stats` is not one: it works offline and changes nothing.
-FETCHING = {"why", "sessions", "show", "find", "map", "dev stats"}
+FETCHING = {"why", "sessions", "show", "find", "map", "after", "dev stats"}
 # Commands that read history refs: an upgraded repository with no write since still has its
 # history under the stage-1 ref until this moves it.
 MIGRATING = {"forget", "sync", "sessions", "dev stats"}

@@ -54,7 +54,8 @@ def test_internal_commands_are_wired_to_their_modules(monkeypatch):
 def test_command_table():
     assert list(ctx_main.EVERYDAY) == ["init", "why", "find", "show"]
     assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
-                                     "uninstall", "rebuild", "map", "meaning"}
+                                     "uninstall", "rebuild", "map", "after",
+                                     "meaning"}
     assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
     assert set(ctx_main.DEV) == {"eval", "stats"}
 
@@ -77,6 +78,7 @@ Special cases
   uninstall  switch capture off here, and remove its data if you want
   rebuild    rebuild the search index or the code graph when it looks wrong
   map        see what else a change to some files may concern
+  after      the documents to check after a change
   meaning    add or remove search by meaning, for the whole machine
 
 `ctx <command> --help` lists the options of a command."""
@@ -237,7 +239,7 @@ def test_read_commands_do_not_fetch_without_a_remote(world, capsys, spawned):
 
 def test_read_commands_start_the_fetch_worker_when_a_remote_is_set(world, capsys, spawned):
     _set_remote(world)
-    for argv in (["why", "src/app.py:1"], ["sessions"], ["show", "sess-one"]):
+    for argv in (["why", "src/app.py:1"], ["sessions"], ["show", "sess-one"], ["after", "HEAD"]):
         spawned.clear()
         code, _, _ = world.ctx(capsys, *argv)
         assert code == 0
