@@ -143,11 +143,12 @@ usage. It exits 1 when a commit loses every session it links to today and
 `import_past.py` run against the installed plugin. `--list` shows the scenarios
 and `--no-claude` skips the paid ones.
 
-`acceptance/stage5.py` to `stage8.py` test the working tree in temporary folders
+`acceptance/stage5.py` to `stage9.py` test the working tree in temporary folders
 instead. They do not use the installed plugin, except for the paid `plan_mode` of
-`stage7.py` with `--installed`. `stage6.py` to `stage8.py` also run the code of an
-earlier release, so they need the tags `v0.7.0` to `v0.9.0`.
-`stage8.py` has no paid scenario. The `no_private_names` scenario of `stage5.py`
+`stage7.py` and `removed_name` of `stage9.py` with `--installed`. `stage6.py` to
+`stage9.py` also run the code of an earlier release, so they need the tags `v0.7.0`
+to `v0.10.0`. `stage8.py` has no paid scenario. Without `--installed`, the paid
+scenarios of `stage7.py` and `stage9.py` need the login token below. The `no_private_names` scenario of `stage5.py`
 needs a local file `acceptance/private-names.txt`, one name per line. Its paid
 `first_answer` needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
 

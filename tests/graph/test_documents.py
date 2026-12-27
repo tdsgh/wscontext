@@ -202,10 +202,47 @@ def test_a_git_without_perl_expressions_searches_fixed_strings(store, monkeypatc
             raise documents.GitError(args, 128, "no PCRE")
         return real(*args, **kwargs)
 
+    started = documents.git_start
     monkeypatch.setattr(documents, "git_bytes", without)
+    # the search beside the documents fails the same way
+    monkeypatch.setattr(documents, "git_start",
+                        lambda *a, **k: started("grep", "--no-such-option", **k))
     result = change(store, {"a.py": "load_all()\nsave_all()\n", "g.md": "`load_all` `save_all`\n"},
                     {"a.py": "save_all()\n"})
     assert names(result) == [("g.md", 1, "load_all")]
+
+
+@pytest.mark.parametrize("document, waited", [("`load_all`\n", True), ("Nothing.\n", False)])
+def test_the_search_beside_the_documents_never_outlives_the_call(store, monkeypatch, document,
+                                                                waited):
+    real, processes = documents.git_start, []
+
+    def slow(*args, **kwargs):
+        processes.append(real("-c", "alias.wait=!exec sleep 30", "wait", **kwargs))
+        return processes[-1]
+
+    old = commit(store, {"a.py": "load_all()\n", "g.md": document})
+    new = commit(store, {"a.py": "x\n"})
+    monkeypatch.setattr(documents, "git_start", slow)
+    began = time.monotonic()
+    assert gone(store.root, old, new, began + 1) == NOTHING
+    assert time.monotonic() - began < 10
+    assert (time.monotonic() - began >= 1) is waited
+    [process] = processes
+    assert process.returncode is not None and process.stdout.closed
+
+
+def test_many_removed_names_are_searched_after_the_documents(store, monkeypatch):
+    monkeypatch.setattr(documents, "git_start", None)  # calling it would fail
+    removed = "".join(f"name_{i} = 1\n" for i in range(documents._EARLY + 2))
+    result = change(store, {"a.py": removed, "g.md": "`name_0` `name_1`\n"}, {"a.py": "name_1\n"})
+    assert names(result) == [("g.md", 1, "name_0")]
+
+
+def test_a_deleted_document_counts_and_its_lines_do_not(store):
+    result = change(store, {"old.md": "`load_all` load_all\n",
+                            "g.md": "See old.md and `load_all`.\n"}, {"old.md": None})
+    assert names(result) == [("g.md", 1, "old.md")]
 
 
 def test_an_unknown_commit_raises(store):
@@ -216,11 +253,13 @@ def test_an_unknown_commit_raises(store):
 def test_nothing_else_runs_without_a_removed_name_or_a_deleted_file(store, monkeypatch):
     old = commit(store, {"a.py": "x = 1\n"})
     new = commit(store, {"a.py": "x = 2\n"})
-    real, ran = documents.git_bytes, []
-    monkeypatch.setattr(documents, "git_bytes",
-                        lambda *a, **k: ran.append(a[0]) or real(*a, **k))
+    ran = []
+    for helper in ("git_bytes", "git_start"):
+        real = getattr(documents, helper)
+        monkeypatch.setattr(documents, helper,
+                            lambda *a, real=real, **k: ran.append(a[0]) or real(*a, **k))
     assert gone(store.root, old, new) == NOTHING
-    assert ran == ["diff", "diff"]
+    assert ran == ["diff"]
 
 
 def test_the_documents_that_name_a_changed_file(store):

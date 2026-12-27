@@ -8,11 +8,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from wscontext.gitutil import GitError, git_bytes
+from wscontext.gitutil import GitError, git_bytes, git_start
 
 _MARKDOWN = {".markdown", ".md", ".mdx"}
 # every other file counts as code: a name that one still has is not gone
-_PROSE = tuple(f":(exclude,icase)*{suffix}" for suffix in (*sorted(_MARKDOWN), ".rst", ".adoc"))
+_PROSE = (*sorted(_MARKDOWN), ".rst", ".adoc")
+_CODE = (".", *(f":(exclude,icase)*{suffix}" for suffix in _PROSE))
+# more names than this are searched for only once the documents have narrowed them down
+_EARLY = 100
 # file and folder names of the documents that record the past
 _PAST = {"adr", "archive", "changelog", "decisions", "hist", "history", "news", "roadmap"}
 
@@ -77,16 +80,20 @@ def _git(root: Path, deadline: float | None, *args: str, input: bytes | None = N
 
 def _gone(root: Path, before: str, after: str | None, deadline: float | None) -> Gone:
     states = [before] if after is None else [before, after]
-    diff = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
+    # one call for both: the paths of the changed files, then, past an empty field, the patch
+    out = _git(root, deadline, "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+               "--no-renames", "--raw", "-z", "-p", "-U0", *states, "--")
+    raw, _, patch = out.partition("\0\0")
     removed: set[str] = set()
     defined: set[str] = set()
     added: set[str] = set()
-    hunk = False
-    for line in _git(root, deadline, *diff, "-U0", *states, "--", ".", *_PROSE).split("\n"):
+    hunk = prose = False
+    for line in patch.split("\n"):
         if line.startswith("diff "):
             hunk = False
+            prose = line.rstrip('"').lower().endswith(_PROSE)  # a quoted path ends with `"`
         elif line.startswith("@@"):
-            hunk = True
+            hunk = not prose
         elif hunk and line.startswith("-"):
             removed.update(_NAME.findall(line, 1))
             if match := _DEFINED.match(line, 1):
@@ -94,52 +101,74 @@ def _gone(root: Path, before: str, after: str | None, deadline: float | None) ->
         elif hunk and line.startswith("+"):
             added.update(_NAME.findall(line, 1))
     names = {n for n in removed - added if n in defined or _looks_like_a_name(n)}
-    deleted = _git(root, deadline, *diff, "--name-only", "-z", "--diff-filter=D", *states,
-                   "--").split("\0")
-    paths = {p for p in deleted
-             if p and p.isprintable() and not (after is None and (root / p).is_file())}
+    fields = raw.split("\0")
+    paths = {p for status, p in zip(fields[::2], fields[1::2])
+             if status.endswith("D") and p.isprintable()
+             and not (after is None and (root / p).is_file())}
     if not names and not paths:
         return Gone([], [])
 
-    listed = ("ls-files", "-z", "--cached", "--others", "--exclude-standard") if after is None \
-        else ("ls-tree", "-r", "-z", "--name-only", after)
-    files = [p for p in _git(root, deadline, *listed).split("\0") if p]
-    # an ending that another file has too may well mean that file
-    paths = {p for p in paths if not any(f.endswith("/" + p) for f in files)}
-    documents = [p for p in files
-                 if PurePosixPath(p).suffix.lower() in _MARKDOWN and p.isprintable()]
-    hits = []
-    for document, text in _read(root, after, documents, deadline):
-        if deadline is not None and time.monotonic() > deadline:
-            return Gone([], [])
-        hits += [Finding(document, line, name)
-                 for name, line in mentions(text, names, paths).items()]
+    # the search of the code takes longest, so it runs while the documents are read
+    search = None
+    if 0 < len(names) <= _EARLY:
+        search = git_start(*_search(after, _perl(sorted(names))), cwd=root)
+    try:
+        listed = ("ls-files", "-z", "--cached", "--others", "--exclude-standard") if after is None \
+            else ("ls-tree", "-r", "-z", "--name-only", after)
+        files = [p for p in _git(root, deadline, *listed).split("\0") if p]
+        # an ending that another file has too may well mean that file
+        paths = {p for p in paths if not any(f.endswith("/" + p) for f in files)}
+        documents = [p for p in files
+                     if PurePosixPath(p).suffix.lower() in _MARKDOWN and p.isprintable()]
+        hits = []
+        for document, text in _read(root, after, documents, deadline):
+            if deadline is not None and time.monotonic() > deadline:
+                return Gone([], [])
+            hits += [Finding(document, line, name)
+                     for name, line in mentions(text, names, paths).items()]
 
-    # only now the code is searched, and only for what a document writes
-    wanted = sorted({hit.name for hit in hits} - paths)
-    if wanted:
-        lines = _lines_with(root, after, wanted, deadline)
-        kept = set(_NAME.findall(lines))
-        hits = [hit for hit in hits if hit.name not in kept]
+        wanted = sorted({hit.name for hit in hits} - paths)
+        if wanted:
+            kept = set(_NAME.findall(_lines_with(root, after, wanted, search, deadline)))
+            hits = [hit for hit in hits if hit.name not in kept]
+    finally:
+        if search:  # nothing to do when it was read to its end
+            search.kill()
+            search.stdout.close()
+            search.wait()
     hits.sort(key=lambda hit: (hit.document, hit.line, hit.name))
     return Gone([hit for hit in hits if not is_past(hit.document)],
                 sorted({hit.document for hit in hits if is_past(hit.document)}))
 
 
-def _lines_with(root: Path, after: str | None, names: list[str], deadline: float | None) -> str:
-    """The lines of the code at `after` that have one of `names` as a word."""
-    state = ["--untracked"] if after is None else [after]
+def _search(after: str | None, pattern: list[str]) -> list[str]:
+    """The `git grep` of the code at `after`."""
+    return ["grep", "-I", "-h", "--no-color", *pattern,
+            *(["--untracked"] if after is None else [after]), "--", *_CODE]
+
+
+def _perl(names: list[str]) -> list[str]:
     # one Perl expression is several times faster than many fixed strings
-    perl = ["-P", "-e", rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)"]
+    return ["-P", "-e", rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)"]
+
+
+def _lines_with(root: Path, after: str | None, names: list[str], started: subprocess.Popen | None,
+                deadline: float | None) -> str:
+    """The lines of the code at `after` that have one of `names` as a word. `started` searches for
+    these and maybe more names; a line too many changes nothing."""
+    if started:
+        left = None if deadline is None else max(deadline - time.monotonic(), 0)
+        out = started.communicate(timeout=left)[0]
+        if started.returncode in (0, 1):  # 1: no line has any of them
+            return out.decode("utf-8", "replace")
     fixed = ["-w", "-F", *(arg for name in names for arg in ("-e", name))]
-    for search in (perl, fixed):
+    for pattern in (_perl(names), fixed):
         try:
-            return _git(root, deadline, "grep", "-I", "-h", "--no-color", *search, *state, "--",
-                        ".", *_PROSE)
+            return _git(root, deadline, *_search(after, pattern))
         except GitError as e:
-            if e.returncode == 1:  # no line has any of them
+            if e.returncode == 1:
                 return ""
-            if search is fixed:  # else: this Git is built without Perl expressions
+            if pattern is fixed:  # else: this Git is built without Perl expressions
                 raise
 
 

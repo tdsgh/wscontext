@@ -25,6 +25,12 @@ def git_bytes(*args: str, cwd: Path, input: bytes | None = None,
     return proc.stdout
 
 
+def git_start(*args: str, cwd: Path) -> subprocess.Popen:
+    """Start Git to run beside other work. The caller reads its output, or kills it."""
+    return subprocess.Popen(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
 def git(*args: str, cwd: Path, input: str | None = None) -> str:
     data = None if input is None else input.encode("utf-8")
     return git_bytes(*args, cwd=cwd, input=data).decode("utf-8")

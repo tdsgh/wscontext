@@ -54,5 +54,9 @@ for script in $all; do
   echo "--- $script.py --no-claude"
   cat "$logs/$script.log"
 done
+# its commit notices have a time budget that a loaded machine can miss: it runs after the others
+run_script stage9 || failed="$failed stage9"
+echo "--- stage9.py --no-claude"
+cat "$logs/stage9.log"
 echo "acceptance scripts failed:${failed:- none}"
 [ -z "$failed" ]
