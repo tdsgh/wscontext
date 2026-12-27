@@ -74,7 +74,7 @@ Each one works fully without the other. Together they are more useful.
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
 | 9 | After the change | Which documents to check after a change. No list of decisions | Released as 0.11.0 |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Built, in claude-kit 0.4.0 |
-| 11 | Proof | A measured answer to "does it help?" | Not started |
+| 11 | Proof | A measured answer to "does it help?" | Requirements reviewed |
 
 Each stage can be used on its own. Later stages may change or be dropped when
 an earlier one shows that they are not needed.
@@ -391,7 +391,7 @@ documents after each work package. The numbers are in the stage document.
 **Gate:** the kit's full flow runs on a small feature with wscontext installed
 and without it. Without it, nothing fails and nothing is mentioned.
 
-**Requirements:** [wscontext-phase-10.md](wscontext-phase-10.md), reviewed 2026-12-27.
+**Requirements:** [wscontext-phase-10.md](hist/wscontext-phase-10.md), reviewed 2026-12-27.
 
 **Status:** built in claude-kit 0.4.0. wscontext stays at 0.11.0.
 
@@ -431,13 +431,16 @@ Answer "does it help?" in a repository other than this one.
 - What is compared: correct results, files missed, rework and tokens.
 
 **Gate:** the result is recorded, whatever it is. It decides whether search by
-meaning, sharing and the automatic hints stay.
+meaning and the automatic hints stay. Sharing stays as it is, off by default: no
+task in this comparison can test it.
+
+**Requirements:** [wscontext-phase-11.md](wscontext-phase-11.md), reviewed 2026-12-27.
 
 ## Open questions
 
 | Question | Needed by |
 |---|---|
-| Which repository and which tasks are used for the proof? | Stage 11 |
+| Do the other 63 runs of the proof go ahead? Decided after a first trial of 5 runs | Stage 11 |
 
 ## Not planned
 
