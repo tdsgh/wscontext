@@ -80,7 +80,8 @@ class CheckpointRecord:
     schema_version: int = CURRENT_SCHEMA
 
 
-def atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Replace the file in one step. `mode` is set before that, so an executable is never seen without it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -88,6 +89,8 @@ def atomic_write(path: Path, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        if mode is not None:
+            os.chmod(tmp, mode)
         for attempt in range(5):
             try:
                 os.replace(tmp, path)

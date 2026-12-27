@@ -18,7 +18,7 @@ from wscontext.capture.state import CAPTURE_KEY
 from wscontext.cli.import_ import summary_reply
 from wscontext.cli.output import Reply, error
 from wscontext.config import Config, load_config
-from wscontext.githooks.install import install
+from wscontext.githooks.install import STABLE_LAUNCHER, install
 from wscontext.gitutil import GitError, git
 from wscontext.graph import start
 from wscontext.history.sync import fetch
@@ -50,16 +50,9 @@ def launcher_path(data: str | Path) -> Path:
     return Path(data) / "bin" / "ctx"
 
 
-def stable_launcher_text() -> str:
-    return ('#!/bin/sh\n'
-            '# wscontext stable launcher: forwards to the plugin launcher named in ../plugin-root, which every launcher run refreshes.\n'
-            'd=$(cd "$(dirname "$0")/.." && pwd); exec "$(cat "$d/plugin-root")/bin/ctx" --plugin-data "$d" "$@"\n')
-
-
 def write_stable_launcher(data: str | Path) -> Path:
     path = launcher_path(data)
-    atomic_write(path, stable_launcher_text().encode("utf-8"))
-    os.chmod(path, 0o755)
+    atomic_write(path, STABLE_LAUNCHER, mode=0o755)
     return path
 
 
@@ -90,6 +83,8 @@ prompt_brief = true
 exclude = []
 # tell Claude which files a plan it writes may have missed
 plan_hint = true
+# after a commit, name the documents that still use a name the commit removed
+commit_notice = true
 """
 
 

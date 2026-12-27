@@ -15,7 +15,7 @@ from wscontext.cli import init as ctx_init
 from wscontext.cli.main import main
 from wscontext.cli.sync import set_remote
 from wscontext.config import Config, StoreConfig, load_config
-from wscontext.githooks.install import HOOKS
+from wscontext.githooks.install import HOOKS, OLD_STABLE_LAUNCHER
 from wscontext.graph import db, start, worker
 from wscontext.history.branch import HISTORY_REF, LEGACY_REF, commit_paths, read_tip
 from wscontext.store.paths import StorePaths
@@ -69,10 +69,10 @@ def test_default_config_template_is_the_defaults():
     parsed = tomllib.loads(text)
     assert parsed == {"redaction": {"extra_patterns": []}, "sync": {}, "retention": {"raw_days": 180},
                       "capture": {"tool_result_max_chars": 0}, "retrieval": {"prompt_brief": True},
-                      "graph": {"exclude": [], "plan_hint": True}}
-    # each of the seven has its own comment line, `remote` too, which is unset
+                      "graph": {"exclude": [], "plan_hint": True, "commit_notice": True}}
+    # each of the eight has its own comment line, `remote` too, which is unset
     lines = text.splitlines()
-    assert sum(x.startswith("# ") for x in lines) == 7
+    assert sum(x.startswith("# ") for x in lines) == 8
     assert "`remote`" in lines[lines.index("[sync]") + 1]
     # the committed file and the template agree with the dataclasses, and so with each other
     assert tomllib.loads((REPO_ROOT / ".wscontext" / "config.toml").read_text()) == parsed
@@ -280,6 +280,22 @@ def test_stable_launcher_starts_the_sh_launcher_on_every_platform(platform, tmp_
     monkeypatch.setattr(sys, "platform", platform)
     text = ctx_init.write_stable_launcher(tmp_path).read_text(encoding="utf-8")
     assert '/bin/ctx" --plugin-data' in text and ".cmd" not in text
+
+
+def test_doctor_init_and_uninstall_accept_the_launcher_of_0_10_0(repo, opts, plugin, capsys):
+    ctx(capsys, *opts, "init")
+    stable = plugin["data"] / "bin" / "ctx"
+    new = stable.read_bytes()
+    stable.write_bytes(OLD_STABLE_LAUNCHER)
+    code, out, _ = ctx(capsys, *opts, "doctor")
+    assert code == 0, out
+    ctx(capsys, *opts, "init")
+    assert stable.read_bytes() == new != OLD_STABLE_LAUNCHER and os.access(stable, os.X_OK)
+    code, out, _ = ctx(capsys, *opts, "doctor")
+    assert code == 0, out
+    stable.write_bytes(OLD_STABLE_LAUNCHER)
+    assert ctx(capsys, *opts, "uninstall")[0] == 0
+    assert not (repo / ".git" / "hooks" / "post-commit").exists()
 
 
 def test_doctor_flags_a_launcher_inside_the_plugin_cache(repo, plugin, capsys):

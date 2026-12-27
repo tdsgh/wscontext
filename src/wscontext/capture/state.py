@@ -47,6 +47,12 @@ def edits_path(store: StorePaths) -> Path:
     return store.state / "edits.json"
 
 
+def commit_notices_path(store: StorePaths) -> Path:
+    """The notices that commits printed, oldest first: {"notices": [{"at": time, "commit": SHA,
+    "names": [[document, name], ...]}]}, redacted. A pair is in it once."""
+    return store.state / "commit_notices.json"
+
+
 def worktree_key(store: StorePaths, config: Config) -> str:
     """The worktree path as it is stored in a state file's keys, i.e. redacted."""
     return redact_text(str(store.root), config)[0]
@@ -61,9 +67,10 @@ def read_json(path: Path) -> dict:
 
 
 def update_json(path: Path, change: Callable[[dict], None],
-                config: Config) -> dict:
-    """Read-modify-write a JSON object under a short lock; concurrent async hooks must not lose updates."""
-    with FileLock(path.with_name(path.name + ".lock"), stale_after=10, timeout=1.0):
+                config: Config, timeout: float = 1.0) -> dict:
+    """Read-modify-write a JSON object under a short lock; concurrent async hooks must not lose updates.
+    Raises `LockTimeout` when the lock is not free after `timeout` seconds."""
+    with FileLock(path.with_name(path.name + ".lock"), stale_after=10, timeout=timeout):
         data = read_json(path)
         change(data)
         write_json(path, data, config)

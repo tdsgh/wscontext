@@ -7,7 +7,7 @@ from pathlib import Path
 # the settings a file can change, by section; every other value of `Config` is fixed
 SETTINGS = {"redaction": ("extra_patterns",), "sync": ("remote",), "retention": ("raw_days",),
             "capture": ("tool_result_max_chars",), "retrieval": ("prompt_brief",),
-            "graph": ("exclude", "plan_hint")}
+            "graph": ("exclude", "plan_hint", "commit_notice")}
 
 # the settings of 0.7.0 that are not read any more, with their defaults there
 IGNORED = {
@@ -83,6 +83,8 @@ class GraphConfig:
     exclude: tuple[str, ...] = ()
     # a plan that Claude writes gets a hint with the files it may have missed
     plan_hint: bool = True
+    # a commit that removes a name that documents still use gets a notice
+    commit_notice: bool = True
     # the longest a command waits for the graph
     query_budget_ms: int = 5000
     # how many recent non-merge commits count toward co-change
@@ -133,9 +135,9 @@ def load_config(repo_root: Path) -> Config:
             config = replace(config, **{section: replace(getattr(config, section), **values)})
     old = data.get("retrieval")
     if isinstance(old, dict) and not old.get("enabled", True):
-        # switched everything off in 0.7.0: an update adds no text to this user's sessions
+        # switched everything off in 0.7.0: an update adds no text to this user's sessions and commits
         config = replace(config, retrieval=replace(config.retrieval, prompt_brief=False),
-                         graph=replace(config.graph, plan_hint=False))
+                         graph=replace(config.graph, plan_hint=False, commit_notice=False))
     return config
 
 

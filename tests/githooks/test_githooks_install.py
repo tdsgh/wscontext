@@ -114,6 +114,13 @@ def test_shim_text_per_platform():
         "[ -x 'C:/p/ctx.cmd' ] && 'C:/p/ctx.cmd' git-hook pre-push \"$@\" >/dev/null || true"
 
 
+def test_only_post_commit_and_pre_push_let_their_error_output_through():
+    for hook in HOOKS:
+        silent = hook not in ("post-commit", "pre-push")
+        assert ("2>&1" in shim_text(hook, "/x/ctx", "linux")) is silent
+        assert ("2>&1" in manual_line(hook, "/x/ctx", "linux")) is silent
+
+
 def test_stdin_hooks_forward_the_input_and_only_pre_push_is_guarded():
     for hook in ("post-rewrite", "pre-push"):
         text = shim_text(hook, "/x/ctx", "linux")

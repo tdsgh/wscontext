@@ -23,6 +23,10 @@ The plan hint (docs/hist/wscontext-phase-7.md §12) has a line of its own: the w
 on a new plan each run, under the hooks' time budget on every run. A run without a hint fails, so
 that the line never times a hook that had nothing to do. To compare the other lines with 0.8.0, run
 the `speed.py` of the `v0.8.0` tree on the same source, with a `--work` of its own.
+
+The notice after a commit (docs/wscontext-phase-9.md § 11) has two lines: commits that remove a
+function a document names, with `graph.commit_notice` on and off, in turn. Every commit must give the
+notice when it is on, and none when it is off. The run fails when the notice adds over 0.1 seconds.
 """
 
 import argparse
@@ -63,6 +67,7 @@ COLD_RUNS = 3
 WARM_RUNS = 5
 LINKED = 5  # sessions linked to commits of the clone
 PLANNED = 5  # files the measured plan names, at most
+NOTICE_ADDS_MS = 100  # the most the notice may add to a commit, at the median
 WORKER_WAIT = 600
 COMMENT = {".py": "#"}  # every other language of the graph takes `//`
 GRAPH_FLAGS = {"graph-incomplete", "graph-busy"}
@@ -624,6 +629,55 @@ def measure_commits(work: Work, target: Target, count: int,
     return [without, with_hooks]
 
 
+def measure_notice(work: Work, target: Target, count: int, failures: list[str]) -> list[Figure]:
+    """Commits that each remove another function that a document names, with the notice on and off,
+    in turn."""
+    names = [f"speed_removed_{i}" for i in range(count * 2)]
+    mark = COMMENT.get(Path(target.path).suffix, "//")
+    code, document = work.clone / target.path, work.clone / "speed-notice.md"
+    before = code.read_text(encoding="utf-8")
+    config = work.clone / ".wscontext" / "config.toml"
+    switched_on = config.read_text(encoding="utf-8")
+    switched_off = switched_on.replace("commit_notice = true", "commit_notice = false")
+    if switched_off == switched_on:
+        raise Fail("`ctx init` wrote no `commit_notice = true`: the notice cannot be switched off")
+
+    def write(left: list[str]) -> None:
+        code.write_text(before + "".join(f"{mark} {n}\n" for n in left), encoding="utf-8")
+
+    write(names)
+    document.write_text("".join(f"- `{n}`\n" for n in names), encoding="utf-8")
+    git(work, work.clone, "add", target.path, document.name)
+    git(work, work.clone, "-c", f"core.hooksPath={work.home / 'no-hooks'}", "commit", "--quiet",
+        "-m", "speed: names for the notice")
+    on, off = Figure("git commit with the notice"), Figure("git commit, the notice switched off")
+    given = unwanted = 0
+    start = len(hooks_log(work))
+    for i, name in enumerate(names):
+        noticed = i % 4 in (0, 3)
+        config.write_text(switched_on if noticed else switched_off, encoding="utf-8")
+        write(names[i + 1:])
+        git(work, work.clone, "add", target.path)
+        started = time.perf_counter()
+        done = run_process(work, ["git", "commit", "--quiet", "-m", f"speed: remove {i}"], work.clone)
+        (on if noticed else off).walls.append((time.perf_counter() - started) * 1000)
+        shown = f"`{name}`" in done.stderr
+        given += noticed and shown
+        unwanted += not noticed and shown
+        settle_graph(work)
+    config.write_text(switched_on, encoding="utf-8")
+    failures += hook_failures("Git hook post-commit with a notice", [
+        e for e in hooks_log(work)[start:] if e.get("event") == "git:post-commit"],
+        count * 2, Config().hooks.time_budget_ms)
+    added = statistics.median(on.walls) - statistics.median(off.walls)
+    on.note = f"(the notice adds {added:.0f} ms at the median; given in {given} of {count})"
+    if given != count or unwanted:
+        failures.append(f"notice: given in {given} of {count} commits, and in {unwanted} with it off")
+    if added > NOTICE_ADDS_MS:
+        failures.append(f"notice: adds {added:.0f} ms to a commit, over {NOTICE_ADDS_MS} ms")
+    return [off, on]
+
+
 def measure_hooks(work: Work, targets: list[Target], transcript: Path, runs: int,
                   failures: list[str]) -> list[Figure]:
     """`runs` sessions, each firing every hook once, in the order a session does."""
@@ -747,6 +801,7 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         commands = measure_commands(work, targets, semantic, failures)
         print("Measuring commits ...", flush=True)
         commit_figures = measure_commits(work, targets[1 % len(targets)], args.commits, failures)
+        commit_figures += measure_notice(work, targets[2 % len(targets)], args.commits, failures)
         print(f"Measuring the Claude Code hooks, {args.runs} times each ...", flush=True)
         hooks = measure_hooks(work, targets, transcript, args.runs, failures)
         hooks.append(measure_hint(work, args.runs, failures))

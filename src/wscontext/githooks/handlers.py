@@ -3,18 +3,21 @@
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 from wscontext.adapters.claude_home import calling_session
-from wscontext.capture.state import (active_path, drop_edits, edits_path, git_value, read_json,
-                                     sweep_due, worktree_key)
+from wscontext.capture.state import (active_path, commit_notices_path, drop_edits, edits_path,
+                                     git_value, read_json, sweep_due, update_json, worktree_key)
 from wscontext.capture.worker import spawn_worker
 from wscontext.config import Config
 from wscontext.gitutil import GitError, git, git_bytes
 from wscontext.graph import start
+from wscontext.logs import now_iso
 from wscontext.redact.redactor import redact_text
+from wscontext.store.locks import LockTimeout
 from wscontext.store.paths import StorePaths, is_safe_name
 from wscontext.store.records import atomic_write, checkpoint_path
 
@@ -23,6 +26,10 @@ WORKER = "wscontext.githooks.worker"
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # The characters Git chooses from for `core.commentChar = auto`.
 AUTO_COMMENT_CHARS = "#;@!$%^&|:"
+# the longest the notice after a commit may take, far below the hook's time budget
+NOTICE_SECONDS = 0.3
+# names the notice shows: with its first and last line it has at most five lines
+NOTICE_NAMES = 3
 
 
 def spawn(store: StorePaths, *args: str) -> None:
@@ -200,8 +207,9 @@ def _clean_edits(store: StorePaths, config: Config, listed: dict[str, dict[str, 
                and done.get(path, {}).get(sid) == at)
 
 
-def _committed(store: StorePaths, config: Config) -> None:
-    """`HEAD` is a commit made here: its checkpoint, a sweep that is due, and the list of edits."""
+def _committed(store: StorePaths, config: Config) -> tuple[str, list[str]]:
+    """`HEAD` is a commit made here: its checkpoint, a sweep that is due, and the list of edits.
+    Returns its SHA and those of its parents."""
     listed = _listed_edits(store, config)
     # The files come with the one Git call that reads the trailers.
     files = ("--name-only", "--no-renames") if listed else ("--no-patch",)
@@ -220,12 +228,72 @@ def _committed(store: StorePaths, config: Config) -> None:
         # A conflict solved with one side unchanged leaves the file out of the merge commit.
         _clean_edits(store, config, listed, None if " " in parents
                      else _names(names.lstrip(b"\0").removeprefix(b"\n")))
+    return sha, parents.split()
+
+
+def _stderr_is_read() -> bool:
+    """Whether stderr is not the null device. A hook file of 0.10.0 or older sends it there, and a
+    name that nobody could see must not be remembered as reported."""
+    try:
+        null, err = os.stat(os.devnull), os.fstat(sys.stderr.fileno())
+    except (OSError, ValueError):
+        return True
+    return not (null.st_ino and os.path.samestat(null, err))  # no inode: Windows, not known
+
+
+def _give_notice(store: StorePaths, config: Config, sha: str, parent: str, deadline: float) -> None:
+    """Print the names that the commit removed and documents still use, each once for each document.
+    None for a cherry-pick, which the reflog tells apart, and none without a reflog."""
+    from wscontext.graph.documents import gone  # only a commit loads this, no other hook
+
+    found = gone(store.root, parent, sha, deadline).found
+    if not found:
+        return
+    out = git_bytes("log", "--walk-reflogs", "-1", "--no-show-signature", "--no-color",
+                    "--format=%H%n%h%n%gs", "HEAD", cwd=store.root,
+                    timeout=max(deadline - time.monotonic(), 0)).decode("utf-8", "replace")
+    logged, short, action = out.split("\n")[:3] if out else ("", "", "")
+    # `cherry-pick: <subject>`, or `commit (cherry-pick): <subject>` after a conflict
+    if logged != sha or "cherry-pick" in action.partition(":")[0]:
+        return
+    if action.startswith("commit (amend)"):
+        # an amend answers for its own change only, also when it rewords a cherry-pick
+        found = gone(store.root, "HEAD@{1}", sha, deadline).found
+        if not found:
+            return
+    pairs = {hit: [redact_text(hit.document, config)[0], redact_text(hit.name, config)[0]]
+             for hit in found}
+    new = []
+
+    def remember(d: dict) -> None:
+        notices = d.setdefault("notices", [])
+        known = [pair for notice in notices for pair in notice["names"]]
+        new.extend(hit for hit in found if pairs[hit] not in known)
+        if new:
+            notices.append({"at": now_iso(), "commit": sha, "names": [pairs[hit] for hit in new]})
+
+    update_json(commit_notices_path(store), remember, config,
+                timeout=max(deadline - time.monotonic(), 0))
+    if not new:
+        return
+    more = f" and {len(new) - NOTICE_NAMES} more" if len(new) > NOTICE_NAMES else ""
+    # `gone` leaves out a path with a control character, so each name stays on its line
+    print("\n".join(["wscontext: this commit removed names that documents still use.",
+                     *(f"- {hit.document}:{hit.line} `{hit.name}`" for hit in new[:NOTICE_NAMES]),
+                     f"Check these lines{more}. All documents to check: ctx after {short}"]),
+          file=sys.stderr, flush=True)
 
 
 def post_commit(store: StorePaths, config: Config, args: list[str], stdin: str) -> None:
-    _committed(store, config)
-    if not _rebasing(store):  # the end of the rebase starts it
-        start.start_worker(store)
+    sha, parents = _committed(store, config)
+    if _rebasing(store):  # the end of the rebase starts the worker
+        return
+    start.start_worker(store)
+    if config.graph.commit_notice and len(parents) == 1 and _stderr_is_read():
+        try:
+            _give_notice(store, config, sha, parents[0], time.monotonic() + NOTICE_SECONDS)
+        except (subprocess.TimeoutExpired, LockTimeout):
+            pass  # no notice, and nothing is remembered
 
 
 def _queue_rewrites(store: StorePaths, config: Config, stdin: str) -> None:

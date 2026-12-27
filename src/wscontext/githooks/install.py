@@ -5,6 +5,8 @@ Git runs every hook file through `sh`, Git for Windows included, so the shim is
 """
 
 import os
+import re
+import stat
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +17,20 @@ from wscontext.store.records import atomic_write
 HOOKS = ("prepare-commit-msg", "commit-msg", "post-commit", "post-rewrite", "pre-push",
          "post-checkout", "post-merge")
 STDIN_HOOKS = frozenset({"post-rewrite", "pre-push"})
+# These talk to the person: their stderr reaches the terminal.
+PRINTING_HOOKS = frozenset({"post-commit", "pre-push"})
+# How the `post-commit` shim up to 0.10.0 ran wscontext, with its stderr thrown away.
+SILENT = b'git-hook post-commit "$@" </dev/null >/dev/null 2>&1; fi'
+# The stable launcher that `ctx init` writes, up to 0.10.0 and now. A plugin that is gone is no
+# error of a commit, and `post-commit` prints since 0.11.0: that call ends without a word.
+OLD_STABLE_LAUNCHER = (
+    b'#!/bin/sh\n'
+    b'# wscontext stable launcher: forwards to the plugin launcher named in ../plugin-root, which every launcher run refreshes.\n'
+    b'd=$(cd "$(dirname "$0")/.." && pwd); exec "$(cat "$d/plugin-root")/bin/ctx" --plugin-data "$d" "$@"\n')
+STABLE_LAUNCHER = OLD_STABLE_LAUNCHER.replace(b'exec ', (
+    b'[ "$1 $2" = "git-hook post-commit" ] && [ ! -x "$(cat "$d/plugin-root" 2>/dev/null)/bin/ctx" ] && exit 0\nexec '))
+# the launcher in a shim, as `_quote` writes it
+SHIM_LAUNCHER = re.compile(rb"""\bl='((?:[^']|'\\'')*)'; if""")
 CHAINED_SUFFIX = ".pre-wscontext"
 MARKER = b"wscontext Git hook shim"
 SHIMS = Path(__file__).resolve().parent / "shims"
@@ -46,15 +62,14 @@ def shim_text(hook: str, launcher: str | Path, platform: str) -> str:
     text = (SHIMS / template).read_text(encoding="utf-8")
     # A failed pre-push means the user's push is not happening: history must not go out either.
     when = "[ $r -eq 0 ] && " if hook == "pre-push" else ""
-    # Only pre-push talks to the person: its stderr reaches the terminal.
-    err = ">/dev/null" if hook == "pre-push" else ">/dev/null 2>&1"
-    return (text.replace("@WHEN@", when).replace("@OUT@", err).replace("@HOOK@", hook)
+    out = ">/dev/null" if hook in PRINTING_HOOKS else ">/dev/null 2>&1"
+    return (text.replace("@WHEN@", when).replace("@OUT@", out).replace("@HOOK@", hook)
             .replace("@LAUNCHER@", _launcher(launcher, platform)))
 
 
 def manual_line(hook: str, launcher: str | Path, platform: str) -> str:
     path = _launcher(launcher, platform)
-    out = ">/dev/null" if hook == "pre-push" else ">/dev/null 2>&1"
+    out = ">/dev/null" if hook in PRINTING_HOOKS else ">/dev/null 2>&1"
     return f'[ -x {path} ] && {path} git-hook {hook} "$@" {out} || true'
 
 
@@ -94,10 +109,41 @@ def install(repo: Path, launcher: str | Path, platform: str = sys.platform) -> I
                 continue
             os.replace(path, chained)
             report.chained.append(hook)
-        atomic_write(path, shim_text(hook, launcher, platform).encode("utf-8"))
-        os.chmod(path, 0o755)
+        atomic_write(path, shim_text(hook, launcher, platform).encode("utf-8"), mode=0o755)
         report.installed.append(hook)
     return report
+
+
+def _renew(path: Path, text: bytes) -> None:
+    """Replace a file in one step, with its mode already set: a commit may be running it."""
+    atomic_write(path, text, mode=stat.S_IMODE(path.stat().st_mode))
+
+
+def _renew_launcher(shim: bytes) -> None:
+    """Replace the launcher that a shim names when it is the stable one of 0.10.0 or older."""
+    if not (found := SHIM_LAUNCHER.search(shim)):
+        return
+    path = Path(os.fsdecode(found[1].replace(b"'\\''", b"'")))
+    if path.is_file() and not path.is_symlink() and path.read_bytes() == OLD_STABLE_LAUNCHER:
+        _renew(path, STABLE_LAUNCHER)
+
+
+def renew_post_commit(repo: Path, common: Path) -> None:
+    """Let a `post-commit` shim of 0.10.0 or older print, as a new one does, after its stable
+    launcher can be silent. Only the redirect of the shim changes. `common` is the Git common dir: a
+    shim there that prints already costs no Git call."""
+    usual = common / "hooks" / "post-commit"
+    if _is_shim(usual) and SILENT not in (text := usual.read_bytes()):
+        _renew_launcher(text)
+        return
+    directory, managed = hooks_dir(repo)
+    path = directory / "post-commit"
+    if not managed or path.is_symlink() or not _is_shim(path):
+        return
+    text = path.read_bytes()
+    _renew_launcher(text)
+    if text.count(SILENT) == 1:
+        _renew(path, text.replace(SILENT, SILENT.replace(b" 2>&1", b"")))
 
 
 def uninstall(repo: Path) -> dict[str, str]:

@@ -11,6 +11,7 @@ from wscontext.capture.state import (active_path, drop_edits, edits_path, git_au
                                      worktree_key)
 from wscontext.cli.output import estimate_tokens
 from wscontext.config import Config
+from wscontext.githooks.install import renew_post_commit
 from wscontext.gitutil import GitError, git
 from wscontext.graph import start
 from wscontext.logs import CTX_CALLS_LOG, append_log, now_iso
@@ -62,6 +63,10 @@ def session_start(store: StorePaths, config: Config,
         worker.spawn_worker(["sweep", "", "", str(store.root)], store.root)
     if not start.usable(store):
         start.start_worker(store)
+    try:
+        renew_post_commit(store.root, store.local.parent)
+    except Exception:
+        pass  # the old hook file still works, without the notice after a commit
     return None, notices.take_by_kind(store, config)
 
 

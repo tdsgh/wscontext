@@ -22,3 +22,5 @@ prompt_brief = true
 exclude = []
 # tell Claude which files a plan it writes may have missed
 plan_hint = true
+# after a commit, name the documents that still use a name the commit removed
+commit_notice = true
