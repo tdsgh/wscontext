@@ -3,7 +3,7 @@
 **Status:** Draft, in review.
 
 The stages after release 0.7.0. Stage 6 is released as
-0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0.
+0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0, stage 9 as 0.11.0.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -71,7 +71,7 @@ Each one works fully without the other. Together they are more useful.
 | 6 | Slim down | A small plugin with few commands and settings | Released as 0.8.0 |
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
-| 9 | After the change | Which documents to check after a change. No list of decisions | Built as 0.11.0 |
+| 9 | After the change | Which documents to check after a change. No list of decisions | Released as 0.11.0 |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Not started |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
 
@@ -343,7 +343,7 @@ does not apply: no decisions are listed.
 2026-12-27. A list of planned and changed files is left out: Git and Claude
 already give it.
 
-**Status:** built as version 0.11.0, not released yet.
+**Status:** released as 0.11.0 on 2026-12-27.
 
 **Gate result, 2026-12-27:**
 

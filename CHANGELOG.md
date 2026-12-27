@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 - unreleased
+## 0.11.0 - 2026-12-27
 
 wscontext now shows which documents to check after a change.
 
