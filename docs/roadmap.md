@@ -3,7 +3,8 @@
 **Status:** Draft, in review.
 
 The stages after release 0.7.0. Stage 6 is released as
-0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0, stage 9 as 0.11.0.
+0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0, stage 9 as 0.11.0. Stage 10 is built
+in claude-kit 0.4.0, with no new wscontext release.
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -72,7 +73,7 @@ Each one works fully without the other. Together they are more useful.
 | 7 | Change map | Claude sees what a planned change touches | Released as 0.9.0 |
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
 | 9 | After the change | Which documents to check after a change. No list of decisions | Released as 0.11.0 |
-| 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Requirements reviewed |
+| 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Built, in claude-kit 0.4.0 |
 | 11 | Proof | A measured answer to "does it help?" | Not started |
 
 Each stage can be used on its own. Later stages may change or be dropped when
@@ -391,6 +392,33 @@ documents after each work package. The numbers are in the stage document.
 and without it. Without it, nothing fails and nothing is mentioned.
 
 **Requirements:** [wscontext-phase-10.md](wscontext-phase-10.md), reviewed 2026-12-27.
+
+**Status:** built in claude-kit 0.4.0. wscontext stays at 0.11.0.
+
+**Gate result, 2026-12-27:**
+
+Real Claude Code sessions ran a small build plan in a throwaway repository. The
+plan did not name a file that usually changes with a planned one, or a document
+that the stage makes out of date.
+
+| Run | Result | Cost |
+|---|---|---|
+| Old kit, wscontext set up, first try | Missed the file. Corrected the document: the test made it too easy to find | $0.36 |
+| Old kit, second try | Corrected the document again, for the same reason | $0.37 |
+| Old kit, third try | Missed the file and the document | $0.35 |
+| New kit, wscontext set up | Passed: one strong suggestion, noted as not affected with a reason. The document was corrected | $0.37 |
+| New kit, wscontext not installed | Passed: no check and no word about it. The document was missed | $0.34 |
+| New kit, repository not set up | Passed: no check and no word about it. The document was missed | $0.33 |
+| New kit, older plan without file lists | Passed: no check of the plan. The document was corrected | $0.37 |
+| New kit, every `ctx` call fails | Passed: the report names both checks as not done. The document was missed | $0.39 |
+| Total, 8 runs | | $2.88 |
+
+- In a small repository, when the removal is part of the same run, Claude finds
+  the out-of-date document without the check. The check helps when the removal is
+  no longer in the diff of the run.
+- No paid run added a file to a step. The one strong suggestion was noted as not
+  affected.
+- The kit's new script was tried on macOS only.
 
 ## Stage 11 — Proof
 

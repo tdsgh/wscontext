@@ -4,8 +4,8 @@
 What wscontext is, today. Decisions behind it are in [adr.md](adr.md); the
 reasoning behind those is in [design-rationale.md](design-rationale.md).
 
-Stages 1 to 9 and the import stage are built. § Stages tracks what each stage delivers.
-This document describes version 0.11.0, stage 9.
+Stages 1 to 10 and the import stage are built. § Stages tracks what each stage delivers.
+This document describes version 0.11.0, stage 9. Stage 10 changed claude-kit only.
 
 ## Purpose and data flow
 
@@ -689,7 +689,7 @@ Every record carries a schema version and the Git author who produced it.
 
 Stages 1 to 5 and the import stage are built and passed their acceptance gates
 (stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stages 6
-to 9 are built; their gate results are in [roadmap.md](roadmap.md). In stage 8
+to 10 are built; their gate results are in [roadmap.md](roadmap.md). In stage 8
 the history hint failed the check before the build and was not built
 (→ ADR-100). In stage 9 the list of decisions failed its check and was not built
 (→ ADR-108).
@@ -706,6 +706,7 @@ the history hint failed the check before the build and was not built
 | 7 — Change map | Version 0.9.0: more accurate links between files, `ctx map` in place of `ctx code` and `ctx impact`, the graph built without asking, the plan hint | [wscontext-phase-7.md](hist/wscontext-phase-7.md) | built |
 | 8 — History without asking | Version 0.10.0: `ctx why` starts with the reason behind a commit. No history hint | [wscontext-phase-8.md](hist/wscontext-phase-8.md) | built |
 | 9 — After the change | Version 0.11.0: `ctx after` and the commit notice name the documents to check. No list of decisions | [wscontext-phase-9.md](hist/wscontext-phase-9.md) | built |
+| 10 — claude-kit integration | claude-kit 0.4.0: its build-plan run asks `ctx map` about the plan and `ctx after` about the documents, when wscontext is set up. No change in wscontext | [wscontext-phase-10.md](wscontext-phase-10.md) | built |
 
 ## Known issues / accepted debt
 

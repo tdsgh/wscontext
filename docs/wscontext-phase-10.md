@@ -159,9 +159,10 @@ The check runs once for a stage, before its docs step.
   makes the corrections itself, under the same rules.
 - A run that covers only some steps of a plan, and not the last one, does no
   check.
-- When the changes of the stage cannot be determined, the check is not done, and
-  the report says so (§ 4). This happens when the stage is not committed and the
-  branch has no remote branch to compare with.
+- The check works without a remote branch, and for changes that are not committed
+  yet.
+- When the start of the stage cannot be determined, the check is not done, and
+  the report says so (§ 4). This can happen with an older plan that is half done.
 
 **Deliberately cannot:**
 
