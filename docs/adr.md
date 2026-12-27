@@ -1554,6 +1554,9 @@ src/wscontext/cli/meaning.py).
 - The launcher does the build, because Windows cannot replace `ctx.exe` while it
   runs.
 
+Superseded by ADR-109 from the next release: search by meaning is removed.
+0.11.0 still ships it, as described here.
+
 ### ADR-078 — Six settings are read; every other value is fixed
 
 **Decision.** A settings file can change `redaction.extra_patterns`,
@@ -1812,6 +1815,9 @@ another format. All starts share one claim file
 - A user who had switched all of retrieval off gets no new text after an update.
 - `ctx init` writes the line into a new settings file. It keeps an existing file.
 
+Superseded in part by ADR-109 from the next release: the hint is off by default.
+0.11.0 still ships it on.
+
 ### ADR-096 — `ctx map` replaces `ctx code` and `ctx impact`
 
 **Decision.** `ctx map <file>...` is the one command on the code graph beside
@@ -2022,3 +2028,45 @@ check in § 7 ([roadmap.md](roadmap.md#stage-9--after-the-change)).
 
 **Guardrail.** Do not build the list without a new check that meets the limits of
 § 7.
+
+### ADR-109 — No extra help was shown beside kit documents; parts are switched by fixed rules
+
+**Decision.** In a repository that already has claude-kit documents, the comparison
+of stage 11 showed no extra help from wscontext, for code changes or for
+questions, none from running the build with claude-kit on top of it, and no harm.
+In the next release the plan hint is off by default, the commit notice leaves out plans,
+and search by meaning is removed. The first-prompt brief stays on and the change
+map stays. Sharing is not decided. The numbers are in
+[roadmap.md](roadmap.md#stage-11--proof).
+
+**Implications.**
+- The result does not cover a repository without such documents. That case was not
+  measured.
+- None of the changes is built. 0.11.0 ships the plan hint on and `ctx meaning add`.
+- The brief stays on by the user's decision of 2026-12-27, made before the first
+  paid run, that questions in ordinary words count. This departs from § 7 of
+  [wscontext-phase-11.md](wscontext-phase-11.md), where the brief fails.
+- When search by meaning is removed, ADR-067, ADR-071 and ADR-086 no longer
+  apply.
+- The plan hint reacts only to `Write` and `Edit` (hooks/hooks.json:47). An edit
+  of a plan through the shell gets no hint. The next release has this fault to
+  fix.
+- No new feature is planned before the user decides about the future of
+  wscontext.
+
+**Guardrail.** Do not read this as "wscontext does not help": all setups had the kit
+documents, and it was one run of each of 14 tasks in one repository.
+
+### ADR-110 — The proof is its own script with three setups; its data is local
+
+**Decision.** `acceptance/proof.py` compares documents only, wscontext, and
+wscontext with claude-kit, and uses the functions of `acceptance/benchmark.py`.
+The benchmark keeps its two setups. Tasks, tests, answers, session copies and
+reports live in `eval/proof/`, which Git ignores.
+
+**Implications.**
+- Older benchmark reports still compare.
+- Committed files name no private repository and no task that tells one. They say
+  "a Python repository" and "a Rust and TypeScript repository".
+- The paths of the private repository are in `eval/proof/project.toml`.
+- Without `eval/proof/` the comparison cannot be run again.

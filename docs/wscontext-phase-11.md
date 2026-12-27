@@ -85,6 +85,9 @@ Each one is a step that was really finished in the repository.
 - The step has tests that fail on the code before it. Claude does not see them.
 - The plan describes everything the tests rely on, such as the name of a new
   function. A good solution must not fail because it chose another name.
+- Claude first reads the plan and corrects it where needed, then builds it and
+  commits. The plan hint appears only when Claude writes to a plan, and the commit
+  notice only after a commit. Without this, neither could appear in any run.
 - The steps are small: one session can finish each.
 - They come from different parts of the project, at most two from the same file.
 

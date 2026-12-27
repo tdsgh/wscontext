@@ -6,8 +6,9 @@ described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
 This document describes version 0.11.0. The effects on quality, speed and cost
-are expected outcomes, not measured results. The benchmark runs of earlier
-versions are reported in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
+described here are expected outcomes. A comparison in another repository, which
+already had claude-kit documents, showed no extra help ([Costs](#costs)). The benchmark runs of earlier versions are reported in
+[roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
 
 wscontext holds the history of how the code came to be. It is not the source of
 what is true now: when it disagrees with the code or the project's documents,
@@ -217,5 +218,13 @@ listed, searched or counted.
 wscontext makes no Claude calls of its own. Search by meaning, when added, runs
 locally; its packages and model take disk space.
 
-The net effect is a hypothesis until measured. Stage 11 in
-[roadmap.md](roadmap.md#stage-11--proof) is the measurement.
+**Measured: no extra help was shown in a repository that already has claude-kit
+documents.** In stage 11 the same tasks ran with and without wscontext. The
+documents were there both times and held most of the answers. Code changes were right both ways, and questions about past work were
+right 7 times of 8 without it and 8 of 8 with it. Neither difference reaches the
+limit set before the runs. No harm was shown.
+
+Whether wscontext helps in a repository without such documents was not measured.
+The other limits of this result: one repository, one developer, 14 tasks, one run of
+each. No automatic hint appeared in these runs. Details:
+[roadmap.md](roadmap.md#stage-11--proof).

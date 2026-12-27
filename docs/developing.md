@@ -65,7 +65,10 @@ bin/ctx --plugin-root "$PWD" --plugin-data ~/.cache/wscontext-dev meaning add
 
 ```bash
 .venv/bin/python acceptance/map_replay.py
+.venv/bin/python acceptance/map_replay.py --repo <path-to-another-clone> --steps <file.toml>
 ```
+
+The second form measures the finished steps of another repository. It has no limit.
 
 It runs the ranking of `ctx map` and the plan hint on the finished steps in
 `eval/map/steps.toml`, each in a clone at the commit before the step. It prints
@@ -185,6 +188,26 @@ The report goes to `<subject>/runs/`. It is written after the last session, so a
 run that is killed loses its results. Run nothing else heavy at the same time,
 and never two benchmarks at once: a slow computer can mark a good solution as
 failed.
+
+## Proof
+
+`acceptance/proof.py` runs the tasks of `eval/proof/` in three setups: documents
+only, wscontext, and wscontext with claude-kit (→ ADR-110). Git ignores
+`eval/proof/`: it holds private tasks and sessions, so the script runs only where
+that folder exists.
+
+```bash
+.venv/bin/python acceptance/proof.py --check                  # every copy and check; no session
+.venv/bin/python acceptance/proof.py --dry-run                # the runs and commands
+.venv/bin/python acceptance/proof.py --report                 # the report from the saved runs
+.venv/bin/python acceptance/proof.py --max-total-usd 45       # spends API usage
+```
+
+`--only A,B` picks tasks, `--setup` setups, `--run 1` one of the two runs. A
+saved run is not paid for again; `--again` repeats one that was not counted.
+`--max-total-usd` starts no run that could pass the sum, finished ones included.
+A run is not counted while search by meaning is installed: run
+`ctx meaning remove` first, then `--check` again.
 
 ## Try a plugin change
 

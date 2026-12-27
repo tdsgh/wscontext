@@ -4,7 +4,8 @@
 
 The stages after release 0.7.0. Stage 6 is released as
 0.8.0, stage 7 as 0.9.0, stage 8 as 0.10.0, stage 9 as 0.11.0. Stage 10 is built
-in claude-kit 0.4.0, with no new wscontext release.
+in claude-kit 0.4.0, with no new wscontext release. Stage 11 is measured, with no
+release: [its result](#stage-11--proof).
 Stages 1 to 5 are finished and kept as history in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). What exists now:
 [architecture.md](architecture.md).
@@ -55,11 +56,14 @@ Each one works fully without the other. Together they are more useful.
 | Link between a commit and its session | Works without attention; can add a session that had no part in the commit | Keep; link only the sessions that took part |
 | `ctx why` | Works; Claude rarely calls it | Keep; start with a short reason, then the evidence |
 | `ctx find` by words, `ctx show` | Work; Claude rarely calls them | Keep; show the text that answers, skip empty sessions |
-| First-prompt brief | Appears only on a match; benefit not proven | Keep |
+| First-prompt brief | Appears only on a match; benefit not proven | Keep, on (stage 11, by the user's decision) |
 | Import of past sessions | Works; useful on the first day | Keep; becomes one question in `ctx init` |
-| Sharing through Git | Works between checkouts; not tried by a team | Keep as an option, off by default |
+| Sharing through Git | Works between checkouts; not tried by a team | Not decided by stage 11; stays off by default |
 | Code graph | Rarely used while coding; can report wrong callers | Keep; its job becomes planning (stage 7) |
-| Search by meaning | Good in tests; not proven in use; most of the install size | Separate install, off by default |
+| Change map (`ctx map`) | Passes its limit in two other repositories | Keep |
+| Plan hint | On by default; under its limit | Off by default in the next release |
+| Commit notice | On by default; under its limit | Fixed in the next release |
+| Search by meaning | A separate install; under its limit | Removed in the next release |
 | Session-start brief | Repeats what Claude's memory holds | Remove |
 | Search in Markdown documents | Does what grep does | Remove |
 | Decision records | Not reviewed in practice; compete with decision documents and go out of date | Remove. Stage 9 checked a list of decisions and did not build it |
@@ -74,7 +78,7 @@ Each one works fully without the other. Together they are more useful.
 | 8 | History without asking | `ctx why` starts with the reason behind a commit. No automatic hint | Released as 0.10.0 |
 | 9 | After the change | Which documents to check after a change. No list of decisions | Released as 0.11.0 |
 | 10 | claude-kit integration | The kit uses wscontext at the right step when it is installed | Built, in claude-kit 0.4.0 |
-| 11 | Proof | A measured answer to "does it help?" | Requirements reviewed |
+| 11 | Proof | A measured answer to "does it help?" | Measured: no extra help shown beside kit documents. No release |
 
 Each stage can be used on its own. Later stages may change or be dropped when
 an earlier one shows that they are not needed.
@@ -436,11 +440,117 @@ task in this comparison can test it.
 
 **Requirements:** [wscontext-phase-11.md](wscontext-phase-11.md), reviewed 2026-12-27.
 
+**Status:** measured on 2026-12-27. No product code changed and there is no
+release (→ ADR-109, ADR-110 in [adr.md](adr.md)).
+
+**Answer: no extra help was shown in a repository that already has kit
+documents.** This is so for code changes and for questions. Running the build
+with the kit, on top of wscontext, showed no extra help either. No harm was
+shown.
+
+The documents of this repository were written with claude-kit: its structure, its
+decisions and its plans. All three setups had them. So "Documents" in the tables
+means "a repository fully documented with the kit", not "a repository without
+help". Whether wscontext helps where such documents are missing was not measured.
+
+The comparison ran each task **once** in each setup, not twice. This was the
+user's choice, so the limits were halved: 2 of 6 changes, 2 of 8 questions. It
+used a Python repository. All 34 agreed runs are counted. With 2 repeated runs
+the cost was $33.46.
+
+| | Documents | wscontext | wscontext and kit |
+|---|---|---|---|
+| Changes right at once, of 6 | 6 | 6 | 6 |
+| Changes right after one correction, or wrong | 0 | 0 | 0 |
+| Files missed, names left in documents | 0 | 0 | 0 |
+| Tokens of the changes, agents included | 8,243,097 | 7,773,756 | 8,488,343 |
+| Minutes and cost of the changes | 29, $9.86 | 25, $9.68 | 27, $9.71 |
+| Changes with a `ctx` call | 0 | 0 | 6, from the kit's checks |
+| Questions right, of 8 | 7 | 8 | not run |
+| Tokens of the questions | 1,123,340 | 1,035,100 | not run |
+| Minutes and cost of the questions | 2, $1.80 | 2, $1.78 | not run |
+| Questions with a `ctx` call | 0 | 5 | not run |
+| Automatic hints of any kind | 0 | 0 | 0 |
+
+| Task | Documents | wscontext | wscontext and kit |
+|---|---|---|---|
+| Change 1 | right, 883k | right, 1,347k | right, 1,744k |
+| Change 2 | right, 974k | right, 749k | right, 691k |
+| Change 3 | right, 1,716k | right, 2,135k | right, 2,109k |
+| Change 4 | right, 3,019k | right, 1,908k | right, 2,105k |
+| Change 5 | right, 981k | right, 972k | right, 965k |
+| Change 6 | right, 670k | right, 662k | right, 875k |
+| Question 1 | wrong, 354k | right, 197k | not run |
+| Question 2 | right, 120k | right, 126k | not run |
+| Question 3 | right, 92k | right, 143k | not run |
+| Question 4 | right, 94k | right, 96k | not run |
+| Question 5 | right, 95k | right, 93k | not run |
+| Question 6 | right, 91k | right, 83k | not run |
+| Question 7 | right, 152k | right, 168k | not run |
+| Question 8 | right, 127k | right, 129k | not run |
+
+The numbers after each result are tokens.
+
+**What this comparison cannot say:**
+
+- All changes were right without wscontext. There was no error left to prevent,
+  so it could not show fewer errors.
+- In the 6 changes with wscontext alone, Claude never called `ctx` and got no
+  hint. The differences in tokens there are chance.
+- No hint of any kind appeared in the paid runs. They say nothing about the
+  brief, the plan hint or the commit notice.
+- Only Question 1 could be answered from past sessions alone, and only wscontext
+  answered it. One question is under the limit of 2. The documents or commit
+  messages hold the answer to the other 7.
+- The third setup had the same documents as the other two. It tests the kit's way
+  to run a plan, which calls `ctx` at fixed moments. It does not test what the
+  kit's documents are worth.
+- One developer, one repository, 14 tasks. The hidden tests of one change are
+  weak. "No extra help was shown" does not mean "it does not help".
+
+**Free checks and the decision for each part:**
+
+| Part | Result | Limit | Decision |
+|---|---|---|---|
+| Change map, in a Python and a Rust and TypeScript repository, 40 steps | 57.1% of missed files named; 25.3% of suggestions right | 40% and 20% | Passes; stays |
+| Plan hint, same steps | 25.0% of suggestions right (21 of 84) | 30% | Off by default |
+| Commit notice, Python repository | 24.4% of names right (47 of 193). Without documents with `plan` in their name, 47 of 48 | 90% | Fixed in the next release |
+| Commit notice, Rust and TypeScript repository | No names in 37 commits | | |
+| First-prompt brief, 20 questions in ordinary words | 5 of 7 briefs name the right session | half | Stays on |
+| First-prompt brief, the same in other words than the session | 0 of 4 briefs name the right session | half | |
+| Search by meaning, other words | 5 of 20 found, words alone 2: 3 more | 4 more | Removed |
+| Search by meaning, ordinary words | 11 of 20 found, words alone 10: 1 more | 4 more | |
+| Sharing | Not tested | | Not decided |
+
+- **The brief stays on by the user's decision, not by the rule as written.** The
+  stage document (§ 7) asks the questions in other words than the session. By
+  that check the brief fails: 0 of 4. On 2026-12-27, before the first paid run,
+  the user decided that ordinary words count: 5 of 7. A brief needs two
+  distinctive words of a session, and a question in other words shares at most
+  one.
+- **The plan hint result is close to the limit.** One agent read the plans to
+  list the files, and nobody checked the lists.
+- **A fault found:** the plan hint reacts only to the `Write` and `Edit` tools.
+  Claude often edits plans through the shell, so the hint rarely appears.
+
+The next step is the user's decision about the future of wscontext. No new
+feature is planned before it.
+
+## The next release
+
+Decided by stage 11 and **not made yet**. wscontext 0.11.0 still ships with the
+plan hint on and with search by meaning available.
+
+- The plan hint is off by default.
+- The commit notice leaves out plans. Its free check is repeated.
+- Search by meaning is removed.
+- Fault to fix: the plan hint does not see an edit made through the shell.
+
 ## Open questions
 
 | Question | Needed by |
 |---|---|
-| Do the other 63 runs of the proof go ahead? Decided after a first trial of 5 runs | Stage 11 |
+| What is the future of wscontext, and is it for repositories with kit documents or without them? Stage 11 showed no extra help beside kit documents, and did not measure the other case. The user decides | Before any new feature is planned |
 
 ## Not planned
 

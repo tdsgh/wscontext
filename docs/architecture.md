@@ -682,6 +682,7 @@ Every record carries a schema version and the Git author who produced it.
 | Documents after a change | Removed names and documents that name a changed file, `ctx after`, the commit notice (→ ADR-101 to ADR-107) | `src/wscontext/graph/documents.py`, `src/wscontext/cli/after.py`, `src/wscontext/githooks/` | 9 |
 | Removed-name replay | Runs the removed-name search on past commits and checks its limit ([developing.md](developing.md#removed-names)) | `acceptance/document_replay.py` | 9 |
 | Benchmark | The task set and its runner, without and with wscontext (→ ADR-047, ADR-084) | `eval/bench/`, `acceptance/benchmark.py` | 3 |
+| Proof | The same tasks with documents only, with wscontext and with claude-kit too (→ ADR-110); its data is local | `acceptance/proof.py`, `eval/proof/` (ignored by Git) | 11 |
 | Speed, system and release checks | Timing of hooks, commits and commands in a large repository; the Linux run in Docker; the stage 5 to stage 9 scenarios; the replay of commit links ([developing.md](developing.md)) | `acceptance/speed.py`, `acceptance/linux/`, `acceptance/stage5.py`, `acceptance/stage6.py`, `acceptance/stage7.py`, `acceptance/stage8.py`, `acceptance/stage9.py`, `acceptance/commit_links.py` | 5, 6, 7, 8, 9 |
 | Plugin package | Marketplace and plugin manifests, `hooks/hooks.json`, `bin/ctx`, `bin/ctx.cmd`, stable launcher, skills (→ ADR-017, ADR-070) | repo root: `.claude-plugin/`, `hooks/`, `bin/`, `skills/` | 1 |
 
@@ -689,7 +690,8 @@ Every record carries a schema version and the Git author who produced it.
 
 Stages 1 to 5 and the import stage are built and passed their acceptance gates
 (stage 5 without two checks); they are in [roadmap-0.7.0.md](hist/roadmap-0.7.0.md). Stages 6
-to 10 are built; their gate results are in [roadmap.md](roadmap.md). In stage 8
+to 11 are built; their gate results are in [roadmap.md](roadmap.md). Stage 11 measured the
+product and changed no product code (→ ADR-109). In stage 8
 the history hint failed the check before the build and was not built
 (→ ADR-100). In stage 9 the list of decisions failed its check and was not built
 (→ ADR-108).
@@ -707,9 +709,13 @@ the history hint failed the check before the build and was not built
 | 8 — History without asking | Version 0.10.0: `ctx why` starts with the reason behind a commit. No history hint | [wscontext-phase-8.md](hist/wscontext-phase-8.md) | built |
 | 9 — After the change | Version 0.11.0: `ctx after` and the commit notice name the documents to check. No list of decisions | [wscontext-phase-9.md](hist/wscontext-phase-9.md) | built |
 | 10 — claude-kit integration | claude-kit 0.4.0: its build-plan run asks `ctx map` about the plan and `ctx after` about the documents, when wscontext is set up. No change in wscontext | [wscontext-phase-10.md](hist/wscontext-phase-10.md) | built |
+| 11 — Proof | The comparison of three setups on tasks from another repository, and its result. No change in the product | [wscontext-phase-11.md](wscontext-phase-11.md) | built |
 
 ## Known issues / accepted debt
 
+- The plan hint reacts only to the `Write` and `Edit` tools
+  (hooks/hooks.json:47). A plan that Claude edits through the shell gets no hint
+  (→ ADR-109).
 - A secret scanner that walks every ref (`git log --all`, the default of
   gitleaks-style tools) also reads `refs/wscontext/history`. Redacted
   transcripts can still match a scanner's generic rules, for example a test
