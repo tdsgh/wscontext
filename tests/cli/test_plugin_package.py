@@ -2,7 +2,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 import tomllib
@@ -122,7 +121,7 @@ if [ -e "${FAKE_UV_LOG%.log}.hold" ]; then
   printf '#!/bin/sh\\necho "No module named wscontext" >&2; exit 1\\n' > "$ctx"; chmod +x "$ctx"
   while [ -e "${FAKE_UV_LOG%.log}.hold" ]; do sleep 0.05; done
 fi
-printf '#!/bin/sh\\necho "venv-ctx $*"\\ncase "$*" in *check) exit ${FAKE_CHECK:-0};; esac\\n' > "$ctx"
+printf '#!/bin/sh\\necho "venv-ctx $*"\\n' > "$ctx"
 chmod +x "$ctx"
 """
 
@@ -268,6 +267,10 @@ def _locked_for(system: str, machine: str) -> set[str]:
     return found
 
 
+def test_no_package_of_search_by_meaning_is_locked():
+    assert not {"fastembed", "onnxruntime", "numpy"} & set(_lock())
+
+
 def test_a_normal_install_holds_the_parsers_and_nothing_else():
     parsers = {"wscontext", "tree-sitter", "tree-sitter-python", "tree-sitter-javascript",
                "tree-sitter-typescript", "tree-sitter-rust"}
@@ -281,7 +284,7 @@ def bare(tmp_path) -> Path:
     """A PATH folder with the system tools the launcher needs, but not uv."""
     folder = tmp_path / "bare"
     folder.mkdir()
-    for tool in ("cksum", "cat", "mkdir", "dirname", "find", "rm", "rmdir", "sleep", "printf"):
+    for tool in ("cksum", "cat", "mkdir", "dirname", "find", "rmdir", "sleep", "printf"):
         if shutil.which(tool) and not WINDOWS:  # Git's `sh` adds its own tools there
             (folder / tool).symlink_to(shutil.which(tool))
     return folder
@@ -295,30 +298,6 @@ def test_missing_uv_is_a_message_for_a_command_and_silence_for_a_hook(launcher, 
     assert cmd.returncode == 1 and "uv is not installed" in cmd.stderr
 
 
-# search by meaning
-
-
-@pytest.fixture
-def meaning(launcher):
-    """The `launcher` world with a built environment, and a `state()` of what `ctx meaning` changes."""
-    _, data, run, log = launcher
-    assert run("--plugin-data", str(data), "why").returncode == 0
-
-    def ctx(*args, **kw):
-        return run("--plugin-data", str(data), *args, **kw)
-
-    def state() -> tuple[bool, bool, bool]:
-        """(marker, the environment was built with the packages, a lock is left)."""
-        return ((data / "meaning").exists(), (data / "venv" / ".lock-hash").read_text().endswith(" meaning"),
-                (data / "lock").exists())
-
-    return ctx, state, lambda: log.read_text().splitlines(), log
-
-
-def _steps(out) -> list[str]:
-    return [line[line.index(" meaning ") + 1:] for line in out.stdout.splitlines()]
-
-
 def _wait(condition) -> None:
     deadline = time.time() + 10
     while time.time() < deadline and not condition():
@@ -326,154 +305,134 @@ def _wait(condition) -> None:
     assert condition()
 
 
-def test_the_build_leaves_search_by_meaning_out_by_default(meaning):
-    _, state, builds, _ = meaning
-    assert state() == (False, False, False) and "--extra" not in builds()[0]
+@pytest.fixture
+def outdated(launcher):
+    """The `launcher` world after an update: its environment was built from another lock file."""
+    root, data, run, log = launcher
+    assert run("--plugin-data", str(data), "why").returncode == 0
+    (root / "uv.lock").write_text("changed\n")
 
+    def ctx(*args):
+        return run("--plugin-data", str(data), *args)
 
-def test_meaning_add_and_remove_build_between_the_steps(meaning):
-    ctx, state, builds, _ = meaning
-    out = ctx("meaning", "add")
-    assert out.returncode == 0 and _steps(out) == ["meaning add --step check", "meaning add --step done"]
-    assert state() == (True, True, False)
-    assert len(builds()) == 2 and " --extra meaning " in builds()[1]
-    assert ctx("why").returncode == 0 and len(builds()) == 2  # nothing left to build
-    # a second add builds nothing; its last step fetches the model if that failed before
-    assert _steps(ctx("meaning", "add")) == _steps(out) and len(builds()) == 2
-    out = ctx("meaning", "remove")
-    assert out.returncode == 0 and _steps(out) == ["meaning remove --step done"]
-    assert state() == (False, False, False) and len(builds()) == 3 and "--extra" not in builds()[2]
-    assert ctx("meaning", "remove").returncode == 0 and len(builds()) == 3
+    def start(*args):
+        return subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), *args],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-
-def test_an_update_keeps_search_by_meaning(meaning, launcher):
-    ctx, state, builds, _ = meaning
-    ctx("meaning", "add")
-    manifest = launcher[0] / ".claude-plugin" / "plugin.json"
-    manifest.write_text(manifest.read_text().replace('"version": "', '"version": "9.'))
-    assert ctx("hook", "Stop").returncode == 0
-    _wait(lambda: len(builds()) == 3 and not state()[2])
-    assert " --extra meaning " in builds()[2] and state() == (True, True, False)
-
-
-def test_a_failed_build_changes_nothing(meaning, launcher):
-    ctx, state, builds, log = meaning
-    fail = log.with_suffix(".fail")
-    fail.touch()
-    out = ctx("meaning", "add")
-    assert out.returncode == 1 and "no network" in out.stderr and "nothing was changed" in out.stderr
-    assert _steps(out) == ["meaning add --step check"] and state() == (False, False, False)
-    assert ctx("why").stdout.startswith("venv-ctx") and len(builds()) == 2  # the old environment is current
-    fail.unlink()
-    ctx("meaning", "add")
-    fail.touch()
-    out = ctx("meaning", "remove")
-    assert out.returncode == 1 and "nothing was changed" in out.stderr and state() == (True, True, False)
-    assert ctx("why").returncode == 0 and len(builds()) == 4
-
-
-def test_add_on_an_unsupported_system_writes_nothing(meaning, monkeypatch):
-    ctx, state, builds, _ = meaning
-    monkeypatch.setenv("FAKE_CHECK", "1")
-    out = ctx("meaning", "add")
-    assert out.returncode == 1 and _steps(out) == ["meaning add --step check"]
-    assert state() == (False, False, False) and len(builds()) == 1
-
-
-def test_add_and_remove_without_uv_change_nothing(meaning, bare):
-    ctx, state, _, _ = meaning
-    for action in ("add", "remove"):
-        out = ctx("meaning", action, path=str(bare))
-        assert out.returncode == 1 and "uv is not installed" in out.stderr and out.stdout == ""
-        assert state() == (False, False, False)
-
-
-def test_remove_works_where_the_packages_can_no_longer_be_built(meaning, launcher):
-    """The environment is out of date and search by meaning would fail: `remove` never tries it."""
-    ctx, state, builds, _ = meaning
-    ctx("meaning", "add")
-    (launcher[0] / "uv.lock").write_text("changed\n")
-    assert ctx("meaning", "remove").returncode == 0
-    assert len(builds()) == 3 and "--extra" not in builds()[2] and state() == (False, False, False)
-
-
-def test_other_forms_of_the_command_go_to_python_and_build_nothing(meaning):
-    ctx, state, builds, _ = meaning
-    for args in (["meaning"], ["meaning", "add", "--help"], ["meaning", "add", "--json"], ["--json", "meaning", "add"]):
-        assert ctx(*args).stdout.endswith(" ".join(args) + "\n")
-    assert state() == (False, False, False) and len(builds()) == 1
+    return ctx, start, lambda: log.read_text().splitlines(), log
 
 
 @pytest.fixture
-def adding(meaning, launcher):
-    """`ctx meaning add` while its build runs: the environment's `ctx` is broken until `finish()`."""
-    root, data, _, log = launcher
+def building(outdated, launcher):
+    """The build that a hook started is running: the environment's `ctx` is broken until `finish()`."""
+    ctx, _, builds, log = outdated
+    data = launcher[1]
     hold = log.with_suffix(".hold")
     hold.touch()
-    process = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "meaning", "add"],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
-    ctx = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
-    _wait(lambda: len(meaning[2]()) == 2 and "No module" in ctx.read_text())
+    out = ctx("hook", "Stop")  # waiting for the held build would block this call for ever
+    assert (out.returncode, out.stderr) == (0, "")
+    program = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
+    _wait(lambda: len(builds()) == 2 and "No module" in program.read_text())
 
     def finish():
         hold.unlink(missing_ok=True)
-        out, err = process.communicate(timeout=30)
-        return process.returncode, out, err
+        _wait(lambda: not (data / "lock").exists())
 
-    yield process, finish
+    yield finish
     finish()
 
 
-def test_a_hook_during_add_exits_0_and_does_not_wait(meaning, adding):
-    ctx, state, builds, _ = meaning
+def test_a_hook_during_a_build_exits_0_and_does_not_wait(outdated, building):
+    ctx, _, builds, _ = outdated
     for hook in ("hook", "git-hook"):
-        out = ctx(hook, "Stop")  # the held build would block this call for ever
+        out = ctx(hook, "Stop")
         assert (out.returncode, out.stdout, out.stderr) == (0, "", "")
-    assert adding[1]()[0] == 0
-    assert state() == (True, True, False) and len(builds()) == 2
+    building()
+    assert ctx("hook", "Stop").stdout.startswith("venv-ctx") and len(builds()) == 2
 
 
-@pytest.mark.parametrize("action", ["add", "remove"])
-def test_a_second_call_waits_for_the_running_build(meaning, adding, launcher, action):
-    root, data, _, _ = launcher
-    second = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "meaning", action],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    with pytest.raises(subprocess.TimeoutExpired):
-        second.wait(0.5)
-    assert meaning[1]()[0]  # the first call's marker is untouched
-    assert adding[1]()[0] == 0
-    out, err = second.communicate(timeout=30)
-    assert second.returncode == 0 and f"meaning {action} --step done" in out, err
-    assert ("waiting for another build" in err) == (action == "remove")
-    assert meaning[1]() == ((True, True, False) if action == "add" else (False, False, False))
-    assert len(meaning[2]()) == (2 if action == "add" else 3)
-
-
-def test_a_command_during_a_failing_add_uses_the_old_environment(meaning, launcher):
-    """It waits for the build, then finds the marker gone and the environment current again."""
-    ctx, state, builds, log = meaning
-    data = launcher[1]
-    (data / "meaning").touch()
-    (data / "lock").mkdir()
-    root = launcher[0]
-    waiting = subprocess.Popen([*script_command(root / "bin" / "ctx"), "--plugin-data", str(data), "why"],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def test_a_command_waits_for_the_running_build(outdated, building):
+    _, start, builds, _ = outdated
+    waiting = start("why")
     with pytest.raises(subprocess.TimeoutExpired):
         waiting.wait(0.5)
-    (data / "meaning").unlink()
-    (data / "lock").rmdir()
+    building()
     out, err = waiting.communicate(timeout=30)
     assert waiting.returncode == 0 and out.startswith("venv-ctx"), err
-    assert len(builds()) == 1 and state() == (False, False, False)
+    assert len(builds()) == 2
 
 
-@pytest.mark.skipif(WINDOWS, reason="sends a POSIX signal to a process group")
-def test_an_interrupted_add_changes_nothing(meaning, adding):
-    process, _ = adding
-    # not SIGINT: a suite started in the background ignores it, and so do its child processes
-    os.killpg(process.pid, signal.SIGTERM)
-    process.wait(30)
-    assert process.returncode == 130 and meaning[1]() == (False, False, False)
+def test_a_command_that_waited_for_a_failed_build_says_so(outdated, launcher):
+    _, start, builds, _ = outdated
+    lock = launcher[1] / "lock"
+    lock.mkdir()  # another call builds
+    waiting = start("why")
+    with pytest.raises(subprocess.TimeoutExpired):
+        waiting.wait(0.5)
+    lock.rmdir()
+    out, err = waiting.communicate(timeout=30)
+    assert (waiting.returncode, out) == (1, "") and "environment build failed" in err
+    assert len(builds()) == 1
+
+
+def test_a_failed_build_stops_a_command_but_no_hook_and_is_tried_again(outdated, launcher):
+    ctx, _, builds, log = outdated
+    data = launcher[1]
+    fail = log.with_suffix(".fail")
+    fail.touch()
+    out = ctx("why")
+    assert (out.returncode, out.stdout) == (1, "")
+    assert "no network" in out.stderr and "environment build failed" in out.stderr
+    assert not (data / "lock").exists() and len(builds()) == 2
+    out = ctx("hook", "Stop")  # runs the old environment and tries the build in the background
+    assert out.returncode == 0 and out.stdout.startswith("venv-ctx") and out.stderr == ""
+    _wait(lambda: len(builds()) == 3 and not (data / "lock").exists())
+    fail.unlink()
+    assert ctx("why").stdout.startswith("venv-ctx") and len(builds()) == 4
+
+
+# 0.11.0 had search by meaning; the file `meaning` in the data folder asked for its packages
+
+
+def test_the_marker_of_search_by_meaning_is_ignored_and_stays(launcher):
+    _, data, run, log = launcher
+    data.mkdir()
+    (data / "meaning").touch()
+    for _ in range(2):
+        assert run("--plugin-data", str(data), "why").stdout.startswith("venv-ctx")
+        (build,) = log.read_text().splitlines()  # the second call builds nothing
+        assert "--extra" not in build and (data / "meaning").exists()
+
+
+def test_an_update_from_search_by_meaning_builds_once_and_no_hook_waits(launcher):
+    root, data, run, log = launcher
+    run("--plugin-data", str(data), "why")
+    stamp = data / "venv" / ".lock-hash"
+    current = stamp.read_text()
+    stamp.write_text(current + " meaning")  # as 0.11.0 wrote it
+    (data / "meaning").touch()
+    program = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
+    program.write_text(program.read_text().replace("venv-ctx", "old-ctx"))
+    hold = log.with_suffix(".hold")
+    hold.touch()
+    try:
+        out = run("--plugin-data", str(data), "hook", "Stop")  # the held build would block it for ever
+        assert (out.returncode, out.stderr) == (0, "")
+        _wait(lambda: len(log.read_text().splitlines()) == 2)
+    finally:
+        hold.unlink()
+    out = run("--plugin-data", str(data), "why")
+    assert out.returncode == 0 and out.stdout.startswith("venv-ctx"), out.stderr
+    assert len(log.read_text().splitlines()) == 2 and "--extra" not in log.read_text()
+    assert stamp.read_text() == current and (data / "meaning").exists()
+
+
+def test_ctx_meaning_goes_to_python_like_any_other_command(launcher):
+    root, data, run, log = launcher
+    for args in (["meaning"], ["meaning", "add"], ["meaning", "remove"], ["meaning", "add", "--json"]):
+        out = run("--plugin-data", str(data), *args)
+        assert out.stdout == f"venv-ctx --plugin-root {root.as_posix()} --plugin-data {data.as_posix()} {' '.join(args)}\n"
+    assert len(log.read_text().splitlines()) == 1 and not (data / "meaning").exists()
 
 
 def test_skill_text_covers_why_and_names_nothing_removed():
