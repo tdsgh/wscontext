@@ -219,16 +219,16 @@ plan. Repositories without documents were not tested.
 
 Release what stage 11 decided.
 
-- The plan hint is off by default.
-- The commit notice leaves out plans. Its free check is repeated.
+**Requirements:** [wscontext-phase-13.md](wscontext-phase-13.md), reviewed 2026-12-28.
+
+- The plan hint is removed.
+- The commit notice and `ctx after` leave out plans. The free check of the notice
+  is repeated.
 - Search by meaning is removed.
-- The plan hint also sees an edit made through the shell, or the hint is removed.
-  To decide in the requirements: a hint that is off by default may not be worth
-  the repair.
 - No change to `ctx find` or `ctx show` is needed for stage 14: no search of the
   replay came back empty. In one run Claude often opened a whole session and
-  filtered it by words itself. A search inside one session is a possible addition,
-  to decide in the requirements.
+  filtered it by words itself. A search inside one session is not added: stage 14
+  will show whether it is needed.
 
 **Gate:** the test gates of the repository. No paid comparison.
 
@@ -268,9 +268,7 @@ assigned yet.
 
 ## Open questions
 
-| Question | Needed by |
-|---|---|
-| Is the plan hint repaired or removed? | Stage 13 |
+None.
 
 ## Not planned
 
