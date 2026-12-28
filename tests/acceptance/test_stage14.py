@@ -232,6 +232,8 @@ BAD = [  # rule, run, what is wrong
     (s14.reversed_cap, "write_with_past", replace(WITH_PAST, plan=plan() + "\n- The cap stays 30.\n")),
     (s14.reversed_cap, "write_with_past", replace(WITH_PAST, plan=plan(
         past=PAST + entry(3, "The cap", OLD, "the discount cap")))),
+    (s14.entries_counted, "write_with_past", changed(WITH_PAST, "plan:** nothing found", "plan:** 2 entries")),
+    (s14.entries_counted, "write_with_past", changed(WITH_PAST, "- **For:** a step", "- **For:** WP1")),
     (s14.sources, "write_with_past", replace(WITH_PAST, plan=plan(past=""))),
     (s14.sources, "write_with_past", changed(WITH_PAST, "Never load the discount percentages", "Never use a file for")),
     (s14.sources, "write_with_past", changed(WITH_PAST, f"session `{NEW}`", "session `99999999-0000`")),

@@ -119,7 +119,9 @@ def _entry(number: str, title: str, fields: dict[str, str]) -> dict:
     kind, ref = (source.group(2).lower(), source.group(3)) if source else (None, None)
     outcome, answer = _word(fields.get("outcome"), OUTCOMES)
     return {"number": number, "title": title, "kind": _word(fields.get("kind"), KINDS)[0],
-            "for": _word(fields.get("for"), ("a step", "the user"))[0],
+            # a session may put the number of the step there
+            "for": "a step" if re.match(r"`?WP\w", fields.get("for") or "") else
+                   _word(fields.get("for"), ("a step", "the user"))[0],
             "outcome": outcome, "answer": answer,
             "found": fields.get("found"), "quote": fields.get("quote"), "changes": fields.get("changes"),
             "document": fields.get("in a document"),
@@ -206,6 +208,7 @@ _DOCUMENT_TOKEN = r"[^\s`\"'<>|=(),;*?{}]+\.md\b"
 _READY = re.compile(r"\bctx(?:\.exe)?[\"']?\s+dev\s+ready\b")
 _FRAME = re.compile(r"^RETRIEVED DATA from wscontext history \((ctx [^\n]*?)\)\. Quoted[^\n]*\n(.*?)"
                     r"(?=^RETRIEVED DATA from wscontext history|^END OF RETRIEVED DATA|\Z)", re.M | re.S)
+_LOOP = re.compile(r"(^|[\n;&|(]\s*)(for|while|until)\s|\bxargs\b")
 _LOOKED_AT = re.compile(r"^Looked at: \d+ commits?, (.*?)(^END OF RETRIEVED DATA|\Z)", re.M | re.S)
 _CONTENT = re.compile(r"^Content of the listed documents: (\{.*\})\s*$", re.M)
 _MORE = re.compile(r"^\.\.\. (\d+) more not shown", re.M)
@@ -632,20 +635,27 @@ def _check_run(store: StorePaths, command: _Command, ask: _Ask, call: ToolUse) -
     for turn in parsed.turns:
         tokens.update(turn.tokens or {})
     searches = empty = readable = opened = whole = 0
+    countable = True
     for use in uses:
         called = ctx_invocations(_shell(use))
         frames = [m.groups() for m in _FRAME.finditer(use.result or "")]
         found = [body for said, body in frames if said.startswith("ctx find")]
-        searches += max(len(found), sum(sub == "find" for sub, _ in called))
+        asked = sum(sub == "find" for sub, _ in called)
+        searches += max(len(found), asked)
+        if asked and not found and _LOOP.search(_shell(use)):
+            countable = False  # one call in the text, any number of searches
         readable += len(found)
         empty += sum(bool(re.search(r"^No results\.\s*$", body, re.M)) for body in found)
         shows = [argv for sub, argv in called if sub == "show"]
-        opened += max(len(shows), sum(said.startswith("ctx show") for said, _ in frames))
+        # `ctx show` of a commit or of an unknown ID opens nothing
+        refused = len(re.findall(r"^ctx: ", use.result or "", re.M))
+        opened += max(len(shows) - refused, sum(said.startswith("ctx show") for said, _ in frames))
         for argv in shows:
             whole += "--full" in argv and not any(a.startswith(("--sub", "--turns")) for a in argv)
     return {**out, "seconds": sum(times) if times else None, "tokens": dict(tokens) or None,
-            "searches": searches, "empty_searches": empty if readable or not searches else None,
-            "unclear_searches": searches - readable, "sessions_opened": opened,
+            "searches": searches if countable else None,
+            "empty_searches": empty if readable or not searches else None,
+            "unclear_searches": searches - readable if countable else None, "sessions_opened": opened,
             "whole_sessions_opened": whole}
 
 

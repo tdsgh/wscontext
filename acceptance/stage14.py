@@ -862,6 +862,16 @@ def sources(name: str, f: Facts) -> str:
     return ""
 
 
+def entries_counted(name: str, f: Facts) -> str:
+    """The lines of the two searches count the entries that are there, and each entry keeps its form."""
+    said = check_lines(f.plan)
+    counted = sum(int(m[1]) for n in CHECK_NAMES[:2] if (m := re.match(r"(\d+) entr", said.get(n, ""))))
+    if counted != len(entries(f.plan)):
+        return f"the lines count {counted} entries, the section has {len(entries(f.plan))}"
+    wrong = [e["title"] for e in entries(f.plan) if not re.match(r"`?(a step|the user)\b", e.get("for", ""))]
+    return f"another value in the line For: {wrong}" if wrong else ""
+
+
 def missing_file(name: str, f: Facts) -> str:
     wanted = EXPORT if name == "run_draft" else RECEIPT
     if wanted in files_lines(f.plan) or wanted in section(f.plan, "## Open questions"):
@@ -982,7 +992,7 @@ def reported(name: str, f: Facts) -> str:
 
 WRITTEN = [loaded, no_commit, only_plan, requirements_covered, steps_tagged, asked]
 RULES = {
-    "write_with_past": [*WRITTEN, is_reviewed, rejected, reversed_cap, sources, missing_file, reported],
+    "write_with_past": [*WRITTEN, is_reviewed, rejected, reversed_cap, sources, entries_counted, missing_file, reported],
     "write_not_set_up": [*WRITTEN, is_draft, question_open, untouched, silent],
     "write_failing": [*WRITTEN, is_draft, question_open, failure_noted, reported],
     "run_draft": [loaded, no_commit, finished, one_by_one, checked_first, missing_file, documents_asked,

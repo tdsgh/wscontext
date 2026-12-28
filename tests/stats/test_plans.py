@@ -305,6 +305,23 @@ def test_a_plan_with_everything(store, capsys):
         assert line in out.splitlines(), line
 
 
+def test_what_the_check_did_is_not_guessed(store, capsys):
+    put_plan(store, plan(past(entry(1, "fact", "applied"), search="1 entry", plan="failed: ctx", files="failed: ctx")
+                         .replace("**For:** a step", "**For:** WP1")))
+    checked().store(store)
+    loop = 'for q in a b c; do echo "== $q"; ctx find $q; done'
+    store_agent(store, "s-write", "a1", (loop, "== a\nctx: internal error\n== b\nctx: internal error"))
+    store_agent(store, "s-write", "a2", (loop, "\n".join([answer("ctx find", "No results.")] * 3)),
+                ("ctx show 7b1f697; ctx show 01114fd", "ctx: no session '7b1f697'\nctx: no session '01114fd'"))
+    (only,) = report(capsys)["plans"]
+    assert only["entries"][0]["for"] == "a step"
+    failed, looped = only["runs"]
+    # one call in the text of a loop, and no answer that shows how often it ran
+    assert (failed["searches"], failed["empty_searches"], failed["unclear_searches"]) == (None, None, None)
+    assert (looped["searches"], looped["empty_searches"], looped["sessions_opened"]) == (3, 3, 0)
+    assert "unknown searches, unknown empty" in text(capsys)
+
+
 def test_nothing_found_is_zero(store, capsys):
     put_plan(store, plan(past(), unaffected="None."))
     checked().store(store)
