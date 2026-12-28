@@ -22,11 +22,11 @@ plan is made.
 
 A feature is built, or kept, only when all three answers are yes:
 
-1. **Does it help when nobody remembers it exists?** A step of the kit asks
-   wscontext at the right moment. Nobody has to think of it.
+1. **Does it help when nobody remembers it exists?** The kit has a
+   moment for it, and wscontext answers there. Nobody has to think of it.
 2. **Does it add something the documents and the code do not already say?**
-3. **Did a replay on past features show it, before it was built?** See
-   [How we measure](#how-we-measure).
+3. **Is there a sign that it helps, before it is built?** From past features or from
+   real use. See [How we measure](#how-we-measure).
 
 And for everything that is shown or added:
 
@@ -43,12 +43,15 @@ And for everything that is shown or added:
 | **Claude** | Searches with `ctx`, opens what it finds, compares it with the documents, and decides what matters |
 | **claude-kit** | Says when this happens and where the result goes |
 
-- wscontext does not know that claude-kit exists. All integration work is done in
-  claude-kit.
-- claude-kit works without wscontext. It then skips these steps and does not
-  mention them.
+- **claude-kit stands alone.** It has fixed moments that any plugin can extend, and it
+  names no such plugin. Without an extension it does not mention the moments.
+- **wscontext extends claude-kit.** It knows the kit's moments and brings its own
+  instructions for them. All integration work is done in wscontext.
+- wscontext still works without the kit. These parts are then not used.
+- **Changed on 2026-12-28:** until stage 13 it was the other way round. The kit called
+  wscontext, and wscontext did not know the kit. Stage 14 makes the change.
 - **Changed from the last roadmap:** a feature no longer has to be useful without
-  the kit. New work goes to the kit first.
+  the kit.
 
 ## The new pipeline
 
@@ -56,7 +59,7 @@ And for everything that is shown or added:
 |---|---|---|---|
 | Decide what to build | The user names a roadmap stage, or describes a feature | Related past decisions are listed before the description is written | 15, only if 14 helps |
 | Description → plan | Claude reads the documents and the code | Claude also searches the past for each capability of the description | 14 |
-| Plan is ready: files | The kit asks `ctx map` for files the plan may miss | No change | Built in stage 10 |
+| Plan is ready: files | The kit asks `ctx map` for files the plan may miss | The same result. The check moves to wscontext | Built in stage 10, moves in 14 |
 | Plan is ready: decisions | Nothing | Claude checks the plan against the past: does it contradict a decision, or repeat something rejected? | 14 |
 | Plan is refreshed | Nothing | Additions go into the plan. Conflicts and real gaps become open questions for the user | 14 |
 
@@ -66,7 +69,17 @@ The old way ran whole tasks with and without wscontext. It was slow and
 expensive, and it could not show a difference, because Claude was right without
 help. It also tested building, not planning.
 
-**The new way: replay past features.** Around 20 past features in three
+**Changed on 2026-12-28: a stage tests that a feature works, and real use shows whether
+it helps.**
+
+- The paid runs of a stage are few, small and functional.
+- wscontext stores the sessions of real projects. From stage 14 a free report shows what
+  the checks said there, and what the user did with it.
+- No stage waits for a number of plans or days. The user decides with the data that
+  exists.
+- A replay is used only for a new idea that has no real use yet.
+
+**The replay, used in stage 12.** Around 20 past features in three
 repositories have a description, a plan or both, and nearly all have the sessions
 in which they were written.
 
@@ -108,8 +121,8 @@ second run without documents is needed.
 |---|---|---|---|---|
 | 12 | Replay | An answer: would past context have made past plans better? | Local test only | Done: passed |
 | 13 | Clean-up | The parts that failed are fixed or removed | wscontext 0.12.0 | Done |
-| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 | Next |
-| 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit | Only if 14 helps |
+| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 and wscontext 0.13.0 | Next |
+| 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit and wscontext | Only if real use of 14 shows that it helps |
 
 ## The loop for every stage
 
@@ -139,7 +152,7 @@ plans. **Done, 2026-12-28: passed** ([Result](#result-2026-12-28), ADR-111 in
 [adr.md](adr.md)).
 
 **What was tried:** the instructions for the new planning step, as plain text given
-to Claude. They become the kit's step in stage 14.
+to Claude. They become wscontext's part of the planning step in stage 14.
 
 - Search the past for each capability of the description, with `ctx find`,
   `ctx show` and `ctx why`.
@@ -210,7 +223,8 @@ had. 0 of 14 additions are wrong or out of date; at most 3 were allowed.
 **What follows:**
 
 - Stage 14 goes ahead, after stage 13.
-- Stage 15 keeps its own condition: only if stage 14 helps.
+- Stage 15 keeps its own condition: only if stage 14 helps. Since 2026-12-28 the user
+  decides this from real use.
 
 **Who wscontext is for:** also repositories with kit documents. It found useful
 additions there, where the documents held the facts but not what they mean for the
@@ -250,6 +264,8 @@ The free check of the commit notice. The limit was 90% in each repository.
 claude-kit gets a planning step. Today it has a template for a build plan, but no
 command that writes one.
 
+**Requirements:** [wscontext-phase-14.md](wscontext-phase-14.md), reviewed 2026-12-28.
+
 - **From description to plan:** the plan is written with the past in view. A short
   section lists what was found: the decision, its date, its source, and what it
   changes.
@@ -258,10 +274,14 @@ command that writes one.
 - **Refresh:** additions go into the steps they concern. Conflicts and real gaps
   become open questions, asked together with the approval of the plan.
 - Without wscontext the planning step works from the documents and the code alone.
+- **The dependency turns around:** the kit gets moments that a plugin can extend, and
+  names none. wscontext brings the search, the check, and the two checks of stage 10,
+  which leave the kit.
 
-**Gate:** the 3 features of stage 12 are checked again with the finished
-step, and it finds the same useful additions. Then one real feature is planned
-with it.
+- **Report on real use:** what the checks said in real projects, and what became of it.
+
+**Gate:** functional tests only: the free tests of both repositories, and five small
+runs with Claude. The additions are not measured again.
 
 ## Stage 15 — Starting with the past
 
