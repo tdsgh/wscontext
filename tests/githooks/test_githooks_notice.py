@@ -120,6 +120,13 @@ def test_a_commit_by_a_person_or_a_session_prints_the_notice(documented, commits
     assert all(e["ok"] for e in log_lines(StorePaths.resolve(documented), "git:post-commit"))
 
 
+def test_a_plan_is_not_in_the_notice(repo):  # noqa: F811
+    save(repo, {"a.py": CODE, **{path: "`load_all`\n" for path in
+                                ("README.md", "docs/build-plan-api.md", "explanation.md")}})
+    assert commit(repo, {"a.py": "x = 0\n"}) == text(
+        repo, "- README.md:1 `load_all`", "- explanation.md:1 `load_all`")
+
+
 def test_a_name_is_reported_once_for_each_document(documented):
     without_load = CODE.replace("load_all", "x")
     assert "`load_all`" in commit(documented, {"a.py": without_load})

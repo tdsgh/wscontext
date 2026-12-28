@@ -18,6 +18,8 @@ _CODE = (".", *(f":(exclude,icase)*{suffix}" for suffix in _PROSE))
 _EARLY = 100
 # file and folder names of the documents that record the past
 _PAST = {"adr", "archive", "changelog", "decisions", "hist", "history", "news", "roadmap"}
+# a plan too, by a word of such a name; a word ends at anything that is not a letter
+_PLAN = re.compile(r"(?<![^\W\d_])plans?(?![^\W\d_])")
 
 # an option with its dashes, or a word as code writes one
 _NAME = re.compile(r"(?<![\w-])--[A-Za-z0-9](?:[\w-]*\w)?|(?<!\w)[A-Za-z_]\w*")
@@ -51,9 +53,10 @@ class Gone:
 
 
 def is_past(path: str) -> bool:
-    """A document that records the past, known by a folder name or its file name."""
+    """A document that records the past, a plan too, known by a folder name or its file name."""
     parts = PurePosixPath(path.lower()).parts
-    return any(part in _PAST for part in (*parts[:-1], PurePosixPath(parts[-1]).stem))
+    return any(part in _PAST or _PLAN.search(part)
+               for part in (*parts[:-1], PurePosixPath(parts[-1]).stem))
 
 
 def gone(root: Path, before: str | None, after: str | None, deadline: float | None = None) -> Gone:

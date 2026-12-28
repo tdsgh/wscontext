@@ -124,7 +124,10 @@ def test_documents_that_record_the_past_are_counted_apart(store):
 @pytest.mark.parametrize("path, past", [
     ("CHANGELOG.md", True), ("History.md", True), ("docs/Archive/a.md", True),
     ("docs/decisions/1.md", True), ("NEWS.md", True), ("docs/roadmap.md", True),
-    ("docs/roadmap_2.md", False), ("docs/adrian.md", False), ("README.md", False)])
+    ("docs/roadmap_2.md", False), ("docs/adrian.md", False), ("README.md", False),
+    ("build-plan-api.md", True), ("plans/api.md", True), ("docs/Plan.md", True), ("my_plan.md", True),
+    ("plan2.md", True), ("explanation.md", False), ("planets.md", False), ("docs/planning/api.md", False),
+    ("airplane.md", False)])
 def test_the_past_is_known_by_the_path(path, past):
     assert is_past(path) is past
 

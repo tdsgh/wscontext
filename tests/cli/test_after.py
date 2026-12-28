@@ -80,6 +80,18 @@ def test_a_range_lists_both_groups_in_text_and_json(base, world, capsys):
         assert run_json(world, capsys, "after", spec)["results"] == data["results"]
 
 
+def test_a_plan_is_in_neither_list_and_is_counted_as_left_out(base, world, capsys):
+    before = change(world, "plans", {"docs/build-plan-api.md": "Remove `old_helper`.\n",
+                                     "plans/app.md": "Change src/app.py.\n"})
+    end = finish(world)
+    data = run_json(world, capsys, "after", f"{before}..{end}")
+    assert ids(data) == [("gone", "docs/guide.md:1"), ("changed", "docs/guide.md")]
+    # the changelog and the two plans
+    assert data["past_documents"] == 3
+    _, text, _ = world.ctx(capsys, "after", f"{before}..{end}")
+    assert "Left out: 3 documents that record the past." in text
+
+
 def test_without_an_argument_it_takes_the_unpushed_and_the_uncommitted(base, world, capsys):
     run_git(world.repo, "branch", "pushed")
     run_git(world.repo, "branch", "-q", "--set-upstream-to=pushed")
