@@ -56,7 +56,7 @@ def test_command_table():
     assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
                                      "uninstall", "rebuild", "map", "after"}
     assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
-    assert set(ctx_main.DEV) == {"eval", "stats"}
+    assert set(ctx_main.DEV) == {"eval", "stats", "ready"}
 
 
 HELP = """usage: ctx [--json] [--limit N] [--full] <command> ...
@@ -80,6 +80,29 @@ Special cases
   after      the documents to check after a change
 
 `ctx <command> --help` lists the options of a command."""
+
+
+AFTER_HELP = """usage: ctx after [-h] [--json] [--limit LIMIT] [--full] [COMMIT|RANGE]
+
+positional arguments:
+  COMMIT|RANGE   a commit or a range such as v1.0..HEAD; without it, the
+                 commits that are not pushed and the changes that are not
+                 committed
+
+options:
+  -h, --help     show this help message and exit
+  --json         the same content as JSON
+  --limit LIMIT  show at most this many results
+  --full         no token budget, full detail
+"""
+
+
+def test_the_help_of_after_does_not_show_from(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("NO_COLOR", "1")
+    with pytest.raises(SystemExit):
+        main(["after", "--help"])
+    assert capsys.readouterr().out == AFTER_HELP
 
 
 def test_help_and_bare_ctx_print_the_two_groups(tmp_path, monkeypatch, capsys):
@@ -126,7 +149,7 @@ def test_stats_views_that_are_gone(world, capsys):
 def test_dev_without_a_tool_lists_them(capsys):
     for argv in (["dev"], ["dev", "nope"]):
         assert main(argv) == 2
-        assert "usage: ctx dev eval|stats" in capsys.readouterr().err
+        assert "usage: ctx dev eval|stats|ready" in capsys.readouterr().err
 
 
 # `ctx name` in backticks, after a `!`, or in a usage line; `ctx dev name` and `ctx stats view` whole

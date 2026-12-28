@@ -33,12 +33,15 @@ class Change:
     files: list[str]  # changed between the two states; renames count as both names
 
 
-def change(store: StorePaths, spec: str | None = None) -> Change:
+def change(store: StorePaths, spec: str | None = None, start: str | None = None) -> Change:
     """The change `spec` names: a commit, a range `A..B` (an empty side is `HEAD`), or None for the
-    commits that the upstream branch does not have together with the working folder. A range starts
-    at the last commit that both sides have. ValueError says why there is no answer."""
+    commits that the upstream branch does not have together with the working folder. `start`, given
+    without `spec`, takes the commit's place of the upstream branch. A range starts at the last
+    commit that both sides have. ValueError says why there is no answer."""
     ends = [] if spec is None else [end or "HEAD" for end in re.split(r"\.\.\.?", spec, maxsplit=1)]
-    if spec is None:
+    if start is not None:
+        ends, after = [start, "HEAD"], None
+    elif spec is None:
         upstream = _commit(store, "@{upstream}")
         if upstream is None:
             raise ValueError("this branch has no remote branch to compare with; give a commit or "

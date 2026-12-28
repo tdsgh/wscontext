@@ -1,8 +1,13 @@
-"""`ctx after [<commit> | <range>]`: the documents to check after a change."""
+"""`ctx after [<commit> | <range>]`: the documents to check after a change.
 
+`ctx after --from <commit>` is not in the help: it takes everything since the commit, the changes
+that are not committed too, and adds a hash of each listed document."""
+
+import argparse
+import hashlib
 import json
 
-from wscontext.cli.output import (FOOTER, HEADER, Block, Reply, block_budget, error,
+from wscontext.cli.output import (FOOTER, HEADER, Block, Reply, block_budget, defang, error,
                                   estimate_tokens)
 from wscontext.config import Config
 from wscontext.graph import documents
@@ -27,6 +32,7 @@ def add_arguments(parser) -> None:
     parser.add_argument("target", nargs="?", metavar="COMMIT|RANGE",
                         help="a commit or a range such as v1.0..HEAD; without it, the commits that "
                              "are not pushed and the changes that are not committed")
+    parser.add_argument("--from", dest="start", help=argparse.SUPPRESS)
 
 
 def _count(n: int, word: str) -> str:
@@ -53,9 +59,17 @@ def _changed_block(document: str, files: list[str], full: bool) -> Block:
                                                     "files_omitted": len(files) - len(shown)})
 
 
+def _hashes_line(blocks: list[Block], hashes: dict[str, str]) -> str:
+    """JSON, so a path with a space or a comma stays one path for the reader of a stored session."""
+    listed = {b.extra["document"]: hashes[b.extra["document"]] for b in blocks}
+    return defang("Content of the listed documents: " + json.dumps(listed, ensure_ascii=False))
+
+
 def run(args, store: StorePaths, config: Config) -> Reply:
+    if args.start is not None and args.target:
+        return error("give `--from <commit>` or a commit or a range, not both", args.json)
     try:
-        change = trace.change(store, args.target)
+        change = trace.change(store, args.target, args.start)
     except ValueError as e:
         return error(str(e), args.json)
     gone = documents.gone(store.root, change.before, change.after)
@@ -71,10 +85,17 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     most = args.limit or (None if args.full else LIMIT)
     groups = {name: blocks[:most] for name, blocks in found.items()}
     command = "ctx after" + (f" {args.target}" if args.target else "")
+    hashes = {}
+    if args.start is not None:
+        command += f" --from {args.start}"
+        for document in {b.extra["document"] for group in groups.values() for b in group}:
+            hashes[document] = hashlib.sha256((store.root / document).read_bytes()).hexdigest()[:8]
     if not args.full:
         # over the token budget the longer group gives up a result, so neither disappears
         room = block_budget(command)
-        while sum(estimate_tokens(b.text()) + 1 for g in groups.values() for b in g) > room:
+        while (sum(estimate_tokens(b.text()) + 1 for g in groups.values() for b in g)
+               + (estimate_tokens(_hashes_line([b for g in groups.values() for b in g], hashes))
+                  if hashes else 0)) > room:
             longest = max(groups.values(), key=len)
             if len(longest) <= 1:
                 break
@@ -95,6 +116,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                            "sessions": sessions, "before": change.before, "after": change.after},
              "results": [b.as_dict() for b in blocks], "omitted": sum(left.values()),
              "left_out": left, "past_documents": len(past),
+             **({} if args.start is None else
+                {"content": {b.extra["document"]: hashes[b.extra["document"]] for b in blocks}}),
              "more": hint if any(left.values()) else None}, indent=2, ensure_ascii=False)
     else:
         lines = [HEADER.format(command=command), "", looked]
@@ -107,5 +130,7 @@ def run(args, store: StorePaths, config: Config) -> Reply:
                 lines.append(f"... {left[name]} more not shown. {hint}")
         if past_line:
             lines += ["", past_line]
+        if hashes:
+            lines += ["", _hashes_line(blocks, hashes)]
         text = "\n".join([*lines, "", FOOTER])
     return Reply(text, results=len(blocks))

@@ -35,7 +35,8 @@ SPECIAL = {
 COMMANDS = {name: "wscontext.cli.import_" if name == "import" else f"wscontext.cli.{name}"
             for name in (*EVERYDAY, *SPECIAL)}
 # Developer tools, run as `ctx dev <name>`; `ctx --help` does not list them.
-DEV = {"eval": "wscontext.cli.eval", "stats": "wscontext.cli.dev_stats"}
+DEV = {"eval": "wscontext.cli.eval", "stats": "wscontext.cli.dev_stats",
+       "ready": "wscontext.cli.ready"}
 # Removed commands: name -> the version that removed it, and what to use instead.
 _USE_MAP = " `ctx map <file>...` takes its place."
 REMOVED = {
@@ -182,7 +183,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = StorePaths.resolve(Path.cwd())
     except (GitError, OSError):
-        reply = error("not inside a Git repository", args.json)
+        here = Path.cwd()
+        # outside Git `ctx dev ready` says `off`; a repository that Git cannot read is a failure
+        if name == "dev ready" and not any((d / ".git").exists() for d in (here, *here.parents)):
+            reply = module.off(args.json)
+        else:
+            reply = error("not inside a Git repository", args.json)
         store = None
     else:
         config = with_account_ids(load_config(store.root), store)

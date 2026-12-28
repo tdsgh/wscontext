@@ -1,3 +1,5 @@
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -206,3 +208,119 @@ def test_long_entries_stay_within_the_token_budget(world, capsys):
     shown = [kind for kind, _ in ids(data)]
     assert 0 < shown.count("gone") < 10 and 0 < shown.count("changed") < 10
     assert data["left_out"] == {kind: 10 - shown.count(kind) for kind in ("gone", "changed")}
+
+
+def short_hash(world, rel: str) -> str:
+    return hashlib.sha256((world.repo / rel).read_bytes()).hexdigest()[:8]
+
+
+def git_state(repo: Path) -> list[str]:
+    return [run_git(repo, *args) for args in (("status", "--porcelain"), ("ls-files", "-s"),
+                                             ("symbolic-ref", "HEAD"), ("for-each-ref",))]
+
+
+def since(world, base: str, repo: Path) -> None:
+    """A committed, a staged, an unstaged and a new file since `base`, and an ignored one."""
+    change_in = lambda rel, text: (repo / rel).write_text(text)
+    change_in(".gitignore", "ignored.txt\n")
+    run_git(repo, "add", ".gitignore")
+    change_in("src/tool.py", "def new_helper():\n    return 1\n")
+    run_git(repo, "add", "src/tool.py")
+    commit(repo, "remove the helper", "2026-01-04T12:00:00+00:00")
+    change_in("src/staged.py", "x = 1\n")
+    run_git(repo, "add", "src/staged.py")
+    change_in("src/app.py", "def alpha():\n    return 3\n")
+    change_in("new file.py", "y = 1\n")
+    change_in("ignored.txt", "no\n")
+
+
+@pytest.mark.parametrize("where", ["top", "subfolder", "worktree"])
+def test_from_takes_everything_since_the_commit(base, world, capsys, monkeypatch, tmp_path, where):
+    repo = world.repo
+    if where == "worktree":
+        repo = tmp_path / "second"
+        run_git(world.repo, "worktree", "add", "-q", "-b", "other", str(repo))
+    since(world, base, repo)
+    monkeypatch.chdir(repo / "src" if where == "subfolder" else repo)
+    before = git_state(repo)
+    hashes = {name: hashlib.sha256((repo / name).read_bytes()).hexdigest()[:8]
+              for name in ("docs/guide.md", "docs/fixed.md")}
+
+    code, text, _ = world.ctx(capsys, "after", "--from", base)
+    assert code == 0
+    assert text == framed(
+        f"ctx after --from {base}",
+        "Looked at: 1 commit, 5 files and 0 sessions, with the changes that are not committed.",
+        "",
+        "Documents that name something that is gone:",
+        "[gone docs/fixed.md:1] `old_helper`",
+        "[gone docs/guide.md:1] `old_helper`",
+        "",
+        "Documents that name a changed file:",
+        "[changed docs/fixed.md] `src/app.py`",
+        "[changed docs/guide.md] `src/app.py`",
+        "",
+        "Left out: 1 document that records the past.",
+        "",
+        "Content of the listed documents: "
+        + json.dumps({d: hashes[d] for d in ("docs/fixed.md", "docs/guide.md")}))
+    data = run_json(world, capsys, "after", "--from", base)
+    assert data["command"] == f"ctx after --from {base}"
+    assert data["looked_at"] == {"commits": 1, "files": 5, "sessions": 0,
+                                 "before": base, "after": None}
+    assert data["content"] == hashes
+    assert git_state(repo) == before
+
+
+def test_from_drops_a_corrected_document(base, world, capsys):
+    since(world, base, world.repo)
+    first = run_json(world, capsys, "after", "--from", base)
+    put(world, "docs/guide.md", "Call `new_helper` first. The code is in `src/app.py`.\n")
+    second = run_json(world, capsys, "after", "--from", base)
+    assert "docs/guide.md" in first["content"]
+    assert [i for i in ids(second) if "guide" in i[1]] == []
+    assert second["content"] == {"docs/fixed.md": short_hash(world, "docs/fixed.md")}
+
+
+def test_from_does_not_report_a_function_moved_to_a_new_file(base, world, capsys):
+    put(world, "src/tool.py", "\n")
+    put(world, "src/moved.py", "def old_helper():\n    return 1\n")
+    data = run_json(world, capsys, "after", "--from", base)
+    assert [i for i in ids(data) if i[0] == "gone"] == []
+
+
+def test_from_with_nothing_to_list_has_no_hash_line(world, capsys):
+    run_git(world.repo, "checkout", "-q", "--", "src/app.py")
+    code, text, _ = world.ctx(capsys, "after", "--from", "HEAD")
+    assert code == 0 and "Content of" not in text
+    assert run_json(world, capsys, "after", "--from", "HEAD")["content"] == {}
+    assert "content" not in run_json(world, capsys, "after", "HEAD")
+
+
+def test_the_hashes_count_against_the_token_budget(world, capsys):
+    run_git(world.repo, "checkout", "-q", "--", "src/app.py")
+    docs = {f"{'a-long-folder-name/' * 14}d{i:02}.md": "`old_helper` in src/tool.py\n"
+            for i in range(10)}
+    start = change(world, "add", {**docs, "src/tool.py": "def old_helper():\n    pass\n"})
+    change(world, "remove", {"src/tool.py": "\n"}, day=4)
+    _, text, _ = world.ctx(capsys, "after", "--from", start)
+    assert estimate_tokens(text) <= DEFAULT_BUDGET_TOKENS
+    data = run_json(world, capsys, "after", "--from", start)
+    assert set(data["content"]) == {r["document"] for r in data["results"]}
+
+
+@pytest.mark.parametrize("argv, said", [
+    (["--from", "unknown"], "`unknown` is not a commit that Git knows"),
+    (["--from", "HEAD", "HEAD~1..HEAD"],
+     "give `--from <commit>` or a commit or a range, not both"),
+    (["--from", "HEAD", "HEAD"], "give `--from <commit>` or a commit or a range, not both"),
+])
+def test_from_that_cannot_be_answered(world, capsys, argv, said):
+    code, out, err = world.ctx(capsys, "after", *argv)
+    assert (code, out, err) == (1, "", f"ctx: {said}")
+
+
+def test_a_call_with_from_counts_as_after(world, capsys):
+    world.ctx(capsys, "after", "--from", "HEAD")
+    line = (world.store.logs / "ctx-calls.jsonl").read_text().splitlines()[-1]
+    assert json.loads(line)["argv"] == ["after", "--from", "HEAD"]
