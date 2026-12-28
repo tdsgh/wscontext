@@ -23,7 +23,7 @@ CTX = "wscontext.cli.main"
 
 
 def run(module: str, *argv: str, cwd: Path, stdin: bytes = b"") -> subprocess.CompletedProcess:
-    empty = str(cwd.parent / "empty-home")  # no embedding model there
+    empty = str(cwd.parent / "empty-home")  # never the developer's own home
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "HOME": empty, "USERPROFILE": empty}
     env.pop("PYTHONUTF8", None)
     return subprocess.run([sys.executable, "-m", module, *argv], cwd=cwd, input=stdin, env=env,

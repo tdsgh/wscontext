@@ -115,10 +115,7 @@ def data_blocks(d: dict) -> list[Block]:
     growth_body = [*(table(["week", "history branch", "growth"], growth) if growth else ["no history commits"]),
                    *(table(["week", "sessions started", "stored"], new_sessions) if new_sessions else [])]
     index = ([f"size: {size(ix['bytes'])}; sessions: {ix['sessions']}; commits: {ix['commits']}; "
-              f"lag: {ix['lag']} sources behind captured history",
-              "embeddings: " + ("; ".join(
-                  f"{k} {v['embedded']} of {v['rows']} ({share(v['embedded'] / v['rows'] if v['rows'] else None)})"
-                  for k, v in d["embeddings"].items()) or "none")]
+              f"lag: {ix['lag']} sources behind captured history"]
              if ix["present"] else ["no index on this machine yet"])
     brief = [f"prompt brief: {'on' if r['prompt_brief'] else 'off'}; sessions given one: "
              f"{r['sessions_with_prompt_brief']} ({share(r['prompt_brief_share'])} of sessions); "
@@ -131,7 +128,7 @@ def data_blocks(d: dict) -> list[Block]:
             _block("data-sessions", "largest stored sessions", per_session,
                    {"per_session": d["per_session"]}),
             _block("data-growth", "growth per week", growth_body, {"growth": d["growth"]}),
-            _block("data-index", "index", index, {"index": ix, "embeddings": d["embeddings"]}),
+            _block("data-index", "index", index, {"index": ix}),
             _block("data-brief", "prompt brief", brief, {"retrieval": r})]
 
 

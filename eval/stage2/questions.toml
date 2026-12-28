@@ -12,9 +12,9 @@
 #           past work and the brief should name nothing
 #
 # Each [[paraphrase]] is a question about one session that shares at most one distinctive word
-# with it, so word search alone is expected to struggle. `ctx eval` scores them with search by
-# meaning on and again by words only; tests/index/test_eval_paraphrases.py enforces the word
-# limit. Fields as [[question]]; every expected answer is a session.
+# with it, so word search is expected to struggle. `ctx eval` scores them as a measure of what words
+# alone miss, with no limit; tests/index/test_eval_paraphrases.py enforces the word limit. Fields as
+# [[question]]; every expected answer is a session.
 
 # reject-pickle, session
 [[question]]

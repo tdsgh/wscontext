@@ -31,7 +31,6 @@ SPECIAL = {
     "rebuild": "rebuild the search index or the code graph when it looks wrong",
     "map": "see what else a change to some files may concern",
     "after": "the documents to check after a change",
-    "meaning": "add or remove search by meaning, for the whole machine",
 }
 COMMANDS = {name: "wscontext.cli.import_" if name == "import" else f"wscontext.cli.{name}"
             for name in (*EVERYDAY, *SPECIAL)}
@@ -45,6 +44,7 @@ REMOVED = {
     "distill": ("0.8.0", " Nothing replaces it: no part of wscontext spends Claude usage by itself."),
     "code": ("0.9.0", _USE_MAP),
     "impact": ("0.9.0", _USE_MAP),
+    "meaning": ("0.12.0", " `ctx find` searches by words."),
 }
 # Read commands that start the throttled background fetch when a sync remote is set (ADR-008).
 # They also spawn the `sweep` worker when a session is idle or the last sweep is a day old.
@@ -53,8 +53,6 @@ FETCHING = {"why", "sessions", "show", "find", "map", "after", "dev stats"}
 # Commands that read history refs: an upgraded repository with no write since still has its
 # history under the stage-1 ref until this moves it.
 MIGRATING = {"forget", "sync", "sessions", "dev stats"}
-# Commands about the machine: they need no repository, get no store and are not logged.
-MACHINE_WIDE = {"meaning"}
 INTERNAL = {"hook", "worker", "git-hook"}
 # Options before the command name: the launcher's (kept for init and doctor), then the shared ones.
 LAUNCHER_OPTIONS = {"--plugin-root", "--plugin-data"}
@@ -177,17 +175,17 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
 
     from wscontext.cli.output import error
-    from wscontext.config import Config, load_config
+    from wscontext.config import load_config
     from wscontext.gitutil import GitError
     from wscontext.redact.account import with_account_ids
     from wscontext.store.paths import StorePaths
     try:
-        store = None if name in MACHINE_WIDE else StorePaths.resolve(Path.cwd())
+        store = StorePaths.resolve(Path.cwd())
     except (GitError, OSError):
         reply = error("not inside a Git repository", args.json)
         store = None
     else:
-        config = with_account_ids(load_config(store.root), store) if store else Config()
+        config = with_account_ids(load_config(store.root), store)
         if name in FETCHING and config.sync.remote:
             _spawn(store, ["fetch", "ctx", "", str(store.root)])
         if name in FETCHING:

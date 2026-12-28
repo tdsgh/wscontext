@@ -90,15 +90,6 @@ class GraphConfig:
 
 
 @dataclass(frozen=True)
-class SearchConfig:
-    model: str = "BAAI/bge-small-en-v1.5"
-    vector_weight: float = 2.0
-    min_similarity: float = 0.60  # a row enters the ranking by meaning at this best-chunk cosine or above
-    chunk_chars: int = 1500
-    embed_budget_ms: int = 2000
-
-
-@dataclass(frozen=True)
 class Config:
     redaction: RedactionConfig = field(default_factory=RedactionConfig)
     retention: RetentionConfig = field(default_factory=RetentionConfig)
@@ -109,7 +100,6 @@ class Config:
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     store: StoreConfig = field(default_factory=StoreConfig)
     graph: GraphConfig = field(default_factory=GraphConfig)
-    search: SearchConfig = field(default_factory=SearchConfig)
 
 
 def _read(repo_root: Path) -> dict:

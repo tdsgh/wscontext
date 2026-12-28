@@ -49,7 +49,6 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from wscontext.adapters.claude_code import ClaudeCodeAdapter, prompt_without_wrappers  # noqa: E402
 from wscontext.config import Config  # noqa: E402
-from wscontext.index import embed  # noqa: E402
 from wscontext.index.db import db_path  # noqa: E402
 from wscontext.store.paths import StorePaths  # noqa: E402
 from wscontext.store.records import (CheckpointRecord, read_session, write_checkpoint,  # noqa: E402
@@ -334,22 +333,7 @@ def make_env(home: Path, data: Path) -> dict[str, str]:
     return {**env, **kept, "HOME": str(home), "USERPROFILE": str(home),
             "XDG_CONFIG_HOME": str(home / ".config"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
             "CLAUDE_PLUGIN_ROOT": ROOT.as_posix(), "CLAUDE_PLUGIN_DATA": data.as_posix(), "GIT_CONFIG_GLOBAL": str(config),
-            "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "HF_HUB_OFFLINE": "1"}
-
-
-def copy_model(home: Path) -> bool:
-    """Copy the embedding model this machine already has into the run's home. Never downloads."""
-    spec = embed.spec_for(Config().search.model)
-    folder = embed.snapshot(spec) if spec else None
-    if folder is None or not embed.runtime_installed():
-        return False
-    target = home / ".cache" / "huggingface" / "hub" / folder.parents[1].name / "snapshots" / folder.name
-    if not target.is_dir():
-        shutil.copytree(folder, target)
-    trees = folder.parents[1] / "trees"  # the file list `ctx meaning add` reads when it may not ask the network
-    if trees.is_dir():
-        shutil.copytree(trees, target.parents[1] / "trees", dirs_exist_ok=True)
-    return True
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
 
 
 def source_repo(work: Work, repo: str | None, url: str | None) -> Path:
@@ -488,15 +472,7 @@ def index_file(work: Work) -> Path:
     return db_path(StorePaths.resolve(work.clone))
 
 
-def unembedded(work: Work) -> int:
-    """Index rows that have no vector yet."""
-    with closing(sqlite3.connect(index_file(work))) as conn:
-        return conn.execute(
-            "SELECT count(*) FROM docs_fts WHERE rowid NOT IN (SELECT docid FROM vectors "
-            "WHERE docid IS NOT NULL)").fetchone()[0]
-
-
-def measure_commands(work: Work, targets: list[Target], semantic: bool,
+def measure_commands(work: Work, targets: list[Target],
                      failures: list[str]) -> list[Figure]:
     target = targets[0]
     store = StorePaths.resolve(work.clone)
@@ -528,7 +504,6 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
         return call
 
     serial = 100
-    unsaid: list[int] = []  # rows a cold `find` left unembedded without saying
     for name in commands:
         cold, warm = Figure(f"ctx {name} (cold)"), Figure(f"ctx {name} (warm)")
         for _ in range(COLD_RUNS):
@@ -538,23 +513,7 @@ def measure_commands(work: Work, targets: list[Target], semantic: bool,
             else:
                 serial += 1
                 change_target(work, store, target, serial)
-            call = run_one(name, cold)
-            if name == "find" and semantic:
-                left = unembedded(work)
-                if left and not any("embed" in f or "meaning" in f for f in call.get("flags", [])):
-                    unsaid.append(left)
-        if name == "find" and semantic:
-            if unsaid:
-                cold.note = f"up to {max(unsaid)} rows left without a vector, not said"
-                failures.append(f"ctx find: stopped embedding at its budget "
-                                f"({Config().search.embed_budget_ms} ms) and did not say so: up to "
-                                f"{max(unsaid)} rows left without a vector, in {len(unsaid)} of "
-                                f"{COLD_RUNS} cold runs")
-            calls = 0
-            while unembedded(work) and calls < 200:
-                run_process(work, ctx_cmd(work, *commands[name]), work.clone)
-                calls += 1
-            print(f"  (before the warm `ctx find` runs, {calls} more calls finished the embedding)")
+            run_one(name, cold)
         for _ in range(WARM_RUNS):
             run_one(name, warm)
         figures += [cold, warm]
@@ -698,7 +657,7 @@ def store_size(work: Work) -> str:
     return f"{sum(parts.values()) / 1e6:.1f} MB ({detail})"
 
 
-def run(args, work: Work, semantic: bool) -> list[str]:
+def run(args, work: Work) -> list[str]:
     """The whole run; returns the budget failures."""
     source = source_repo(work, args.repo, args.clone)
     if git(work, source, "rev-parse", "--is-shallow-repository") == "true":
@@ -710,8 +669,6 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         (work.data / "venv" / ".lock-hash").unlink(missing_ok=True)
         print("Preparing the plugin environment from this checkout ...", flush=True)
         run_process(work, ctx_cmd(work, "sessions"), scratch_repo(work))
-        # with the model copied, `add` only installs packages; a kept work folder may hold them already
-        run_process(work, ctx_cmd(work, "meaning", "add" if semantic else "remove"), work.root)
         facts = prepare_clone(work, source)
         print("Resetting the clone and copying in the corpus sessions ...", flush=True)
         reset_clone(work, facts["base"])
@@ -734,7 +691,7 @@ def run(args, work: Work, semantic: bool) -> list[str]:
         print("Measuring the commands ...", flush=True)
         started = time.monotonic()
         failures: list[str] = []
-        commands = measure_commands(work, targets, semantic, failures)
+        commands = measure_commands(work, targets, failures)
         print("Measuring commits ...", flush=True)
         commit_figures = measure_commits(work, targets[1 % len(targets)], args.commits, failures)
         commit_figures += measure_notice(work, targets[2 % len(targets)], args.commits, failures)
@@ -755,7 +712,6 @@ Store        {size_before} with {sessions} sessions, before the measurements
              {store_size(work)} after them
 Machine      {sys.platform}, {os.cpu_count()} CPUs
 First graph build   {facts['seconds']:.1f} s (`ctx rebuild --graph`, built {facts['built_at']})
-Search by meaning   {'on' if semantic else 'OFF (no embedding model on this machine): `ctx find` matches words only'}
 
 Claude Code hooks (whole process: sh, the hooks.json command, launcher, Python; inside: the hook's
 own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude Code does not wait for PostToolUse.""")
@@ -764,13 +720,12 @@ own log, which its {config.hooks.time_budget_ms} ms time budget bounds). Claude 
     print("\n".join(figure_line(f) for f in commit_figures))
     print(f"""
 Commands (whole process: sh, launcher, Python; inside: the command's own log)
-  cold: for find, the search index is deleted before each run, so it is built again (and embedded
-        for up to its embedding budget); for why and map, a commit is made before each
-        run. The operating system's file cache is NOT cleared, so this is not a cold disk.
+  cold: for find, the search index is deleted before each run, so it is built again; for why and
+        map, a commit is made before each run. The operating system's file cache is NOT cleared, so
+        this is not a cold disk.
   warm: the same call repeated with nothing changed.
-  budgets: map, {config.graph.query_budget_ms} ms for the graph refresh; find,
-        {config.search.embed_budget_ms} ms for embedding; why FILE:LINE has none, and no command has
-        a budget for its whole run.""")
+  budgets: map, {config.graph.query_budget_ms} ms for the graph refresh; find and why FILE:LINE have
+        none, and no command has a budget for its whole run.""")
     print("\n".join(figure_line(f) for f in commands))
     print(f"\nThe measurements took {elapsed:.0f} s. Figures hold only if nothing else ran meanwhile.")
     return failures
@@ -807,13 +762,12 @@ def main(argv: list[str] | None = None) -> int:
     repo.mkdir(parents=True, exist_ok=True)
     home, data = root / "home", root / "plugin-data"
     work = Work(root, repo, repo / "clone", home, data, make_env(home, data), find_sh())
-    semantic = copy_model(home)  # before HOME is replaced: it reads this machine's model cache
     saved = dict(os.environ)
     # the script's own Git calls through wscontext use the same isolation
     os.environ.clear()
     os.environ.update(work.env)
     try:
-        failures = run(args, work, semantic)
+        failures = run(args, work)
     except Fail as e:
         print(f"\nFAIL: {e}", file=sys.stderr)
         return 1

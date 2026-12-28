@@ -27,18 +27,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         if result["pending_commits"]:
             lines.append(f"{result['pending_commits']} commits are not in this clone yet and "
                          "will be indexed once they are.")
-        from wscontext.index import embed
-        try:
-            vectors = embed.embed_missing(store, config, None)
-        except Exception as e:  # the word index above stands
-            vectors = {"state": "failed", "error": str(e)}
-        out["meaning"] = vectors
-        # nothing to say when search by meaning is not installed or has no model
-        if vectors["state"] == "done":
-            lines.append(f"Search by meaning: {vectors['embedded']} rows embedded.")
-        elif vectors["state"] in ("busy", "failed"):
-            lines.append(f"Search by meaning: rows not embedded "
-                         f"({vectors.get('error') or 'the index is busy'}); `ctx find` embeds them.")
     if not args.index:
         import sqlite3
 

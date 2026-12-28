@@ -78,8 +78,6 @@ declined.
   is used. `ctx doctor` checks the setup when something looks wrong.
 - `ctx rebuild [--index | --graph]`: deletes the search index, the code graph or
   both (the default) and builds them again from captured history and the code.
-- `ctx meaning add` installs search by meaning for every repository on this
-  machine. Run it only when the user asks for it.
 - `ctx sync --status` shows what is ahead and behind; run it freely. Never run
   `ctx sync` or `ctx sync --dry-run` (the latter previews a sync). When a notice
   or `ctx doctor` reports a failed history push, repeat it to the operator at the
@@ -98,9 +96,7 @@ declined.
   `parse-errors` (listed files have syntax errors; their definitions may be
   partial), `language-unavailable` (a language's grammar is missing; its files
   are not in the answer), `graph-unavailable` (`ctx why` fell back to a text
-  match), `meaning-off` (search by meaning is installed but its model is missing
-  or does not load, so only words were matched), `meaning-partial` (search by
-  meaning does not cover every entry yet; run `ctx find` again to go on).
+  match).
   Mention a flag when it matters.
 - Lines about freshness or pending history say the answer may miss recent
   sessions. Mention that when it matters.

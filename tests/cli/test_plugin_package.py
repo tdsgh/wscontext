@@ -11,11 +11,6 @@ from pathlib import Path
 import pytest
 from conftest import script_command, sh_path
 from packaging.markers import Marker
-from packaging.tags import compatible_tags, cpython_tags, mac_platforms
-from packaging.utils import parse_wheel_filename
-
-from wscontext.cli.meaning import PACKAGES_MB
-from wscontext.index.embed import SUPPORTED
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]
@@ -258,12 +253,9 @@ def _lock() -> dict[str, dict]:
     return {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
 
 
-def _locked_for(system: str, machine: str, meaning: bool = False) -> set[str]:
-    """The packages `uv sync --no-dev` installs on a platform, by the markers in uv.lock;
-    with `meaning`, what `--extra meaning` installs too."""
+def _locked_for(system: str, machine: str) -> set[str]:
+    """The packages `uv sync --no-dev` installs on a platform, by the markers in uv.lock."""
     packages = _lock()
-    if meaning:
-        packages["wscontext"]["dependencies"] += packages["wscontext"]["optional-dependencies"]["meaning"]
     env = {"sys_platform": system, "platform_machine": machine, "python_full_version": "3.13.7",
            "python_version": "3.13"}
     found, queue = set(), ["wscontext"]
@@ -276,46 +268,12 @@ def _locked_for(system: str, machine: str, meaning: bool = False) -> set[str]:
     return found
 
 
-def test_search_by_meaning_is_locked_where_every_wheel_exists():
-    runtime = {"fastembed", "onnxruntime", "py-rust-stemmers"}
-    for system, machine in (("win32", "ARM64"), ("darwin", "x86_64")):
-        locked = _locked_for(system, machine, meaning=True)
-        assert not runtime & locked and {"tree-sitter", "numpy"} <= locked, (system, machine)
-        assert (system, machine) not in SUPPORTED
-    assert SUPPORTED == {("win32", "AMD64"), ("darwin", "arm64"), ("linux", "x86_64"), ("linux", "aarch64")}
-    for system, machine in SUPPORTED:
-        assert runtime <= _locked_for(system, machine, meaning=True), (system, machine)
-
-
 def test_a_normal_install_holds_the_parsers_and_nothing_else():
     parsers = {"wscontext", "tree-sitter", "tree-sitter-python", "tree-sitter-javascript",
                "tree-sitter-typescript", "tree-sitter-rust"}
-    for system, machine in (*SUPPORTED, ("win32", "ARM64"), ("darwin", "x86_64")):
+    for system, machine in (("win32", "AMD64"), ("win32", "ARM64"), ("darwin", "arm64"),
+                            ("darwin", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")):
         assert _locked_for(system, machine) == parsers, (system, machine)
-
-
-def test_the_developer_environment_holds_search_by_meaning():
-    dev = _lock()["wscontext"]["dev-dependencies"]["dev"]
-    assert {"name": "wscontext", "extra": ["meaning"]} in dev
-
-
-def test_the_download_size_that_add_prints_covers_every_system():
-    platforms = {("darwin", "arm64"): list(mac_platforms((15, 0), "arm64")), ("win32", "AMD64"): ["win_amd64"]}
-    for machine in ("x86_64", "aarch64"):
-        platforms["linux", machine] = [f"manylinux_2_{n}_{machine}" for n in range(40, 4, -1)] + [f"manylinux2014_{machine}"]
-    packages = _lock()
-    for system in SUPPORTED:
-        tags = [*cpython_tags((3, 13), ["cp313"], platforms[system]),
-                *compatible_tags((3, 13), "cp313", platforms[system])]
-        total = 0
-        for name in _locked_for(*system, meaning=True) - _locked_for(*system):
-            fits = []
-            for wheel in packages[name].get("wheels", []):
-                found = parse_wheel_filename(wheel["url"].rsplit("/", 1)[1])[3]
-                fits += [(tags.index(t), wheel["size"]) for t in found if t in tags]
-            assert fits, f"no wheel of {name} for {system}"
-            total += min(fits)[1]
-        assert PACKAGES_MB / 2 < total / 1e6 <= PACKAGES_MB, (system, total)
 
 
 @pytest.fixture
@@ -518,11 +476,10 @@ def test_an_interrupted_add_changes_nothing(meaning, adding):
     assert process.returncode == 130 and meaning[1]() == (False, False, False)
 
 
-def test_skill_text_covers_why_and_the_search_flags():
+def test_skill_text_covers_why_and_names_nothing_removed():
     ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
     assert "decided and why" in description and len(description) < 1536
-    for text in ("meaning-off", "meaning-partial", "ctx meaning add"):
-        assert text in ctx
-    for gone in ("decision record", "ctx distill", "ctx decisions", "distill-spend", "code-changed"):
+    for gone in ("decision record", "ctx distill", "ctx decisions", "distill-spend", "code-changed",
+                 "ctx meaning", "meaning-off", "meaning-partial"):
         assert gone not in ctx

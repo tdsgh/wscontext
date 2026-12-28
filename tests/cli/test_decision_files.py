@@ -144,7 +144,6 @@ def test_an_index_of_0_7_0_is_rebuilt_without_the_decision_tables(world):
     conn.execute("CREATE TABLE decisions(id TEXT PRIMARY KEY)")
     conn.execute("CREATE VIRTUAL TABLE decisions_fts USING fts5(kind UNINDEXED, prompt)")
     conn.execute("INSERT INTO decisions_fts VALUES('decision', 'Use the quokka protocol.')")
-    conn.execute("INSERT INTO vectors VALUES(1, 0, 'decision', ?, 'd', x'00')", (f"{RUN}-1",))
     conn.execute("UPDATE meta SET value='6' WHERE key='schema_version'")
     conn.commit()
     conn.close()
@@ -154,7 +153,6 @@ def test_an_index_of_0_7_0_is_rebuilt_without_the_decision_tables(world):
         assert SCHEMA_VERSION == 8
         assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("8",)
         assert not [n for n, in conn.execute("SELECT name FROM sqlite_master") if "decision" in n]
-        assert conn.execute("SELECT count(*) FROM vectors WHERE kind='decision'").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM docs_fts WHERE kind='session'").fetchone()[0] > 0
         assert conn.execute("SELECT count(*) FROM docs_fts WHERE kind='decision'").fetchone() == (0,)
     finally:

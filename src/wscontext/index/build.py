@@ -19,7 +19,7 @@ from wscontext.adapters.claude_code import ClaudeCodeAdapter, is_clear, prompt_w
 from wscontext.capture.state import parse_time
 from wscontext.gitutil import GitError, git, git_bytes
 from wscontext.history import branch as history
-from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path, detach_vectors
+from wscontext.index.db import EXCHANGE_KEYS, EXCHANGE_STATS, connect, db_path
 from wscontext.index.reasons import (EARLIER_COMMITS, RULE_VERSION, Commit, Quote, choose,
                                      commit_terms)
 from wscontext.store.locks import FileLock, LockTimeout
@@ -134,8 +134,6 @@ def _put_sources(conn, rows: dict[str, tuple[int, int, str]]) -> None:
 
 
 def _drop_session(conn: sqlite3.Connection, session_id: str, known: set[str]) -> None:
-    # deleted, not detached: nothing derived from a removed session's text stays for reuse
-    conn.execute("DELETE FROM vectors WHERE kind='session' AND ref=?", (session_id,))
     conn.execute("DELETE FROM docs_fts WHERE kind='session' AND ref=?", (session_id,))
     conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
     conn.execute("DELETE FROM reasons WHERE session_id=?", (session_id,))
@@ -206,7 +204,6 @@ def _index_one(store: StorePaths, conn: sqlite3.Connection, sources: _Sources, s
     conn.execute("BEGIN IMMEDIATE")
     try:
         if docs or loaded:
-            detach_vectors(conn, "session", session_id)
             conn.execute("DELETE FROM docs_fts WHERE kind='session' AND ref=?", (session_id,))
             conn.executemany(
                 "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message) "
@@ -286,7 +283,6 @@ def _index_commits(store: StorePaths, conn: sqlite3.Connection, sources: _Source
     conn.execute("BEGIN IMMEDIATE")
     try:
         for sha in gone:
-            detach_vectors(conn, "commit", sha)
             conn.execute("DELETE FROM docs_fts WHERE kind='commit' AND ref=?", (sha,))
             conn.execute("DELETE FROM commits WHERE sha=?", (sha,))
             conn.execute("DELETE FROM sources WHERE path=?", (f"records/checkpoints/{sha}.json",))
@@ -295,7 +291,6 @@ def _index_commits(store: StorePaths, conn: sqlite3.Connection, sources: _Source
         for sha, rec in records.items():
             if sha not in messages:
                 continue  # not in this clone yet: retried next time
-            detach_vectors(conn, "commit", sha)
             conn.execute("DELETE FROM docs_fts WHERE kind='commit' AND ref=?", (sha,))
             conn.execute(
                 "INSERT INTO docs_fts(kind, ref, session_id, turn, prompt, reply, tools, message)"

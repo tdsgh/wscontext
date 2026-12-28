@@ -1,4 +1,14 @@
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
 from index_support import add_commit, add_session, store  # noqa: F401
+from wscontext.cli.eval import BUNDLE, _temp_store
+from wscontext.gitutil import git
 from wscontext.index.build import refresh
 from wscontext.index.db import connect
 from wscontext.index.search import search
@@ -151,3 +161,43 @@ def test_imported_flag_reaches_hit(store):
     refresh(store)
     assert {h.ref: h.imported for h in run(store, "rotate signing keys")} == {
         "s1": False, "s2": True}
+
+
+def test_word_search_is_what_the_code_before_vectors_returned(tmp_path):
+    """The golden file holds the results of the code before search by meaning was built, for every
+    question and prompt of eval/stage2 (all kinds, sessions, commits; 20 deep): refs and a digest of
+    the full hits, scores rounded. The corpus holds decision records of 0.7.0: they change nothing."""
+    repo = Path(__file__).resolve().parents[2]
+    root = repo / "eval" / "stage2"
+    golden = json.loads((repo / "tests" / "fixtures" / "find_stage2_pre_wp9.json")
+                        .read_text(encoding="utf-8"))
+    temp = _temp_store(tmp_path)
+    git("clone", "--quiet", "--no-checkout", str(root / BUNDLE), ".", cwd=temp.root)
+    for name in ("raw", "records"):
+        shutil.copytree(root / "corpus" / name, temp.local / name)
+    refresh(temp)
+    conn = connect(temp, readonly=True)
+    try:
+        got = []
+        for g in golden:
+            hits = search(conn, g["text"], kind=g["kind"], limit=20)
+            # 12 digits: the last one of a bm25 score differs between macOS and Linux
+            full = json.dumps([[h.kind, h.ref, h.turn, h.snippet, f"{h.score:.12g}"] for h in hits],
+                              ensure_ascii=False)
+            got.append({"text": g["text"], "kind": g["kind"], "refs": [h.ref[:12] for h in hits],
+                        "sha256": hashlib.sha256(full.encode()).hexdigest()})
+    finally:
+        conn.close()
+    assert got == golden
+    questions = tomllib.loads((root / "questions.toml").read_text(encoding="utf-8"))["question"]
+    assert len(golden) == 3 * (len(questions) + 11)
+
+
+def test_the_index_modules_and_find_load_only_the_standard_library():
+    code = ("import sys\nbefore = set(sys.modules)\n"
+            "import wscontext.capture.brief, wscontext.index.build, wscontext.index.search, "
+            "wscontext.cli.find, wscontext.cli.main\n"
+            "new = {m.split('.')[0] for m in set(sys.modules) - before}\n"
+            "print(sorted(new - set(sys.stdlib_module_names) - {'wscontext'}))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]", out.stdout

@@ -60,9 +60,6 @@ def test_the_fixed_values():
     assert cfg.store.session_warn_bytes == 10 * 1024 ** 2 and cfg.store.store_warn_bytes == 1024 ** 3
     assert cfg.graph.languages == ("python", "typescript", "javascript", "rust")
     assert cfg.graph.query_budget_ms == 5000 and cfg.graph.cochange_commits == 2000
-    s = cfg.search
-    assert s.model == "BAAI/bge-small-en-v1.5" and s.min_similarity == 0.60
-    assert (s.vector_weight, s.chunk_chars, s.embed_budget_ms) == (2.0, 1500, 2000)
 
 
 @pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])

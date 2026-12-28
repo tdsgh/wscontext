@@ -1,26 +1,19 @@
 """`ctx find <text>`: past sessions and commits that discuss a topic, best match first."""
 
-import logging
 import sqlite3
 import time
 
 from wscontext.cli.data import parse_since, repo_path
 from wscontext.cli.output import Block, Reply, error, quote, render
 from wscontext.config import Config
-from wscontext.index import build, embed
+from wscontext.index import build
 from wscontext.index.db import IndexUnavailable, connect
 from wscontext.index.search import search
 from wscontext.store.paths import StorePaths
 
-log = logging.getLogger(__name__)
-
 DEFAULT_LIMIT = 10
 FULL_LIMIT = 50
 COUNT_UP_TO = 100  # how many matches are counted so the answer can say how many were left out
-MEANING_OFF = ("Search by meaning is off: its model is missing or does not load. "
-               "`ctx meaning add` downloads it. These results match words only.")
-MEANING_BUSY = ("Search by meaning may miss the newest history: another process was updating the "
-                "index. Words match all of it.")
 
 
 def add_arguments(parser) -> None:
@@ -44,32 +37,10 @@ def _fetch_pending(store: StorePaths, config: Config) -> bool:
     return age > config.sync.fetch_throttle_seconds
 
 
-def _meaning(store: StorePaths, config: Config) -> tuple[embed.Embedder | None, str | None]:
-    """The embedder for this search, after embedding what the budget allows, and the note when
-    search by meaning is installed but has no model, or misses rows. Not installed: neither."""
-    if not embed.runtime_installed():
-        return None, None
-    embedder = embed.load_model(config)
-    if embedder is None:
-        return None, MEANING_OFF
-    try:
-        done = embed.embed_missing(store, config, config.search.embed_budget_ms, embedder)
-    except Exception as e:  # a broken model or runtime: words still answer
-        log.warning("find: embedding failed: %s", e)
-        return None, MEANING_OFF
-    if done["state"] == "partial":
-        return embedder, (f"Search by meaning does not cover {done['left']} entries yet: preparing them "
-                          "takes longer than one search may. They match by words; run `ctx find` again "
-                          "to go on.")
-    return embedder, MEANING_BUSY if done["state"] == "busy" else None
-
-
 def _block(hit, rank: int) -> Block:
     commit = hit.kind == "commit"
     who = f"{hit.branch or 'unknown branch'} by {hit.author or 'unknown'}"
     body = [who, *quote(hit.snippet).split("\n")]
-    if hit.by_meaning:
-        body.append("by meaning")
     if hit.imported:
         body.append("imported session")
     if hit.active:
@@ -82,7 +53,7 @@ def _block(hit, rank: int) -> Block:
                  {"session_id": hit.session_id, "turn": hit.turn, "branch": hit.branch,
                   "author": hit.author, "snippet": hit.snippet, "score": hit.score,
                   "active": hit.active, "imported": hit.imported, "sha": hit.ref if commit else None,
-                  "rank": rank, "by_meaning": hit.by_meaning})
+                  "rank": rank})
 
 
 def run(args, store: StorePaths, config: Config) -> Reply:
@@ -93,7 +64,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
         except ValueError as e:
             return error(str(e), args.json)
     gap = build.refresh(store)
-    embedder, meaning_note = _meaning(store, config)
     try:
         conn = connect(store, readonly=True)
     except (IndexUnavailable, sqlite3.Error):
@@ -102,18 +72,8 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     query = dict(branch=args.branch, author=args.author, since=since,
                  file=repo_path(store, args.file) if args.file else None, kind=args.kind,
                  limit=max(limit + 1, COUNT_UP_TO))
-    hits = None
     try:
-        if embedder is not None:
-            try:
-                hits = search(conn, " ".join(args.text), embedder=embedder,
-                              vector_weight=config.search.vector_weight,
-                              min_similarity=config.search.min_similarity, **query)
-            except Exception as e:  # words still answer; a database error shows there too
-                log.warning("find: search by meaning failed: %s", e)
-                meaning_note = MEANING_OFF
-        if hits is None:
-            hits = search(conn, " ".join(args.text), **query)
+        hits = search(conn, " ".join(args.text), **query)
     except sqlite3.Error as e:
         return error(f"search failed: {e}", args.json)
     finally:
@@ -132,9 +92,6 @@ def run(args, store: StorePaths, config: Config) -> Reply:
     elif gap["lag"] > 0:
         flags.append("index-behind")
         notes.append(f"{gap['lag']} commits are not indexed yet (not in this clone); they cannot match.")
-    if meaning_note:
-        flags.append("meaning-off" if meaning_note == MEANING_OFF else "meaning-partial")
-        notes.append(meaning_note)
     blocks = [_block(h, n) for n, h in enumerate(shown, 1)]
     reply = render("ctx find", blocks, full=args.full,
                    as_json=args.json, omitted=len(hits) - len(shown), hint="Rerun with --limit N or --full.",

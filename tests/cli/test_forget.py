@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "index"))
 import index_support
 import test_prompt_hits as topics
 from cli_support import add_session, checkpoint, run_json, spawned, world  # noqa: F401
-from conftest import FakeEmbedder, run_git
+from conftest import run_git
 
 from wscontext.capture.brief import build_prompt
 from wscontext.capture.state import active_path, edits_path, update_json, worktree_key
@@ -18,7 +18,7 @@ from wscontext.cli.main import main
 from wscontext.config import Config, SyncConfig
 from wscontext.history import sync
 from wscontext.history.branch import commit_paths, ls_blobs, read_tip
-from wscontext.index import build, embed
+from wscontext.index import build
 from wscontext.index.db import db_path
 from wscontext.store.paths import StorePaths
 
@@ -228,14 +228,13 @@ QUAGGA = "The signing keys rotation broke on the quagga cluster again, can you l
 
 @pytest.fixture
 def indexed(git_repo, monkeypatch):
-    """Sessions without decision records, indexed with vectors; only `quagga` has that word."""
+    """Sessions without decision records, indexed; only `quagga` has that word."""
     monkeypatch.chdir(git_repo)
     store = StorePaths.resolve(git_repo)
     index_support.add_session(store, "quagga", [
         ("rotate the signing keys on the quagga cluster", "The quagga cluster has new signing keys.", "")])
     index_support.add_commit(store, "rotate keys", ["quagga"])
     topics.build(store)
-    embed.embed_missing(store, Config(), None, FakeEmbedder())
     return store
 
 
@@ -262,19 +261,18 @@ def test_a_forgotten_session_is_not_in_the_next_prompt_brief(indexed, capsys):
 
 
 def test_forget_leaves_nothing_of_the_session_in_the_index_file(indexed, capsys):
-    others = _rows(indexed, "SELECT count(*) FROM vectors WHERE kind='session' AND ref!='quagga'")
+    # an index of 0.11.0 also holds a digest of each row's text
+    digests = [d.encode() for d in index_support.add_vectors(indexed)["quagga"]]
     # "uagga": the word index may store a word without the letters it shares with the one before
     assert b"uagga" in _index_bytes(indexed)
-    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE ref='quagga'") != [(0,)]
+    assert digests and all(d in _index_bytes(indexed) for d in digests)
     assert main(["forget", "quagga"]) == 0
     assert b"uagga" not in _index_bytes(indexed)
-    for table, column in (("docs_fts", "ref"), ("docs_fts", "session_id"), ("vectors", "ref"),
-                          ("sessions", "session_id"), ("commits", "session_ids")):
+    assert not [d for d in digests if d in _index_bytes(indexed)]
+    for table, column in (("docs_fts", "ref"), ("docs_fts", "session_id"), ("sessions", "session_id"),
+                          ("commits", "session_ids")):
         assert _rows(indexed, f"SELECT count(*) FROM {table} WHERE {column}='quagga'") == [(0,)]
-    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE kind='session'") == others
-    # the rewrite of the file keeps every other vector on its own row
-    assert _rows(indexed, "SELECT count(*) FROM vectors v LEFT JOIN docs_fts d ON d.rowid = v.docid "
-                          "WHERE v.kind='session' AND d.ref IS NOT v.ref") == [(0,)]
+    assert _rows(indexed, "SELECT count(*) FROM sqlite_master WHERE name LIKE 'vectors%'") == [(0,)]
 
 
 def test_a_dry_run_does_not_touch_the_index(indexed, capsys):
@@ -294,7 +292,6 @@ def test_a_locked_index_does_not_fail_forget_and_the_next_refresh_repairs_it(ind
     lock.unlink()
     build.refresh(indexed)
     assert _rows(indexed, "SELECT count(*) FROM docs_fts WHERE ref='quagga'") == [(0,)]
-    assert _rows(indexed, "SELECT count(*) FROM vectors WHERE ref='quagga'") == [(0,)]
 
 
 def test_a_damaged_index_file_does_not_fail_forget(indexed, capsys):

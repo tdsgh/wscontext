@@ -54,8 +54,7 @@ def test_internal_commands_are_wired_to_their_modules(monkeypatch):
 def test_command_table():
     assert list(ctx_main.EVERYDAY) == ["init", "why", "find", "show"]
     assert set(ctx_main.SPECIAL) == {"sessions", "stats", "doctor", "import", "forget", "sync",
-                                     "uninstall", "rebuild", "map", "after",
-                                     "meaning"}
+                                     "uninstall", "rebuild", "map", "after"}
     assert set(ctx_main.COMMANDS) == {*ctx_main.EVERYDAY, *ctx_main.SPECIAL}
     assert set(ctx_main.DEV) == {"eval", "stats"}
 
@@ -79,7 +78,6 @@ Special cases
   rebuild    rebuild the search index or the code graph when it looks wrong
   map        see what else a change to some files may concern
   after      the documents to check after a change
-  meaning    add or remove search by meaning, for the whole machine
 
 `ctx <command> --help` lists the options of a command."""
 
@@ -102,6 +100,9 @@ def test_help_and_bare_ctx_print_the_two_groups(tmp_path, monkeypatch, capsys):
      "`ctx code` was removed in 0.9.0. `ctx map <file>...` takes its place."),
     (["impact", "a.py#f", "--depth", "2"],
      "`ctx impact` was removed in 0.9.0. `ctx map <file>...` takes its place."),
+    (["meaning"], "`ctx meaning` was removed in 0.12.0. `ctx find` searches by words."),
+    (["meaning", "add"], "`ctx meaning` was removed in 0.12.0. `ctx find` searches by words."),
+    (["meaning", "remove"], "`ctx meaning` was removed in 0.12.0. `ctx find` searches by words."),
 ])
 def test_a_removed_command_says_so(tmp_path, monkeypatch, capsys, argv, said):
     monkeypatch.chdir(tmp_path)

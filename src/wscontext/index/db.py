@@ -5,7 +5,7 @@ from pathlib import Path
 
 from wscontext.store.paths import StorePaths
 
-SCHEMA_VERSION = 8  # 8: no documents, no `/clear` rows (7: no decision rows; 5: vectors; 4: imported sessions; 3: session titles skip wrapper tags)
+SCHEMA_VERSION = 8  # 8: no documents, no `/clear` rows (7: no decision rows; 5: vectors, dropped since without a new version; 4: imported sessions; 3: session titles skip wrapper tags)
 
 # exchanges indexed and the characters their prompts and replies hold; kept in `meta` under
 # EXCHANGE_KEYS by every refresh that changes a session, read by the prompt brief
@@ -27,21 +27,16 @@ CREATE VIRTUAL TABLE docs_fts USING fts5(
     kind UNINDEXED, ref UNINDEXED, session_id UNINDEXED, turn UNINDEXED,
     prompt, reply, tools, message, tokenize='porter unicode61');
 """
-# one float32 vector per chunk of a `docs_fts` row (`docid` is its rowid); `digest` is the SHA-256 of
-# the row's text. A vector whose row was deleted keeps its digest with `docid` NULL until
-# `embed.embed_missing` reuses it for a row of the same text or drops it; the vectors of a removed
-# session are deleted with it. Also run on every writer connection.
-_VECTORS = """
-CREATE TABLE IF NOT EXISTS vectors(docid INTEGER, chunk INTEGER NOT NULL, kind TEXT NOT NULL,
-                                   ref TEXT NOT NULL, digest TEXT NOT NULL, vec BLOB);
-CREATE INDEX IF NOT EXISTS vectors_docid ON vectors(docid);
-CREATE INDEX IF NOT EXISTS vectors_ref ON vectors(kind, ref);
-CREATE INDEX IF NOT EXISTS vectors_digest ON vectors(digest);
+# search by meaning of 0.11.0 and earlier left a table and a row; a writer connection drops both, as
+# `ctx forget` would no longer clean them
+_DROPPED = """
+DROP TABLE IF EXISTS vectors;
+DELETE FROM meta WHERE key='embedder';
 """
 # the user's words behind each commit (`index/reasons.py`), one row per quote. `reason_basis` has a
 # row for every commit looked at, quotes or none: a digest of the rule version, its sessions'
 # transcripts and their commits. Also made on every writer connection: the schema version stays, as
-# a new one would drop the vectors.
+# a new one would build the whole index again.
 _REASONS = """
 CREATE TABLE IF NOT EXISTS reasons(sha TEXT NOT NULL, rank INTEGER NOT NULL, session_id TEXT NOT NULL,
                                    date TEXT NOT NULL, question TEXT, text TEXT NOT NULL,
@@ -104,11 +99,6 @@ def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
         conn.executescript(_SCHEMA)
         conn.execute("INSERT INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript(_VECTORS + _REASONS)
+    conn.executescript(_DROPPED + _REASONS)
     return conn
 
-
-def detach_vectors(conn: sqlite3.Connection, kind: str, ref: str) -> None:
-    """Before `docs_fts` rows are deleted: the vectors of the rows of `ref` stop pointing at them,
-    so a rowid SQLite hands out again never carries an old vector. Runs inside the caller's transaction."""
-    conn.execute("UPDATE vectors SET docid = NULL WHERE kind = ? AND ref = ?", (kind, ref))

@@ -285,30 +285,6 @@ def _warnings(config: Config, sessions: list[dict], local: dict, shared: dict) -
     return found
 
 
-def _embeddings(store: StorePaths) -> dict[str, dict]:
-    """Per kind of index row: how many rows there are and how many have embeddings; empty when
-    there is no index."""
-    try:
-        conn = connect(store, readonly=True)
-    except (IndexUnavailable, OSError):
-        return {}
-    try:
-        return _coverage(conn)
-    except sqlite3.Error:
-        return {}
-    finally:
-        conn.close()
-
-
-def _coverage(conn) -> dict[str, dict]:
-    """The counts behind `_embeddings`."""
-    rows = dict(conn.execute("SELECT kind, count(*) FROM docs_fts GROUP BY kind"))
-    have = dict(conn.execute("SELECT kind, count(DISTINCT docid) FROM vectors WHERE docid IS NOT NULL "
-                             "GROUP BY kind"))
-    return {k: {"rows": rows.get(k, 0), "embedded": have.get(k, 0)}
-            for k in ("session", "commit")}
-
-
 def _index(store: StorePaths) -> dict:
     """Index size, rows and lag, read-only: no refresh runs. Lag counts sessions and commits whose
     record, transcript copies or checkpoint differ in size from what the index last read."""
@@ -427,7 +403,6 @@ def _volume(store: StorePaths, config: Config, since: datetime | None,
         "limits": {"session_warn_bytes": config.store.session_warn_bytes,
                    "store_warn_bytes": config.store.store_warn_bytes},
         "index": _index(store),
-        "embeddings": _embeddings(store),
         "retrieval": {"prompt_brief": config.retrieval.prompt_brief,
                       "sessions_with_prompt_brief": len(briefed),
                       "prompt_brief_share": len(briefed) / len(window) if window else None,

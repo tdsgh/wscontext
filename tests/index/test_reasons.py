@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import run_git
-from index_support import store  # noqa: F401
+from index_support import add_vectors, store  # noqa: F401
 from wscontext.adapters.base import UserWords
 from wscontext.config import Config
 from wscontext.history import branch as history
@@ -353,21 +353,50 @@ def test_a_pruned_transcript_is_read_from_the_history(store, monkeypatch):
     assert stored(store, sha) == {sha: [RETRY]}
 
 
-def test_an_index_from_before_gets_the_table_and_keeps_its_vectors(store):
+def test_an_index_from_before_gets_the_table(store):
     said(store, "s1", ("09:00:00", RETRY))
     sha = commit(store, "10:00:00", "Uploader retry and backoff", "uploader.py", "s1")
     refresh(store)
     conn = sqlite3.connect(db_path(store))
     conn.executescript("DROP TABLE reasons; DROP TABLE reason_basis;")
-    conn.execute("INSERT INTO vectors VALUES(1, 0, 'session', 's1', 'digest', x'00')")
     conn.commit()
     conn.close()
     assert stored(store, sha) == {}
     refresh(store)
     assert stored(store, sha) == {sha: [RETRY]}
-    conn = connect(store, readonly=True)
-    assert conn.execute("SELECT docid, digest FROM vectors").fetchall() == [(1, "digest")]
-    conn.close()
+
+
+def test_an_index_with_vectors_loses_them_and_keeps_every_other_row(store):
+    said(store, "s1", ("09:00:00", RETRY))
+    sha = commit(store, "10:00:00", "Uploader retry and backoff", "uploader.py", "s1")
+    refresh(store)
+
+    def kept() -> list:
+        conn = sqlite3.connect(db_path(store))
+        try:
+            return [conn.execute(sql).fetchall() for sql in (
+                "SELECT rowid, * FROM docs_fts", "SELECT * FROM sessions", "SELECT * FROM commits",
+                "SELECT * FROM reasons", "SELECT * FROM reason_basis", "SELECT * FROM sources",
+                "SELECT * FROM meta WHERE key != 'embedder' ORDER BY key")]
+        finally:
+            conn.close()
+
+    def dump() -> list[str]:
+        conn = sqlite3.connect(db_path(store))
+        try:
+            return list(conn.iterdump())
+        finally:
+            conn.close()
+
+    before = kept()
+    add_vectors(store)
+    assert any("vectors" in line for line in dump())
+    refresh(store)
+    assert kept() == before and stored(store, sha) == {sha: [RETRY]}
+    once = dump()
+    assert not any("vectors" in line or "embedder" in line for line in once)
+    refresh(store)
+    assert dump() == once
 
 
 def test_a_failure_leaves_search_as_it_is_and_is_tried_again(store, monkeypatch):

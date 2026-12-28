@@ -211,11 +211,10 @@ def test_local_store_warning_can_name_snapshots(world, capsys, fixed_values):
     assert "largest: raw/snapshots 48.8 KB" in out and "by kind: snapshot 48.8 KB" in out
 
 
-def test_index_block_reports_embeddings_per_kind(world, capsys):
+def test_index_block_counts_rows_and_says_nothing_about_embeddings(world, capsys):
     build.refresh(world.store)
     ix = run_json(world, capsys, "dev", "stats", "data")["results"]
     block = next(b for b in ix if b["id"] == "data-index")
-    assert block["embeddings"]["session"]["rows"] >= 1 and block["embeddings"]["session"]["embedded"] == 0
-    assert set(block["embeddings"]) == {"session", "commit"}
+    assert block["index"]["sessions"] >= 1 and "embeddings" not in block
     _, out, _ = world.ctx(capsys, "dev", "stats", "data", "--full")
-    assert "embeddings: session 0 of" in out and "(0%)" in out
+    assert "embeddings" not in out
