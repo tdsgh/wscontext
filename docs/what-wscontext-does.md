@@ -5,7 +5,7 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes version 0.12.0. The effects on quality, speed and cost
+This document describes version 0.13.0. The effects on quality, speed and cost
 described here are expected outcomes. A comparison in another repository, which
 already had claude-kit documents, showed no extra help ([Costs](#costs)). The benchmark runs of earlier versions are reported in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
@@ -23,7 +23,7 @@ they win.
 - Only repositories that are set up are captured. In any other repository the
   hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
   as set up.
-- It runs on macOS, Linux and Windows 11. 0.9.0 to 0.12.0 are not tested on
+- It runs on macOS, Linux and Windows 11. 0.9.0 to 0.13.0 are not tested on
   Windows.
   [README.md](../README.md#systems) says what was tested where.
 - From then on, every Claude Code session is captured and redacted
@@ -88,6 +88,29 @@ they win.
 - It blocks nothing. To turn it off, set `commit_notice = false` under `[graph]`.
 - With your own Git hooks folder, such as husky's, one line needs a change.
   `ctx doctor` shows it.
+
+**Add the past to a build plan (with claude-kit)**
+- claude-kit is a separate plugin that writes and runs build plans. From version
+  0.5.0 it asks wscontext at fixed moments. This works only where wscontext is
+  set up. Without it, the plan is written as usual.
+- Before a plan is written, wscontext searches past sessions and commits for
+  what the plan has to know.
+- When the plan is complete, and before you approve it, wscontext checks it
+  against the past. It also checks for files that the plan may miss. A Draft
+  plan that was written in another way gets this check from
+  `/kit:run-build-plan`.
+- Before and after the documents of a stage are written, it names the documents
+  to check.
+- The plan gets a section "From the past". Each entry says what was decided or
+  found, with its date, its session or commit and a short quote. It also says
+  what changes in the plan, and what became of the entry. When nothing is found,
+  the section says so.
+- A conflict with the plan, or a change to what the stage builds, is asked as a
+  question. You can refuse an entry. Its change is then taken out of the plan.
+- The search and the check each run in a separate agent. When a check fails,
+  the plan is still written and you are told what was not done.
+- It cannot find everything: only what was said or committed in this repository,
+  in words that a search can match.
 
 **Special cases**
 - `ctx sessions` lists captured sessions.
@@ -168,7 +191,8 @@ listed, searched or counted.
   say that code and documents win over `ctx` results.
 - **Retrieved text cannot steer the agent.** Results are framed as quoted data,
   not instructions.
-- **Risk:** the agent is not told to run `ctx`, and may use it rarely.
+- **Risk:** outside the moments of claude-kit, the agent is not told to run
+  `ctx`, and may use it rarely.
   `ctx stats` shows how often it does, and how many commit notices were given.
 - **Risk:** a suggestion can be wrong, and a new or renamed file has little
   history. On finished plans of this repository, about one suggestion of the map
@@ -196,7 +220,8 @@ listed, searched or counted.
 | Up to about 1,500 tokens per `ctx` call (budgeted, with `--limit` and `--full`) | Turns spent finding context again or redoing rejected approaches |
 | Local disk for the transcripts (only what wscontext reads), the search index and the code graph. By default, raw copies older than 180 days are removed locally | |
 
-wscontext makes no Claude calls of its own.
+The hooks and `ctx` commands make no Claude calls. The search and the check for
+a build plan start an agent, which uses your Claude usage.
 
 **Measured: no extra help was shown in a repository that already has claude-kit
 documents.** In stage 11 the same tasks ran with and without wscontext. The
@@ -208,3 +233,15 @@ Whether wscontext helps in a repository without such documents was not measured.
 The other limits of this result: one repository, one developer, 14 tasks, one run of
 each. No automatic hint appeared in these runs. Details:
 [roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-11--proof).
+
+**Measured before the build plan part was built (stage 12).** An earlier form of
+the check ran on the finished plans of 3 past features, in three repositories. It
+suggested 14 additions. The developer found 12 useful and was not sure about 2.
+None was wrong in its main point. Each run cost $2.00 to $2.72 and took 2 to 4
+minutes.
+
+The limits of this result: no run without wscontext was made, a document had the
+background fact for 13 of the 14 additions, and the result depends on how two
+limits were read after the runs. The search before writing was not part of the
+test. How much the checks help in real work is not measured. Details:
+[roadmap.md](roadmap.md#result-2026-12-28).

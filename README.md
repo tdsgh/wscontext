@@ -170,6 +170,26 @@ Check these lines. All documents to check: ctx after 1a2b3c4
 
 Each name comes once per document. Rebases, merges and cherry-picks give none.
 
+## With claude-kit
+
+claude-kit is a separate plugin that writes and runs build plans. From version
+0.5.0, it asks wscontext at these moments, where wscontext is set up:
+
+- **Before a plan is written** by `/kit:write-build-plan`: a search of the past.
+- **Before you approve the finished plan:** a check against the past, and for
+  files that the plan may miss. `/kit:run-build-plan` also does this for a Draft
+  plan that was not checked.
+- **Before and after a stage's documents are written:** which documents to check.
+
+The plan gets a section "From the past". Each entry has what was decided or
+found, its date and source, a short quote, what it changes, and what became of
+it. A conflict with the plan is put to you as a question. You can refuse an
+entry by its number.
+
+The search and the check each run in a separate agent and use your Claude usage.
+A test of an earlier form of the check cost $2.00 to $2.72 and took 2 to 4
+minutes for one real plan. The price of the search was not measured.
+
 ## Privacy
 
 ### What is captured
@@ -219,7 +239,8 @@ you turn sharing on.
 - **What Claude reads:** `ctx` answers, the
   [first-prompt brief](#the-first-prompt-brief) and the
   [commit notice](#the-commit-notice) join your conversation and use a little
-  Claude usage. wscontext makes no Claude calls.
+  Claude usage. Only the [checks with claude-kit](#with-claude-kit) start an
+  agent of their own.
 - **Downloads:** uv downloads Python and its packages.
 
 ## Remove a session, or uninstall
@@ -361,8 +382,8 @@ if a version needs anything else from you.
 
 ## Systems
 
-- Tested with 0.12.0: Mac (Apple silicon), Linux (ARM, Debian container).
-- Last tested with 0.7.0: Windows 11 (Intel). 0.12.0 is not tested on Windows.
+- Tested with 0.13.0: Mac (Apple silicon), Linux (ARM, Debian container).
+- Last tested with 0.7.0: Windows 11 (Intel). 0.13.0 is not tested on Windows.
 - Not tested: Mac (Intel), Windows (ARM).
 
 In a very large repository (32,000 commits), a commit is about 0.5 sec slower.

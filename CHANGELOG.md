@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.13.0 - 2026-12-28
+
+wscontext now adds the past to the build plans of claude-kit.
+
+### No action needed
+
+[Update the plugin](README.md#update-to-a-newer-version). You do not have to run
+any command or change a setting. The update deletes no captured session or commit
+link. The first session after the update may still run the old version. Close
+the sessions that were open during the update.
+
+### Added
+
+These need claude-kit 0.5.0 or later, and a repository where wscontext is set up
+([README](README.md#with-claude-kit)).
+
+- **A search before a plan is written.** It looks in past sessions and commits
+  for what the plan has to know.
+- **A check of the finished plan** against the past, before you approve it.
+- **A section "From the past"** in the plan, with the source and a quote for each
+  entry. You can refuse an entry.
+- **A hidden skill,** `kit-extension`, that claude-kit uses. It is not in the `/`
+  menu. It adds one short description to every session, also without claude-kit.
+
+For developers: `ctx dev ready` says whether wscontext is set up here, and
+`ctx dev stats plans` shows what the checks said in your build plans.
+
+### Changed
+
+- **claude-kit's two checks now come from wscontext:** files that a plan may
+  miss, and documents to check after a stage. claude-kit 0.5.0 or later needs
+  wscontext 0.13.0 for them. With an older wscontext, it writes the plan without
+  them. claude-kit 0.4.2 works as before.
+
+### Systems
+
+0.13.0 is not tested on Windows.
+
 ## 0.12.0 - 2026-12-28
 
 A smaller wscontext: two parts that did not help enough are removed, and the

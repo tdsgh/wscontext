@@ -115,9 +115,38 @@ no network and spends no API usage.
 .venv/bin/ctx dev eval                                  # score search
 .venv/bin/ctx dev stats data                            # or turns, queries, hooks, code
 .venv/bin/ctx dev stats session <session-id>
+.venv/bin/ctx dev stats plans
+.venv/bin/ctx dev ready
 ```
 
-`ctx dev stats` takes `--since 7d` and `--json`.
+`ctx dev stats` takes `--since 7d` (or a date) and `--json`.
+
+`ctx dev ready` prints `ready <version>` when wscontext is switched on and set up
+in this clone, and else `off`, also outside Git. It writes nothing. From `.venv`,
+the version is the one of your last `uv sync`. The
+`kit-extension` skill runs it first. The skill also runs
+`ctx after --from <commit>`, which is not in the help: it lists the documents for
+everything since the commit, uncommitted changes included.
+
+### Report on build plans
+
+```bash
+.venv/bin/ctx dev stats plans
+.venv/bin/ctx dev stats plans --repo <path> --repo <another-path>
+.venv/bin/ctx dev stats plans --since 30d --version 0.13.0 --json
+```
+
+It reads the stored sessions and the plan files of the build plans that claude-kit
+wrote or ran. It shows sums first, then one block for each plan: the moments, the
+entries and their outcomes, the suggested files, the documents, and the time and
+tokens of the checks. What cannot be told is `unknown`. It uses no model and
+changes nothing in the repositories that it reports on.
+
+- `--repo <path>` reports on that repository instead of the current one. Give it
+  once or more.
+- `--since` takes only the plans used in that period.
+- `--version` takes only the plans checked by that version of wscontext.
+- `--full` shows blocks that are cut; `--limit N` shows at most N plans.
 
 ## Commit links on past commits
 
@@ -137,11 +166,11 @@ usage. It exits 1 when a commit loses every session it links to today and
 and `--no-claude` skips the paid ones. `stage4.py` has no scenarios: it is a
 module of helpers for the other scripts.
 
-`acceptance/stage5.py` to `stage9.py` and `stage13.py` test the working tree in
-temporary folders instead. They do not use the installed plugin, except for the
-paid `removed_name` of `stage9.py` with `--installed`. `stage6.py` to `stage9.py`
-and `stage13.py` also run the code of an earlier release, so they need the tags
-`v0.7.0` to `v0.11.0`. `stage6.py`, `stage7.py`, `stage8.py` and `stage13.py`
+`acceptance/stage5.py` to `stage9.py`, `stage13.py` and the free scenarios of
+`stage14.py` test the working tree in temporary folders instead. They do not use the installed plugin, except for the
+paid `removed_name` of `stage9.py` with `--installed`. `stage6.py` to `stage9.py`,
+`stage13.py` and `stage14.py` also run the code of an earlier release, so they
+need the tags `v0.7.0` to `v0.12.0`. `stage6.py`, `stage7.py`, `stage8.py` and `stage13.py`
 have no paid scenario. Without `--installed`, the paid scenario of `stage9.py`
 needs the login token below. The `no_private_names` scenario of `stage5.py` needs
 a local file `acceptance/private-names.txt`, one name per line. Its paid
@@ -156,6 +185,34 @@ meaning. The scenario with it needs a network, and reports SKIP without one.
 ```
 
 Without `--no-claude` a run spends API usage.
+
+### With claude-kit
+
+`acceptance/stage14.py` tests claude-kit and wscontext together. `--kit` names a
+folder with claude-kit 0.5.0.
+
+```bash
+.venv/bin/python acceptance/stage14.py --list
+.venv/bin/python acceptance/stage14.py --kit <kit-folder>             # free
+.venv/bin/python acceptance/stage14.py --kit <kit-folder> --rehearse  # no session
+.venv/bin/python acceptance/stage14.py --kit <kit-folder> --paid      # spends API usage
+.venv/bin/python acceptance/stage14.py --judge <folder-of-one-run>    # free
+```
+
+- The free scenarios test the working tree. `update` needs the tag `v0.12.0`.
+  `kit_text` and `old_kit` read the kit, and report SKIP without `--kit`.
+  `old_kit` needs the kit's Git history, with claude-kit 0.4.2 (commit
+  `3324c1e`).
+- `--rehearse` and `--paid` use your login and the installed plugin, which must
+  run from this working tree. They write to the plugin's data folder under the
+  Claude Code config folder.
+- `--rehearse` builds the repositories of the paid runs and stops before the
+  sessions.
+- `--paid` starts four sessions side by side, with Sonnet. On 2026-12-28 they
+  cost about $1.60 together. Each spends at most $2.00 (`--max-budget-usd`).
+  `--only <name>` runs one.
+- The folders of the paid runs are kept. `--judge` checks one again, with no new
+  session.
 
 ## Benchmark
 
