@@ -5,7 +5,7 @@
 Requirements for a person deciding whether these are the right ones. Technical
 design is a later document, `build-plan-wscontext-phase-14.md`, kept local and
 not in the repository. The stage summary is in
-[roadmap.md](roadmap.md#stage-14--planning-with-the-past).
+[roadmap.md](../roadmap.md#stage-14--planning-with-the-past).
 
 ## 1. Purpose
 
@@ -190,7 +190,7 @@ The check runs once, when the plan is complete. It has a narrower question than
 - With wscontext set up, a user sees the same results as with claude-kit 0.4.2: the
   added files, the list of files that are not affected, and the corrected documents.
 - The rules of stage 10 for both checks stay
-  ([§ 6 and § 7](hist/wscontext-phase-10.md#6-the-check-of-the-plan)). Only the place
+  ([§ 6 and § 7](wscontext-phase-10.md#6-the-check-of-the-plan)). Only the place
   where they are kept changes.
 - The kit keeps the parts that need no history: the list of files in each step, and
   the rule that two steps with a common file do not run at the same time.

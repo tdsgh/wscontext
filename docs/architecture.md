@@ -755,7 +755,7 @@ claude-kit and the report on build plans (→ ADR-115 to ADR-118); it is in
 | 10 — claude-kit integration | claude-kit 0.4.0: its build-plan run asks `ctx map` about the plan and `ctx after` about the documents, when wscontext is set up. No change in wscontext | [wscontext-phase-10.md](hist/wscontext-phase-10.md) | built |
 | 11 — Proof | The comparison of three setups on tasks from another repository, and its result. No change in the product | [wscontext-phase-11.md](hist/wscontext-phase-11.md) | built |
 | 13 — Clean-up | Version 0.12.0: no plan hint, no search by meaning, no plans in the commit notice and `ctx after` | [wscontext-phase-13.md](hist/wscontext-phase-13.md) | built |
-| 14 — Planning with the past | Version 0.13.0, with claude-kit 0.5.0: a search before a build plan is written, a check of the finished plan, the two checks of stage 10, the report on build plans | [wscontext-phase-14.md](wscontext-phase-14.md) | built |
+| 14 — Planning with the past | Version 0.13.0, with claude-kit 0.5.0: a search before a build plan is written, a check of the finished plan, the two checks of stage 10, the report on build plans | [wscontext-phase-14.md](hist/wscontext-phase-14.md) | built |
 
 ## Known issues / accepted debt
 

@@ -265,7 +265,7 @@ claude-kit gets a planning step. Before this stage it had a template for a build
 plan, but no command that writes one. **Done, 2026-12-28** ([Result](#result-1),
 → ADR-115 to ADR-118 in [adr.md](adr.md)).
 
-**Requirements:** [wscontext-phase-14.md](wscontext-phase-14.md), reviewed 2026-12-28.
+**Requirements:** [wscontext-phase-14.md](hist/wscontext-phase-14.md), reviewed 2026-12-28.
 
 - **From description to plan:** the plan is written with the past in view. A short
   section lists what was found: the decision, its date, its source, and what it

@@ -97,7 +97,7 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
 | See the next stages and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
 | See the finished stages | [docs/hist/roadmap-0.11.0.md](docs/hist/roadmap-0.11.0.md) (6 to 11), [docs/hist/roadmap-0.7.0.md](docs/hist/roadmap-0.7.0.md) (1 to 5) |
-| Read a stage's requirements | Stages up to 13 are in [docs/hist/](docs/hist/); stage 14 is [docs/wscontext-phase-14.md](docs/wscontext-phase-14.md) |
+| Read a stage's requirements | Finished stages, up to stage 14, are in [docs/hist/](docs/hist/) |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 

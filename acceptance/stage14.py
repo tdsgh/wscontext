@@ -1,4 +1,4 @@
-"""Stage-14 acceptance run: docs/wscontext-phase-14.md §9, §13 and §16 with claude-kit and wscontext together.
+"""Stage-14 acceptance run: docs/hist/wscontext-phase-14.md §9, §13 and §16 with claude-kit and wscontext together.
 
     .venv/bin/python acceptance/stage14.py --kit <claude-kit folder>            # the free scenarios
     .venv/bin/python acceptance/stage14.py --kit <folder> --rehearse            # prepare the paid runs; no session
