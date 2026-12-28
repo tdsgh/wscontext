@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.12.0 - 2026-12-28
+
+A smaller wscontext: two parts that did not help enough are removed, and the
+commit notice no longer names plans.
+
+### No action needed
+
+[Update the plugin](README.md#update-to-a-newer-version). You do not have to run
+any command or change a file. The update deletes no captured session or commit
+link. The first session after the update may still run the old version. Close
+the sessions that were open during the update.
+
+### Removed
+
+- **The plan hint.** Claude no longer gets a list of files after it writes a
+  plan. For the same files, use `ctx map <file>...`.
+- **Search by meaning,** with `ctx meaning add` and `ctx meaning remove`.
+  `ctx find` searches by words. If you find nothing, try other words. The update
+  removes its packages.
+- **The setting `[graph] plan_hint`.** A settings file that still has it causes
+  no error. `ctx doctor` says that the line has no effect.
+- **Three JSON keys:** `by_meaning` in `ctx find --json`, `plan_hints` in
+  `ctx stats --json` and `meaning` in `ctx rebuild --json`.
+
+### Changed
+
+- **Plans are left out** of the commit notice and of both lists of `ctx after`,
+  like changelogs. `ctx after` counts them in its "Left out" line. A document is
+  a plan when its file name, or a folder in its path, has the word `plan` or
+  `plans`: `build-plan-api.md`, `plans/api.md`. `explanation.md` and
+  `planets.md` are not plans.
+
+### Fixed
+
+- On Linux, the first hook after an install or an update waited until the
+  plugin's packages were built. Now it does not wait.
+
+### The search model stays on your machine
+
+This is only for you if you used search by meaning. The update does not delete
+its model, 67 MB, because other programs can use the same folders. It is in
+`~/.cache/huggingface/hub/models--Qdrant--bge-small-en-v1.5-onnx-Q`.
+
+The large file of the model may be somewhere else: in the folder `blobs` next to
+that folder, which other models share. To see this, run:
+
+```bash
+ls -l ~/.cache/huggingface/hub/models--Qdrant--bge-small-en-v1.5-onnx-Q/blobs
+```
+
+A line with `->` shows where the large file is. If no other program uses this
+model, delete that one file first, and then the model folder. Do not delete the
+whole `blobs` folder. If you are not sure, keep the files.
+
+### Systems
+
+0.12.0 is not tested on Windows.
+
 ## 0.11.0 - 2026-12-27
 
 wscontext now shows which documents to check after a change.
@@ -134,8 +192,7 @@ captured session or commit link.
 - **`ctx map <file>...`** ([README](README.md#see-what-else-a-change-touches)):
   other files and tests that may need a change when these files change, each with
   its reason, and past sessions about them.
-- **A plan hint**
-  ([README](README.md#the-plan-hint)). When Claude writes a plan that names files,
+- **A plan hint.** When Claude writes a plan that names files,
   it may get a short hint with up to 5 files that the plan does not name. It is
   added to what Claude reads. To turn it off, set `plan_hint = false` in the
   `[graph]` section of `.wscontext/config.toml`. It is on by default, except if

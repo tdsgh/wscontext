@@ -12,8 +12,6 @@ uv sync
 ```
 
 The suite runs offline. Test gates are in [CLAUDE.md](../CLAUDE.md) § Test gates.
-`uv sync` also installs the packages of search by meaning (the `meaning` group,
-`pyproject.toml`), so the suite needs no extra step and no model.
 
 ### Linux, in Docker
 
@@ -46,20 +44,12 @@ when the notice adds over 0.1 seconds at the median.
 ### Search quality
 
 ```bash
-.venv/bin/ctx dev eval --words-only
-```
-
-It scores search on the fixed corpus in `eval/stage2/`. `--words-only` loads no
-model.
-
-Without `--words-only` the model is needed. This downloads it into the Hugging
-Face cache in your home folder, and leaves the installed plugin's data folder
-alone:
-
-```bash
-bin/ctx --plugin-root "$PWD" --plugin-data ~/.cache/wscontext-dev meaning add
 .venv/bin/ctx dev eval
 ```
+
+It scores search on the fixed corpus in `eval/stage2/`. The score of the
+questions in other words than their session has no limit: it shows what search by
+words misses.
 
 ### Change map
 
@@ -70,9 +60,9 @@ bin/ctx --plugin-root "$PWD" --plugin-data ~/.cache/wscontext-dev meaning add
 
 The second form measures the finished steps of another repository. It has no limit.
 
-It runs the ranking of `ctx map` and the plan hint on the finished steps in
+It runs the ranking of `ctx map` on the finished steps in
 `eval/map/steps.toml`, each in a clone at the commit before the step. It prints
-one line for each step, then four results, and exits 1 when a result for all
+one line for each step, then two results, and exits 1 when a result for all
 steps is under its limit ([the limits](hist/wscontext-phase-7.md#13-how-the-map-is-measured)).
 The clones stay in `~/.cache/wscontext-map-replay` (`--work` changes that). It
 needs the Git history of this repository, not a shallow clone. It uses no network
@@ -142,27 +132,30 @@ usage. It exits 1 when a commit loses every session it links to today and
 
 ## Acceptance runs
 
-`acceptance/stage1.py` to `stage4.py`, `stage4_sync.py`, `graph_rust.py` and
+`acceptance/stage1.py` to `stage3.py`, `stage4_sync.py`, `graph_rust.py` and
 `import_past.py` run against the installed plugin. `--list` shows the scenarios
-and `--no-claude` skips the paid ones.
+and `--no-claude` skips the paid ones. `stage4.py` has no scenarios: it is a
+module of helpers for the other scripts.
 
-`acceptance/stage5.py` to `stage9.py` test the working tree in temporary folders
-instead. They do not use the installed plugin, except for the paid `plan_mode` of
-`stage7.py` and `removed_name` of `stage9.py` with `--installed`. `stage6.py` to
-`stage9.py` also run the code of an earlier release, so they need the tags `v0.7.0`
-to `v0.10.0`. `stage8.py` has no paid scenario. Without `--installed`, the paid
-scenarios of `stage7.py` and `stage9.py` need the login token below. The `no_private_names` scenario of `stage5.py`
-needs a local file `acceptance/private-names.txt`, one name per line. Its paid
-`first_answer` needs a login token in `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+`acceptance/stage5.py` to `stage9.py` and `stage13.py` test the working tree in
+temporary folders instead. They do not use the installed plugin, except for the
+paid `removed_name` of `stage9.py` with `--installed`. `stage6.py` to `stage9.py`
+and `stage13.py` also run the code of an earlier release, so they need the tags
+`v0.7.0` to `v0.11.0`. `stage6.py`, `stage7.py`, `stage8.py` and `stage13.py`
+have no paid scenario. Without `--installed`, the paid scenario of `stage9.py`
+needs the login token below. The `no_private_names` scenario of `stage5.py` needs
+a local file `acceptance/private-names.txt`, one name per line. Its paid
+`first_answer` needs a login token in `CLAUDE_CODE_OAUTH_TOKEN`
+(`claude setup-token`).
+
+`stage13.py` updates a throwaway install of 0.11.0, with and without search by
+meaning. The scenario with it needs a network, and reports SKIP without one.
 
 ```bash
-.venv/bin/python acceptance/stage4.py --no-claude
+.venv/bin/python acceptance/stage2.py --no-claude
 ```
 
 Without `--no-claude` a run spends API usage.
-
-The `stage4.py` scenarios about search by meaning report SKIP unless the model is
-on the machine and `ctx meaning add` was run for the plugin's data folder.
 
 ## Benchmark
 
@@ -206,15 +199,13 @@ that folder exists.
 `--only A,B` picks tasks, `--setup` setups, `--run 1` one of the two runs. A
 saved run is not paid for again; `--again` repeats one that was not counted.
 `--max-total-usd` starts no run that could pass the sum, finished ones included.
-A run is not counted while search by meaning is installed: run
-`ctx meaning remove` first, then `--check` again.
 
 ## Try a plugin change
 
 - A local-folder marketplace runs the plugin straight from the folder. The
-  launcher rebuilds the environment when `uv.lock`, `.claude-plugin/plugin.json`
-  or the `meaning` marker changes. A change under `src/` alone does not rebuild
-  it: change the version in `plugin.json`.
+  launcher rebuilds the environment when `uv.lock` or
+  `.claude-plugin/plugin.json` changes. A change under `src/` alone does not
+  rebuild it: change the version in `plugin.json`.
 - To test an update like a user gets it, use a Git-backed marketplace: a local
   `marketplace.json` whose plugin source is
   `{"source": "url", "url": "file:///.../wscontext.git"}`. It installs into

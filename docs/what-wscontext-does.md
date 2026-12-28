@@ -5,7 +5,7 @@ it helps development, and how it affects Claude Code. The system itself is
 described in [architecture.md](architecture.md); decisions are in
 [adr.md](adr.md).
 
-This document describes version 0.11.0. The effects on quality, speed and cost
+This document describes version 0.12.0. The effects on quality, speed and cost
 described here are expected outcomes. A comparison in another repository, which
 already had claude-kit documents, showed no extra help ([Costs](#costs)). The benchmark runs of earlier versions are reported in
 [roadmap-0.7.0.md](hist/roadmap-0.7.0.md).
@@ -23,8 +23,8 @@ they win.
 - Only repositories that are set up are captured. In any other repository the
   hooks record nothing. A clone with a committed `.wscontext/config.toml` counts
   as set up.
-- It runs on macOS, Linux and Windows 11. 0.9.0, 0.10.0 and 0.11.0 are not
-  tested on Windows.
+- It runs on macOS, Linux and Windows 11. 0.9.0 to 0.12.0 are not tested on
+  Windows.
   [README.md](../README.md#systems) says what was tested where.
 - From then on, every Claude Code session is captured and redacted
   automatically, including subagents and sessions from any worktree. Neither
@@ -53,7 +53,8 @@ they win.
     background task finished.
 - `ctx find "<topic>"` answers "has this been done or discussed before?" It
   lists the past sessions, and the commits linked to them, that discuss the
-  topic. You can narrow the list by branch, author, date, file or kind.
+  topic. It searches by words. You can narrow the list by branch, author, date,
+  file or kind.
 - `ctx show <id>` pages through one session's redacted transcript.
 
 **See what else a change touches**
@@ -67,25 +68,14 @@ they win.
 - The code graph behind it is built and updated in the background. You do not
   have to do anything.
 
-**The plan hint** (on by default)
-- When Claude writes a plan that names code files, it may get a short hint: up to
-  5 files that the plan does not name. It comes before you approve the plan.
-- A plan is a Markdown file that Claude writes in plan mode, or in Claude Code's
-  `plans` folder, or with `plan` in its name.
-- You get at most one hint for each plan in a session. A session that goes on
-  later can get it again.
-- There is no hint when the plan names no code files, when no file matches
-  strongly enough, or when the graph is not built yet.
-- It blocks nothing. To turn it off, set `plan_hint = false` under `[graph]` in
-  `.wscontext/config.toml`.
-
 **Check the documents after a change**
 - `ctx after` lists Markdown documents to check. First come those that still name
   a function, setting, option or file that the change removed. Then come those
   that name a changed file.
 - With nothing, it takes the commits that are not pushed and the changes that are
   not committed. It also takes a commit or a range.
-- Changelogs, decision logs, roadmaps and archives are left out.
+- Changelogs, decision logs, roadmaps, archives and plans are left out. A plan
+  has `plan` or `plans` as a word in its file or folder name.
 - It changes no file, and it says nothing about decisions. Claude is told to run
   it when a change is finished.
 
@@ -93,8 +83,8 @@ they win.
 - When a commit removes a name that documents still use, the output of
   `git commit` names up to 3 of them, with document and line. It appears for your
   commits and for Claude's.
-- Each name is reported once for each document. A rebase, a merge and a
-  cherry-pick give none.
+- It leaves out the same documents as `ctx after`. Each name is reported once
+  for each document. A rebase, a merge and a cherry-pick give none.
 - It blocks nothing. To turn it off, set `commit_notice = false` under `[graph]`.
 - With your own Git hooks folder, such as husky's, one line needs a change.
   `ctx doctor` shows it.
@@ -105,8 +95,8 @@ they win.
   have. A session that was already shared cannot be removed this way.
 - `ctx stats` is one screen: is it working, what was captured, was it used.
 - `ctx doctor` checks the setup and names a fix for each problem.
-- `ctx rebuild`, `ctx import`, `ctx sync`, `ctx meaning` and `ctx uninstall`
-  are described below or in the [README](../README.md#special-cases).
+- `ctx rebuild`, `ctx import`, `ctx sync` and `ctx uninstall` are described
+  below or in the [README](../README.md#special-cases).
 
 Sessions with no prompts, such as one that was opened and closed, are not
 listed, searched or counted.
@@ -131,12 +121,6 @@ listed, searched or counted.
   Code session and a reminder line at the next `git push`. `ctx sync` run in a
   terminal pushes it. `ctx sync --dry-run` shows what a sync would bring and
   send.
-
-**Search by meaning** (a separate install)
-- `ctx meaning add` adds it for every repository on the machine. `ctx find`
-  then also finds past work that is worded differently from the question. A hit
-  found only by meaning is marked `by meaning`. The model runs on your machine.
-- Without it, `ctx find` matches words only and says nothing about it.
 
 **Switch it off and remove it**
 - `ctx uninstall` switches capture off for the clone and removes the Git hooks
@@ -174,7 +158,7 @@ listed, searched or counted.
 
 - **Better grounded changes.** The agent can check why code exists before
   editing it (`ctx why`; nothing adds the reason on its own) and what else a
-  change may touch (`ctx map`, and the plan hint). After the change, `ctx after`
+  change may touch (`ctx map`). After the change, `ctx after`
   and the commit notice name the documents to check.
 - **Past work comes back when it matters.** With the first prompt of a session,
   the agent gets a short brief of past sessions that match it, and nothing when
@@ -185,11 +169,10 @@ listed, searched or counted.
 - **Retrieved text cannot steer the agent.** Results are framed as quoted data,
   not instructions.
 - **Risk:** the agent is not told to run `ctx`, and may use it rarely.
-  `ctx stats` shows how often it does, and how many plan hints and commit
-  notices were given.
+  `ctx stats` shows how often it does, and how many commit notices were given.
 - **Risk:** a suggestion can be wrong, and a new or renamed file has little
-  history. On finished plans of this repository, about one suggestion in five of
-  the map and one in three of the hint were right
+  history. On finished plans of this repository, about one suggestion of the map
+  in five was right
   ([roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-7--change-map)).
 
 ### Speed
@@ -201,8 +184,6 @@ listed, searched or counted.
     0.3 seconds; after that there is none.
   - Hooks only start Python and exit; the per-tool-call hook runs
     asynchronously, so tool calls do not wait for it.
-  - One hook is waited for: after Claude writes or edits a Markdown file, for the
-    plan hint. It took about 0.2 seconds on a Mac.
   - Heavy work runs in detached workers.
   - Before answering, a query first indexes what is new since the last run, so
     nothing has to stay running.
@@ -211,12 +192,11 @@ listed, searched or counted.
 
 | Adds | Saves |
 |---|---|
-| Up to about 300 tokens when the first prompt of a session matches past work, and a few lines for a plan hint or a commit notice | Tokens spent on file dumps and repeated grep and read rounds |
+| Up to about 300 tokens when the first prompt of a session matches past work, and a few lines for a commit notice | Tokens spent on file dumps and repeated grep and read rounds |
 | Up to about 1,500 tokens per `ctx` call (budgeted, with `--limit` and `--full`) | Turns spent finding context again or redoing rejected approaches |
 | Local disk for the transcripts (only what wscontext reads), the search index and the code graph. By default, raw copies older than 180 days are removed locally | |
 
-wscontext makes no Claude calls of its own. Search by meaning, when added, runs
-locally; its packages and model take disk space.
+wscontext makes no Claude calls of its own.
 
 **Measured: no extra help was shown in a repository that already has claude-kit
 documents.** In stage 11 the same tasks ran with and without wscontext. The
@@ -226,5 +206,5 @@ limit set before the runs. No harm was shown.
 
 Whether wscontext helps in a repository without such documents was not measured.
 The other limits of this result: one repository, one developer, 14 tasks, one run of
-each. No automatic hint appeared in these runs. Details:
+each. Details:
 [roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-11--proof).

@@ -91,7 +91,8 @@ commit outside Claude Code.
 Use `!`, or ask Claude. Each has `--help`.
 
 - `ctx why <file>:<line>`: the reason, commits and sessions behind the code.
-- `ctx find <words>`: search past sessions and the commits linked to them.
+- `ctx find <words>`: search past sessions and the commits linked to them, by
+  words.
 - `ctx show <session-id>`: read one session.
 - `ctx map <file>`: [what else a change touches](#see-what-else-a-change-touches).
 - `ctx after`: [documents to check](#check-documents-after-a-change).
@@ -138,18 +139,6 @@ suggested file before you rely on it. `ctx map` takes files, not folders.
 The code graph updates itself. It reads imports and calls in Python, TypeScript,
 JavaScript and Rust.
 
-### The plan hint
-
-When Claude writes or edits a plan, it may get a short hint: up to 5 files that
-the plan does not name. A plan is a Markdown file written in plan mode, in Claude
-Code's `plans` folder, or with `plan` in its name.
-
-It blocks nothing and comes once per plan in a session (a continued session can
-get it again). [Settings](#settings) can turn it off.
-
-No hint comes if the plan names no files (documents aside), is not a Markdown
-file, the graph is not built yet, or no file matches strongly enough.
-
 ## Check documents after a change
 
 `ctx after` lists Markdown files to check:
@@ -163,8 +152,11 @@ Without a range, it looks at what you have not pushed or not committed. For this
 your branch must follow a remote branch.
 
 It lists documents that name a removed function, setting, option or file, then
-those naming a changed file. It skips changelogs, decision logs, roadmaps and
-archives, and can miss a document.
+those naming a changed file. It can miss a document.
+
+It skips changelogs, decision logs, roadmaps, archives and plans, and so does
+the commit notice. A plan has `plan` or `plans` as a word in its file or folder
+name: `build-plan-api.md`, `plans/api.md`, but not `explanation.md`.
 
 ### The commit notice
 
@@ -225,11 +217,10 @@ you turn sharing on.
 - **Commit messages:** the `AI-Session:` line, an ID only, goes out with your
   own `git push`.
 - **What Claude reads:** `ctx` answers, the
-  [first-prompt brief](#the-first-prompt-brief), the [plan hint](#the-plan-hint)
-  and the [commit notice](#the-commit-notice) join your conversation and
-  use a little Claude usage. wscontext makes no Claude calls.
-- **Downloads:** uv downloads Python and its packages, and
-  [search by meaning](#search-by-meaning) downloads its model.
+  [first-prompt brief](#the-first-prompt-brief) and the
+  [commit notice](#the-commit-notice) join your conversation and use a little
+  Claude usage. wscontext makes no Claude calls.
+- **Downloads:** uv downloads Python and its packages.
 
 ## Remove a session, or uninstall
 
@@ -279,17 +270,16 @@ deleted objects from Git at once.
 
 ### Remove the plugin
 
-If you added [search by meaning](#search-by-meaning), run `!ctx meaning remove`
-first; it says where the model is. Run `ctx uninstall` in **each** repository,
-close Claude Code, then **in a terminal**:
+Run `ctx uninstall` in **each** repository, close Claude Code, then **in a
+terminal**:
 
 ```bash
 claude plugin uninstall wscontext@wscontext
 claude plugin marketplace remove wscontext
 ```
 
-What stays: data you did not delete, committed files, uv's cache, the model until
-you delete it, and for a while Claude Code's copy of the plugin.
+What stays: data you did not delete, committed files, uv's cache, and for a while
+Claude Code's copy of the plugin.
 
 ### If you removed the plugin first
 
@@ -323,19 +313,6 @@ A background push cannot ask for a password. Use the SSH agent, a credential
 helper, or a terminal:
 `~/.claude/plugins/data/wscontext-wscontext/bin/ctx sync`.
 
-### Search by meaning
-
-`ctx find` matches words; this also matches meaning. Add it once for all
-repositories:
-
-```
-!ctx meaning add
-```
-
-It downloads up to 65 MB of packages and a 67 MB model, and survives updates.
-Systems: Mac (Apple silicon, macOS 14+), Linux (not Alpine). Windows: not tested.
-`!ctx meaning remove` removes it.
-
 ### Import past work
 
 `ctx import` previews this repository's earlier sessions, with commands to add or
@@ -357,7 +334,6 @@ lists sessions, `ctx rebuild` rebuilds the indexes.
 - `[capture] tool_result_max_chars`: cut long tool results (0: never).
 - `[retrieval] prompt_brief`: `false` disables the first-prompt brief.
 - `[graph] exclude`: paths the code graph skips.
-- `[graph] plan_hint`: `false` disables the [plan hint](#the-plan-hint).
 - `[graph] commit_notice`: `false` disables the [commit notice](#the-commit-notice).
 
 ## Update to a newer version
@@ -379,15 +355,14 @@ if a version needs anything else from you.
 - A link can be wrong after a thrown-away change, an aborted rebase or merge, or
   a conflict solved during `git am` or `cherry-pick`. `git reset --soft` or a very
   busy computer can lose a link.
-- A new or renamed file has little history, so `ctx map` and the hint say little
-  about it.
+- A new or renamed file has little history, so `ctx map` says little about it.
 - Only one developer has used wscontext, sharing included. It is not proven to
   help.
 
 ## Systems
 
-- Tested with 0.11.0: Mac (Apple silicon), Linux (ARM, Debian container).
-- Last tested with 0.7.0: Windows 11 (Intel).
+- Tested with 0.12.0: Mac (Apple silicon), Linux (ARM, Debian container).
+- Last tested with 0.7.0: Windows 11 (Intel). 0.12.0 is not tested on Windows.
 - Not tested: Mac (Intel), Windows (ARM).
 
 In a very large repository (32,000 commits), a commit is about 0.5 sec slower.
