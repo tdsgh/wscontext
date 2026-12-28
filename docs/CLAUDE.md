@@ -32,6 +32,9 @@ folder is in `.claude/rules/kit-docs-gate.md`.
 
 ## Archiving to hist/
 
+Ask the user at the end of each stage whether to archive its documents. Move
+nothing without a yes. After a no, wait until the user asks for it.
+
 Move a superseded stage document with `git mv docs/<file> docs/hist/<file>`,
 and its build plan with a plain move. Before moving, grep the repo for the
 filename and update every link to the `hist/` path in the same change.

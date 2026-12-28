@@ -125,9 +125,10 @@ second run without documents is needed.
    say. Record the result here and in the build plan.
 5. **Record.** Update `architecture.md` and append ADR entries for decisions taken
    during the build.
-6. **Archive.** When stage N+1 starts, `git mv` stage N's requirements into
-   `hist/`, move its build plan there too, and fix links (see
-   [CLAUDE.md](CLAUDE.md) § Archiving).
+6. **Archive.** At the end of the stage, ask the user whether to archive its
+   documents. On a yes, `git mv` the requirements into `hist/`, move the build
+   plan there too, and fix links (see [CLAUDE.md](CLAUDE.md) § Archiving). On a
+   no, they stay until the user asks for it.
 
 Stage 12 is a test, so it needs no separate description: its build plan is enough.
 
