@@ -2126,6 +2126,9 @@ numbers are in [roadmap.md](roadmap.md#result-2026-12-28).
 **Guardrail.** Do not read this as "the documents alone would have missed these
 additions": no run without wscontext was made.
 
+Superseded in part by ADR-115: the planning step of claude-kit names no
+wscontext. wscontext brings the search and the check.
+
 ### ADR-112 — The plan hint is removed
 
 **Decision.** wscontext has no plan hint. No hook makes Claude wait after it
@@ -2192,3 +2195,80 @@ ADR-103.
 - There is no setting for it.
 
 **Reasoning.** [design-rationale.md § Why plans count as documents about the past](design-rationale.md#why-plans-count-as-documents-about-the-past)
+
+### ADR-115 — wscontext extends claude-kit through one hidden skill
+
+**Decision.** claude-kit has four fixed moments, `before-plan`, `plan-ready`,
+`before-docs` and `after-docs`, and asks every skill whose name, without the
+plugin's prefix, is `kit-extension`. It names no extension. wscontext brings one
+such skill for all moments (skills/kit-extension/SKILL.md). This replaces the
+part of ADR-111 that puts the step into the kit.
+
+**Implications.**
+- The kit finds an extension by its name, not by its description.
+- The kit names neither wscontext nor `ctx`. The checks of stage 10 are part of
+  wscontext.
+- The skill is hidden from the `/` menu. Every session pays for one description
+  of at most 300 characters, also without the kit.
+- An answer is `nothing to say`, `failed: <reason>`, or parts that the kit writes
+  into the plan (skills/kit-extension/answer.md). The extension changes no file.
+- The extension decides that a plan was already checked. A check that failed does
+  not count as done.
+- A failed check is noted in the section "From the past" of the plan, so it
+  differs from "nothing found". When `ctx dev ready` itself fails, only the final
+  message names it.
+- Both new versions are needed. With claude-kit 0.5.0 and wscontext 0.12.0 or
+  older, a plan is written without the checks.
+
+**Guardrail.** Do not rename the skill, and do not name wscontext in the kit.
+
+### ADR-116 — The check against the past runs in an agent of its own
+
+**Decision.** The search before a plan is written and the check of a finished
+plan each run in a separate `general-purpose` agent. The session that wrote the
+plan does not check its own work.
+
+**Implications.**
+- The skill runs in the session. It asks whether wscontext is ready before it
+  starts an agent, so a clone that is not set up pays for none.
+- The answers of `ctx` stay out of the conversation of the session.
+- `before-docs` and `after-docs` run no agent.
+- claude-kit no longer has the rule that its optional checks never run in an
+  agent.
+- The agent is told to change no file. No Claude Code setting enforces it.
+
+**Guardrail.** Do not move the search into the session, and do not add the
+session's view of the plan to the agent's prompt.
+
+### ADR-117 — `ctx dev ready` and `ctx after --from` serve the extension
+
+**Decision.** `ctx dev ready` says whether wscontext may be asked in a clone.
+`ctx after --from <commit>` lists the documents for everything since a commit,
+changes that are not committed too. Neither is in the help.
+
+**Implications.**
+- They take the place of the script that claude-kit had, and of its temporary
+  commit.
+- `ctx dev ready` writes nothing and is not logged. Outside Git it says `off`. A
+  repository that Git cannot read is a failure (src/wscontext/cli/main.py:185-192).
+- `--from` adds a hash of each listed document. The report uses it to tell which
+  documents were corrected.
+- `--from` counts as `after` in the statistics.
+- `--f` is no longer a short form of `--full` on `ctx after`.
+- `ctx --help` and `ctx after --help` do not change.
+
+### ADR-118 — The report on build plans reads stored sessions, and shows what it cannot tell as unknown
+
+**Decision.** `ctx dev stats plans` is built from the stored sessions and the plan
+files alone. What it cannot tell is `unknown`, never 0.
+
+**Implications.**
+- Nothing new is recorded in the background. It uses no model and writes nothing
+  in the repositories that it reports on.
+- `--repo PATH`, given once or more, names other repositories. No repository name
+  is kept in a file.
+- The form of the section "From the past" is shared by
+  skills/kit-extension/answer.md and src/wscontext/stats/plans.py. Change them
+  together.
+- It shows what was suggested and what was accepted. It does not say whether a
+  plan became better, or what a check missed.

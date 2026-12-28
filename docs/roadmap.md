@@ -55,13 +55,13 @@ And for everything that is shown or added:
 
 ## The new pipeline
 
-| Step | Today | With the new pipeline | Stage |
+| Step | Before stage 14 | With the new pipeline | Stage |
 |---|---|---|---|
-| Decide what to build | The user names a roadmap stage, or describes a feature | Related past decisions are listed before the description is written | 15, only if 14 helps |
-| Description → plan | Claude reads the documents and the code | Claude also searches the past for each capability of the description | 14 |
-| Plan is ready: files | The kit asks `ctx map` for files the plan may miss | The same result. The check moves to wscontext | Built in stage 10, moves in 14 |
-| Plan is ready: decisions | Nothing | Claude checks the plan against the past: does it contradict a decision, or repeat something rejected? | 14 |
-| Plan is refreshed | Nothing | Additions go into the plan. Conflicts and real gaps become open questions for the user | 14 |
+| Decide what to build | The user names a roadmap stage, or describes a feature | Related past decisions are listed before the description is written | 15, not decided |
+| Description → plan | Claude reads the documents and the code | Claude also searches the past for each capability of the description | 14, done |
+| Plan is ready: files | The kit asks `ctx map` for files the plan may miss | The same result. The check is part of wscontext | Built in stage 10, moved in 14 |
+| Plan is ready: decisions | Nothing | Claude checks the plan against the past: does it contradict a decision, or repeat something rejected? | 14, done |
+| Plan is refreshed | Nothing | Additions go into the plan. Conflicts and real gaps become open questions for the user | 14, done |
 
 ## How we measure
 
@@ -121,8 +121,8 @@ second run without documents is needed.
 |---|---|---|---|---|
 | 12 | Replay | An answer: would past context have made past plans better? | Local test only | Done: passed |
 | 13 | Clean-up | The parts that failed are fixed or removed | wscontext 0.12.0 | Done |
-| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 and wscontext 0.13.0 | Next |
-| 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit and wscontext | Only if real use of 14 shows that it helps |
+| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 and wscontext 0.13.0 | Done |
+| 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit and wscontext | Waits for the user's decision, from real use of 14 |
 
 ## The loop for every stage
 
@@ -261,8 +261,9 @@ The free check of the commit notice. The limit was 90% in each repository.
 
 ## Stage 14 — Planning with the past
 
-claude-kit gets a planning step. Today it has a template for a build plan, but no
-command that writes one.
+claude-kit gets a planning step. Before this stage it had a template for a build
+plan, but no command that writes one. **Done, 2026-12-28** ([Result](#result-1),
+→ ADR-115 to ADR-118 in [adr.md](adr.md)).
 
 **Requirements:** [wscontext-phase-14.md](wscontext-phase-14.md), reviewed 2026-12-28.
 
@@ -283,9 +284,51 @@ command that writes one.
 **Gate:** functional tests only: the free tests of both repositories, and five small
 runs with Claude. The additions are not measured again.
 
+### Result
+
+**Done, 2026-12-28.**
+
+**The free gate passed:** 1798 tests on macOS and on Linux, all free acceptance
+scripts, and five repeats of 353 timing-sensitive tests. The check that claude-kit
+names neither wscontext nor `ctx` passed once the kit's README was rewritten.
+
+**The trial before the build passed.** In a session with Sonnet ($0.21) and one
+with Opus ($0.41), a test extension was asked at all four moments, once each, and
+every answer arrived before the next step.
+
+**The five runs passed,** with Sonnet, on 2026-12-28.
+
+| Run | What was tried | Result | Cost |
+|---|---|---|---|
+| 1 | Writing a plan, claude-kit alone | Passed | $0.16 |
+| 2 | Writing a plan, with a past in wscontext | Passed, then repeated: 2 entries, both applied. The check of the finished plan found nothing new | $0.45, repeat $0.43 |
+| 3 | Writing a plan, repository not set up | Passed | $0.18 |
+| 4 | Writing a plan, `ctx` fails | Passed: three checks noted as failed | $0.33 |
+| 5 | Running a Draft that was written without the command | Passed: 1 entry, asked. 1 document listed and corrected | $0.61 |
+
+All paid runs of the stage, with the trial and the repeat: $2.78.
+
+**What must be said with the result:**
+
+- The first run 2 passed its judge but had a defect that the judge missed. The
+  section of the first search reached the plan late. So entries were repeated,
+  and their count was wrong. The texts and the judge were corrected, and the
+  repeat passed.
+- In the small repository of run 2, its two agents cost about $0.25 together. This
+  says nothing about the price in a real repository.
+
+**Not measured:**
+
+- How much the checks help in real work.
+- The price of the search before writing, in real use.
+- Windows.
+
 ## Stage 15 — Starting with the past
 
 Before a description is written, Claude lists related past decisions.
+
+**Status:** not decided. The user decides with the report on build plans
+(`ctx dev stats plans`). It needs one more moment in claude-kit.
 
 **Why it comes last:** the first prompts of past features say little, mostly "start
 stage 9". The request is in the roadmap section they point to. So Claude has to
