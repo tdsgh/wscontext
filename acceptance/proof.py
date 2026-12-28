@@ -70,7 +70,6 @@ from wscontext.adapters.base import ToolUse
 from wscontext.adapters.claude_home import projects_dir
 from wscontext.capture.kinds import ctx_invocations
 from wscontext.graph.documents import gone
-from wscontext.index import build as index
 from wscontext.store.paths import StorePaths
 
 PROOF = ROOT / "eval" / "proof"
@@ -218,10 +217,6 @@ def loaded_plugins(acc: Acc, repo: Path) -> dict[str, Path | None]:
     return found
 
 
-def meaning_installed(plugin: Plugin) -> bool:
-    return (plugin.data / "meaning").exists()
-
-
 # --- a copy --------------------------------------------------------------------------------------
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -300,11 +295,7 @@ def prepare(acc: Acc, project: Project, task: Task, setup: str, repo: Path) -> s
         environment(acc, project, repo)
     if setup != "documents":
         # the session pays for its work, not for the first build
-        if meaning_installed(acc.plugin):  # only --check gets here: the word index, as a paid run will have it
-            acc.ctx(repo, "rebuild", "--graph")
-            check(not index.rebuild(StorePaths.resolve(repo))["locked"], "the index of the copy is locked")
-        else:
-            acc.ctx(repo, "rebuild")
+        acc.ctx(repo, "rebuild")
     found = later_than(acc, task, repo) + wrong_setup(acc, setup, repo)
     check(not found, f"{task.id}, {setup}: {'; '.join(found)}")
     return acc.git(repo, "rev-parse", "HEAD")
@@ -641,8 +632,6 @@ class Runner:
                 no.append(f"the model was {facts['model']}")
             if wrong := wrong_plugins(row["setup"], facts["plugins"]):
                 no.append(wrong)
-        if meaning_installed(acc.plugin):
-            no.append("search by meaning is installed")
         if row["setup"] == "documents":
             if acc.store(repo).exists():
                 no.append("wscontext ran in the setup without it")
@@ -821,8 +810,6 @@ def plan_runs(tasks: list[Task], setups: list[str], numbers: list[int]) -> list[
 
 
 def play(runner: Runner, runs: list[tuple[Task, int, list[str]]], again: bool) -> int:
-    check(not meaning_installed(runner.acc.plugin), "search by meaning is installed; a paid run needs it removed "
-          "(`ctx meaning remove`)")
     runner.stopped = False
     try:
         complete = all([runner.group(task, n, setups, again) for task, n, setups in runs])
@@ -986,8 +973,6 @@ def check_all(acc: Acc, project: Project, tasks: list[Task]) -> int:
             for w in wrong:
                 print("       " + w.replace("\n", "\n       "), flush=True)
             red += bool(wrong)
-    if meaning_installed(acc.plugin):
-        print("NOTE search by meaning is installed: everything else was checked, and a paid run is refused until it is removed")
     print(f"\n{len(jobs) - red} of {len(jobs)} copies are as they should be; no session was started")
     return 1 if red else 0
 

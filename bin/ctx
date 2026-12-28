@@ -19,7 +19,8 @@ stamp
 if ! fresh; then
   command -v uv >/dev/null 2>&1 || { [ -n "$hook" ] && exit 0; say "uv is not installed (https://docs.astral.sh/uv/)"; exit 1; }
   if [ -n "$hook" ]; then
-    (build </dev/null >/dev/null 2>&1 &)
+    # redirected outside the parentheses: dash would keep the caller's output open in the build
+    (build &) </dev/null >/dev/null 2>&1
     # the build may be replacing this environment, so its exit code and errors do not count
     [ -x "$v/$b" ] && "$v/$b" --plugin-root "$r" --plugin-data "$d" "$@" 2>/dev/null
     exit 0

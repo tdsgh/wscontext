@@ -9,8 +9,7 @@ folder, HOME, CLAUDE_CONFIG_DIR, Git config and plugin data folder, and its own 
 tree. `share_both_ways` has two of each, one for each clone.
 
 The 0.7.0 code is `git archive` of the tag `v0.7.0`. Where it makes decision records, the stand-in
-`claude` of `stage4.py` answers the distiller. `meaning_add_remove` copies the search model from
-the account's Hugging Face cache and reports SKIP without it; nothing downloads a model.
+`claude` of `stage4.py` answers the distiller.
 """
 
 import argparse
@@ -31,9 +30,8 @@ from stage2 import doctor_item, hook, push_session, set_config, shared_repo
 from stage3 import write
 from stage4 import Skip, decisions, distill_log, distill_now, fake_claude, new_repo, run_session, tag, transcript
 from stage4_sync import new_sid, read_json, wait_history, wait_remote
-from stage5 import (MODEL_DIR, ROOT, Box, Scenario, copy_tree, export_commit, guard, make_box, next_version,
-                    own_processes, plugin_version, real_config_dirs, real_home, run_one, select, set_version,
-                    settle, uv_dirs)
+from stage5 import (ROOT, Box, Scenario, copy_tree, export_commit, guard, make_box, own_processes,
+                    plugin_version, real_config_dirs, run_one, select, settle, uv_dirs)
 
 OLD_TAG = "v0.7.0"
 MAX_INSTALL_MB = 20
@@ -360,67 +358,6 @@ def plain_find(acc: Box) -> str:
     return f"a normal install of {size:.1f} MB answered ctx find by words, with no word about meaning"
 
 
-def meaning_add_remove(acc: Box) -> str:
-    sys.path.insert(0, str(ROOT / "src"))
-    from wscontext.index import embed
-
-    if not embed.runtime_supported():
-        raise Skip("search by meaning does not work on this system")
-    model = real_home() / MODEL_DIR / "snapshots"
-    if not model.is_dir():
-        raise Skip(f"the search model is not in {model.parent}; nothing was downloaded")
-    shutil.copytree(model, acc.home / MODEL_DIR / "snapshots")  # the files the links point to
-    if (model.parent / "trees").is_dir():  # the file list `add` reads when it may not ask the network
-        shutil.copytree(model.parent / "trees", acc.home / MODEL_DIR / "trees")
-    acc.build_env()
-    repo = new_repo(acc, "meaning")
-    target = new_sid("ma")
-    run_session(acc, repo, target, CACHED_QUERIES, "Cached the query results.")
-    for text in OTHER_PROMPTS:
-        run_session(acc, repo, new_sid("ma"), text)
-    settle(acc, repo)
-
-    def by_meaning() -> bool:
-        def prepared() -> dict | None:  # one search embeds only what its time budget allows, then says so
-            doc = acc.ctx_json(repo, "find", *PARAPHRASE.split())
-            return None if "meaning-partial" in doc["flags"] else doc
-
-        doc = wait_for(prepared, "search by meaning to cover every entry", 120)
-        check("meaning-off" not in doc["flags"], f"search by meaning is off: {doc['note']}")
-        return any(r["type"] == "session" and r["id"] == target and r.get("by_meaning")
-                   for r in doc["results"][:3])
-
-    def plain(when: str) -> None:
-        check(not has_runtime(acc) and not (acc.plugin.data / "meaning").exists(), f"{when}: the packages are there")
-        doc = acc.ctx_json(repo, "find", *PARAPHRASE.split())
-        check(not any(r.get("id") == target for r in doc["results"] if r["type"] == "session")
-              and not any(f.startswith("meaning") for f in doc["flags"]),
-              f"{when}: the paraphrase is answered as with meaning: {json.dumps(doc)[:400]}")
-
-    plain("before add")
-    said = output(acc.ctx(repo, "meaning", "add"))
-    check("is installed" in said and has_runtime(acc), f"ctx meaning add: {said[-400:]}")
-    added = venv_size(acc)
-    check(by_meaning(), "after add, the paraphrase does not find the session")
-
-    # an update: another version of the plugin, the same data folder
-    stamp = acc.plugin.data / "venv" / ".lock-hash"
-    before = stamp.read_text()
-    set_version(acc.plugin.root, next_version(plugin_version(acc.plugin.root)))
-    acc.ctx(repo, "sessions")  # builds the environment, and uv says so
-    check(stamp.read_text() != before, "the update did not build the environment again, so this proved nothing")
-    check(has_runtime(acc) and by_meaning(), "the update removed search by meaning")
-
-    said = output(acc.ctx(repo, "meaning", "remove"))
-    check("not installed" in said, f"ctx meaning remove: {said[-400:]}")
-    plain("after remove")
-    removed = venv_size(acc)
-    check(removed < MAX_INSTALL_MB, f"after remove the install is {removed:.1f} MB")
-    check((acc.home / MODEL_DIR / "snapshots").is_dir(), "remove deleted the model")
-    return (f"add, an update that kept it, a paraphrase found by meaning, remove: {added:.0f} MB with it, "
-            f"{removed:.1f} MB after")
-
-
 def on_terminal(acc: Box, repo: Path, keys: bytes) -> str:
     """`ctx init` with a terminal as standard input, on which `keys` are typed."""
     import pty
@@ -530,7 +467,6 @@ SCENARIOS = [
     Scenario("share_both_ways", share_both_ways, False, f"one clone on {OLD_TAG}, one updated: records arrive in both directions (§13)"),
     Scenario("two_sessions_one_commit", two_sessions_one_commit, False, "only the session that commits, or edited the file, is linked (§15)"),
     Scenario("plain_find", plain_find, False, f"a normal install is under {MAX_INSTALL_MB} MB and answers without a word about meaning (§15)"),
-    Scenario("meaning_add_remove", meaning_add_remove, False, "add, update, search, remove (§5)"),
     Scenario("init_question", init_question, False, "the question about past sessions, with and without a terminal (§7)"),
     Scenario("unknown_kind", unknown_kind, False, "an invented transcript entry warns (§11, §15)"),
 ]

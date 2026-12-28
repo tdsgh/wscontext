@@ -86,9 +86,9 @@ def test_skills_state_how_far_to_trust_results_and_order_no_ctx_call():
     assert "Never answer for the user" in (ROOT / "skills" / "init" / "SKILL.md").read_text()
 
 
-def test_plugin_version_is_0_11_0():
-    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.11.0"
-    assert 'version = "0.11.0"' in (ROOT / "pyproject.toml").read_text()
+def test_plugin_version_is_0_12_0():
+    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.12.0"
+    assert 'version = "0.12.0"' in (ROOT / "pyproject.toml").read_text()
 
 
 def test_skill_text_covers_the_graph_commands():
@@ -146,7 +146,7 @@ def launcher(tmp_path: Path, monkeypatch):
     def run(*args: str, path: str | None = None):
         env = {**os.environ, **({"PATH": path} if path else {})}
         return subprocess.run([*script_command(root / "bin" / "ctx"), *args], capture_output=True, text=True,
-                              env=env, cwd=tmp_path)
+                              env=env, cwd=tmp_path, timeout=60)
 
     return root, tmp_path / "data", run, tmp_path / "uv.log"
 
@@ -329,17 +329,19 @@ def building(outdated, launcher):
     data = launcher[1]
     hold = log.with_suffix(".hold")
     hold.touch()
-    out = ctx("hook", "Stop")  # waiting for the held build would block this call for ever
-    assert (out.returncode, out.stderr) == (0, "")
-    program = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
-    _wait(lambda: len(builds()) == 2 and "No module" in program.read_text())
 
     def finish():
         hold.unlink(missing_ok=True)
         _wait(lambda: not (data / "lock").exists())
 
-    yield finish
-    finish()
+    try:
+        out = ctx("hook", "Stop")  # waiting for the held build would run into the time limit
+        assert (out.returncode, out.stderr) == (0, "")
+        program = data / "venv" / (os.environ.get("FAKE_UV_CTX") or "bin/ctx")
+        _wait(lambda: len(builds()) == 2 and "No module" in program.read_text())
+        yield finish
+    finally:
+        finish()
 
 
 def test_a_hook_during_a_build_exits_0_and_does_not_wait(outdated, building):
@@ -416,7 +418,7 @@ def test_an_update_from_search_by_meaning_builds_once_and_no_hook_waits(launcher
     hold = log.with_suffix(".hold")
     hold.touch()
     try:
-        out = run("--plugin-data", str(data), "hook", "Stop")  # the held build would block it for ever
+        out = run("--plugin-data", str(data), "hook", "Stop")  # waiting for the held build would run into the time limit
         assert (out.returncode, out.stderr) == (0, "")
         _wait(lambda: len(log.read_text().splitlines()) == 2)
     finally:

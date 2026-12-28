@@ -24,13 +24,10 @@ began=$(date +%s)
 bin/ctx --plugin-root "$PWD" --plugin-data "$data" --help >/dev/null 2>&1 || :
 [ -x "$data/venv/bin/ctx" ] || { echo "FAIL: the plugin environment was not built"; exit 1; }
 echo "plugin environment built in $(($(date +%s) - began))s"
-# two stage-4 scenarios need search by meaning; without a network they report SKIP
-bin/ctx --plugin-root "$PWD" --plugin-data "$data" meaning add ||
-  echo "note: search by meaning was not added"
 
 # the scripts are independent, each in its own temporary folder, and mostly wait: run them side by side
 logs=$(mktemp -d)
-all="stage1 stage2 stage3 stage4 stage4_sync stage5 stage6 stage7 stage8 graph_rust import_past"
+all="stage1 stage2 stage3 stage4_sync stage5 stage6 stage7 stage8 graph_rust import_past"
 run_script() {
   began=$(date +%s); rc=0
   name=$1
@@ -58,5 +55,9 @@ done
 run_script stage9 || failed="$failed stage9"
 echo "--- stage9.py --no-claude"
 cat "$logs/stage9.log"
+# it runs on its own too: one of its scenarios needs a commit notice within its time budget
+run_script stage13 || failed="$failed stage13"
+echo "--- stage13.py --no-claude"
+cat "$logs/stage13.log"
 echo "acceptance scripts failed:${failed:- none}"
 [ -z "$failed" ]

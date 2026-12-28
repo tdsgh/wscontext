@@ -365,11 +365,10 @@ def test_a_stopped_start_pays_for_no_ended_session_twice_and_does_not_count_an_i
     assert "not counted" in proof.report(proof.load(folder)[1], runner.results.all(), 2)
 
 
-def test_no_paid_run_starts_while_search_by_meaning_is_installed(runner, folder):
+def test_the_marker_of_search_by_meaning_stops_no_run(runner, folder):
     (runner.acc.plugin.data / "meaning").write_text("")
-    with pytest.raises(Fail, match="search by meaning is installed"):
-        play(runner, folder)
-    assert runner.acc.calls == [] and runner.results.all() == []
+    (row,) = play(runner, folder, setups=("wscontext",))
+    assert row["not_counted"] == [] and runner.acc.calls
 
 
 def test_a_stopped_script_kills_its_sessions_and_starts_no_other(runner, folder, tmp_path):

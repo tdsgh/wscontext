@@ -14,8 +14,8 @@ The 0.9.0 code is `git archive` of the tag `v0.9.0`. Which code a scenario runs 
 files, not by its version number: this tree may still hold 0.9.0.
 
 `update_keeps_data` does not make real vectors of search by meaning, which needs the model. It puts
-rows of the form the index uses into the `vectors` table of the 0.9.0 index, one for each indexed
-exchange, and checks that they are the same after the update.
+rows of the form 0.11.0 used into the `vectors` table of the 0.9.0 index, one for each indexed
+exchange, and checks that the update, which removes search by meaning, drops them.
 """
 
 import argparse
@@ -185,12 +185,20 @@ def index_rows(acc: Box, repo: Path, sql: str) -> list[tuple]:
 
 
 def add_vectors(acc: Box, repo: Path) -> None:
-    """One vector row for each indexed exchange, in the form `embed.embed_missing` writes."""
+    """One vector row for each indexed exchange and the `embedder` row, in the form search by
+    meaning wrote them up to 0.11.0."""
     with closing(sqlite3.connect(acc.store(repo) / "index" / "history.db")) as conn, conn:
         rows = conn.execute("SELECT rowid, kind, ref, prompt FROM docs_fts WHERE kind = 'session'").fetchall()
         conn.executemany("INSERT INTO vectors VALUES(?, 0, ?, ?, ?, ?)",
                          [(docid, kind, ref, hashlib.sha256(prompt.encode()).hexdigest(),
                            struct.pack("<4f", docid, 0.5, 0.25, 0.125)) for docid, kind, ref, prompt in rows])
+        conn.execute("INSERT OR REPLACE INTO meta VALUES('embedder', '{\"model\": \"BAAI/bge-small-en-v1.5\"}')")
+
+
+def left_of_meaning(acc: Box, repo: Path) -> list[tuple]:
+    """What the search index still holds of search by meaning."""
+    return index_rows(acc, repo, "SELECT name FROM sqlite_master WHERE name = 'vectors' "
+                                 "UNION ALL SELECT key FROM meta WHERE key = 'embedder'")
 
 
 def history_tree(acc: Box, repo: Path) -> set[str]:
@@ -347,10 +355,10 @@ def update_keeps_data(acc: Box) -> str:
     for key in before:
         check(before[key] == after[key], f"after the update the {key} differ: {before[key]} -> {after[key]}")
     check(history == history_tree(acc, repo), f"the history files differ: {history ^ history_tree(acc, repo)}")
-    now = index_rows(acc, repo, vectors_of)
-    check(now == vectors, f"the vector rows differ: {len(vectors)} before, {len(now)} after: {now[:4]}")
-    return (f"store made by {OLD_TAG} code: {shown(before)}, {len(history)} history files and {len(vectors)} vector "
-            "rows, the same after the update; the first command, ctx why, gave the reasons of the old commits")
+    check(not left_of_meaning(acc, repo), f"the index still holds {left_of_meaning(acc, repo)} of search by meaning")
+    return (f"store made by {OLD_TAG} code: {shown(before)} and {len(history)} history files, the same after the "
+            f"update; the {len(vectors)} vector rows are gone; the first command, ctx why, gave the reasons of the "
+            "old commits")
 
 
 def share_both_ways(acc: Box) -> str:
