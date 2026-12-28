@@ -11,6 +11,8 @@ import pytest
 from conftest import script_command, sh_path
 from packaging.markers import Marker
 
+from wscontext.cli import main as ctx_main
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]
 WINDOWS = os.name == "nt"
@@ -56,6 +58,74 @@ def test_skills_state_their_triggers():
         assert front and front[1] == name and front[2].startswith("Use ")
 
 
+EXTENSION = ROOT / "skills" / "kit-extension"
+MOMENTS = ("before-plan", "plan-ready", "before-docs", "after-docs")
+
+
+def test_the_extension_of_claude_kit_is_hidden_and_names_its_moments():
+    text = (EXTENSION / "SKILL.md").read_text(encoding="utf-8")
+    front = re.match(r"---\nname: (\S+)\ndescription: (.+)\nuser-invocable: false\n---\n", text)
+    # claude-kit finds an extension by this name
+    assert front and front[1] == "kit-extension"
+    assert front[2].startswith("Use ") and len(front[2]) <= 300  # every session pays for it
+    assert "Never use it on its own" in front[2]
+    for moment in MOMENTS:
+        assert moment in front[2] and f"`{moment}`" in text[front.end():], moment
+
+
+def test_the_extension_asks_first_whether_wscontext_is_ready():
+    text = (EXTENSION / "SKILL.md").read_text(encoding="utf-8")
+    commands = re.findall(r"`ctx ([^`]+)`", text)
+    assert commands == ["dev ready", "after --from <start>"]
+    assert text.index("`ctx dev ready`") < text.index("`general-purpose`")
+    # an agent gets a path that Claude Code fills in only in the text of the skill itself
+    named = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/(\S+\.md)", text)
+    assert sorted(named) == ["skills/kit-extension/before-plan.md", "skills/kit-extension/plan-ready.md"]
+    for path in named:
+        body = (ROOT / path).read_text(encoding="utf-8")
+        assert "`answer.md` in the folder of this file" in body and "CLAUDE_PLUGIN_ROOT" not in body
+
+
+def test_the_extension_names_only_commands_that_exist_and_read():
+    files = sorted(EXTENSION.iterdir())
+    assert [f.name for f in files] == ["SKILL.md", "answer.md", "before-plan.md", "plan-ready.md"]
+    known = {*ctx_main.COMMANDS, *(f"dev {name}" for name in ctx_main.DEV)}
+    named = {name for f in files
+             for name in re.findall(r"\bctx ((?:dev )?[a-z][a-z-]*)", f.read_text(encoding="utf-8"))}
+    assert named <= known
+    assert named == {"dev ready", "after", "find", "show", "why", "map"}  # none of them writes
+
+
+def test_the_example_answer_has_every_line_of_the_form():
+    text = (EXTENSION / "answer.md").read_text(encoding="utf-8")
+    form, example = text.split("## Example", 1)
+    parts = [example.index(f"**{part}**\n") for part in ("Sections", "Changes", "Questions")]
+    assert parts == sorted(parts)
+    past, files = re.findall(r"^```markdown\n(.*?)^```$", example, re.M | re.S)
+    head, *entries = re.split(r"^### ", past, flags=re.M)
+    assert re.match(r"## From the past\n\nwscontext \d+\.\d+\.\d+, \d{4}-\d\d-\d\d\n\n", head)
+    line = re.compile(r"^- \*\*([^*]+):\*\* (.+)$", re.M)
+    checks = ["Search before writing", "Check of the plan", "Check of the files"]
+    fields = ["Kind", "For", "Found", "Source", "Quote", "Changes", "In a document", "Outcome"]
+    assert [name for name, _ in line.findall(head)] == checks
+    # the table that explains the lines names the same ones, in the same order
+    assert [n for n in re.findall(r"^\| \*\*([^*]+)\*\* \|", form, re.M)] == checks + fields
+    assert f"**Check of the plan:** {len(entries)} entries" in head
+    for number, entry in enumerate(entries, 1):
+        values = dict(line.findall(entry))
+        assert entry.startswith(f"P{number}. ") and list(values) == fields
+        assert values["Kind"] in ("conflict", "rejected", "fact", "question")
+        assert values["Outcome"] == "open"
+        assert re.fullmatch(r"\d{4}-\d\d-\d\d, (session|commit) `[0-9a-f-]+`", values["Source"])
+        # a fact for a step comes as a change, and what the user decides as a question
+        part = {"a step": example[parts[1]:parts[2]], "the user": example[parts[2]:]}[values["For"]]
+        assert f"- P{number}" in part
+    added, not_affected = map(int, re.search(r"(\d+) added, (\d+) not affected", head).groups())
+    assert files.startswith("## Files not affected\n")
+    assert len(re.findall(r"^- `", files, re.M)) == not_affected
+    assert example.count("(suggested by the check)") == added
+
+
 def test_skill_text_covers_search_and_the_one_screen():
     ctx = (ROOT / "skills" / "ctx" / "SKILL.md").read_text()
     description = re.search(r"^description: (.+)$", ctx, re.M)[1]
@@ -86,9 +156,10 @@ def test_skills_state_how_far_to_trust_results_and_order_no_ctx_call():
     assert "Never answer for the user" in (ROOT / "skills" / "init" / "SKILL.md").read_text()
 
 
-def test_plugin_version_is_0_12_0():
-    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.12.0"
-    assert 'version = "0.12.0"' in (ROOT / "pyproject.toml").read_text()
+def test_plugin_version_is_0_13_0():
+    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == "0.13.0"
+    assert 'version = "0.13.0"' in (ROOT / "pyproject.toml").read_text()
+    assert _lock()["wscontext"]["version"] == "0.13.0"
 
 
 def test_skill_text_covers_the_graph_commands():
