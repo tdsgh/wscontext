@@ -78,17 +78,33 @@ class ToolUse:
     """One tool call with its result, whole. For building records, never rendered.
 
     timestamp is the result line's, else the call line's; started is the call line's. failed: the
-    result is an error, a refused call included."""
+    result is an error, a refused call included. agent_id: the subagent that the call started."""
     name: str
     input: dict
     result: str | None
     timestamp: str | None
     started: str | None = None
     failed: bool = False
+    agent_id: str | None = None
+
+
+@dataclass
+class SkillUse:
+    """One start of a skill, by Claude or typed as `/name`. For building records, never rendered.
+
+    name has no leading slash. text: what Claude was told, its arguments filled in; "" when the
+    transcript does not hold it."""
+    name: str
+    args: str
+    text: str
+    timestamp: str | None
+    typed: bool
 
 
 class TranscriptAdapter(Protocol):
     def user_words(self, path: Path) -> list[UserWords]: ...
+
+    def skill_uses(self, path: Path) -> list[SkillUse]: ...
 
     def detect(self, lines: Sequence[str]) -> bool: ...
 

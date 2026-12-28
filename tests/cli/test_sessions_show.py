@@ -400,6 +400,25 @@ def test_show_reads_a_pruned_session_from_the_history_branch(world, capsys):
         "add a retry to the fetcher", "now add a test"]
 
 
+def test_a_stored_copy_comes_from_raw_or_else_from_the_history_branch(world):
+    from wscontext.cli.data import session_copy
+    main = world.store.raw / "sessions" / "2026-01-01-sess-one.jsonl"
+    _capture_subagents(world, "sess-one", sub9=FIXTURES / "transcripts" / "subagent.jsonl")
+    agent = world.store.raw / "subagents" / "sess-one" / "sub9.jsonl"
+    commit_paths(world.store, [main, agent], "copies")
+    for name, path in ((None, main), ("sub9", agent)):
+        data = path.read_bytes()
+        with session_copy(world.store, "sess-one", name) as copy:
+            assert copy == path
+        path.unlink()
+        with session_copy(world.store, "sess-one", name) as copy:
+            assert copy != path and copy.read_bytes() == data
+        assert not copy.exists() and not path.exists()  # nothing is put back
+    for sid, name in (("sess-none", None), ("sess-one", "nope"), ("sess-one", "../sess-one")):
+        with session_copy(world.store, sid, name) as copy:
+            assert copy is None
+
+
 @pytest.mark.parametrize("command", ["sessions", "dev stats"])
 def test_history_commands_move_a_stage_1_branch_first(world, capsys, command):
     from conftest import run_git

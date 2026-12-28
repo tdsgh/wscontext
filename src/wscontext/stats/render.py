@@ -233,3 +233,93 @@ def session_blocks(d: dict, calls: list[dict], first: str | None, volume: dict) 
     summary = {k: v for k, v in d.items() if k != "turns"}
     return [_block(d["session_id"], "session statistics", body, {**summary, "first_tool": first, "volume": volume}),
             turns, queries]
+
+
+def _known(value: object, unit: str = "") -> str:
+    return "unknown" if value is None else f"{value}{unit}"
+
+
+def _total(s: dict, of: str = "plan") -> str:
+    """A sum, with how many it leaves out because they cannot be told."""
+    if s["total"] is None or not s["unknown"]:
+        return _known(s["total"])
+    return f"{s['total']} (unknown for {s['unknown']} {of}{'s' * (s['unknown'] != 1)})"
+
+
+def _tokens(tokens: dict[str, int] | None) -> str:
+    return f"{sum(tokens.values()):,} tokens ({counts(tokens)})" if tokens else "tokens unknown"
+
+
+def _check_line(c: dict | None) -> str:
+    if c is None or c["status"] is None:
+        return "unknown"
+    return c["status"] + (f" ({c['found']})" if c["found"] else "") + (f": {c['reason']}" if c["reason"] else "")
+
+
+def _plan_block(p: dict) -> Block:
+    commands = [f"{s['command']} {(s['at'] or 'at an unknown time')[:16]}: `{s['show']}`" for s in p["sessions"]]
+    if p["kit"] == "older":
+        body = ["claude-kit before its checks: nothing can be told", *commands]
+        return Block("plan", p["plan"] or "unknown", p["title"] or "", (p["last_used"] or "")[:10] or None,
+                     [f"repository: {p['repository']}", *body], [], p)
+    where = {"file": f"file {p['text_at']}", "git": f"`git show {p['text_at']}`",
+             "session": "the sessions below"}.get(p["text_from"], "not found")
+    kit = {"stage 10": "with the checks of stage 10", "moments": "with moments"}.get(p["kit"], "unknown")
+    body = [f"repository: {p['repository']}; text: {where}",
+            f"wscontext: {', '.join(p['versions'] or ['unknown'])}; "
+            f"kit: {kit}",
+            "moments: " + "; ".join(f"{m} {_known(s)}" for m, s in p["moments"].items())]
+    if any(p["checks"].values()):
+        body.append("checks: " + "; ".join(f"{n} {_check_line(c)}" for n, c in p["checks"].items() if c))
+    if missed := [f"{m} in {s['session_id']}" for s in p["sessions"] for m in s["not_used"]]:
+        body.append(f"not used: {', '.join(missed)}")
+    readable = None if p["entries"] is None else len(p["entries"])
+    body.append(f"entries: {_known(readable)}"
+                + (f"; the checks say {p['entries_said']}" if p["entries_said"] and p["entries_said"] > (readable or 0)
+                   else ""))
+    for e in p["entries"] or []:
+        outcome = _known(e["outcome"]) + (f" ({e['answer']})" if e["answer"] else "")
+        body.append(f"  {e['number']} {_known(e['kind'])}, for {_known(e['for'])}, {outcome}: {e['title']}"
+                    f" -> {'`' + e['command'] + '`' if e['command'] else 'source unknown'}")
+    added, left = p["files"]["added"], p["files"]["not_affected"]
+    body.append(f"suggested files: {_known(None if added is None else len(added))} added, "
+                f"{_known(None if left is None else len(left))} not affected")
+    body += [f"  added to {f['step'] or 'a step'}: {f['file']}" for f in added or []]
+    body += [f"  not affected: {f['file']}" for f in left or []]
+    d = p["documents"]
+    body.append(f"documents: {_known(d['listed'])} listed"
+                + (f" and {d['not_shown']} more not shown" if d["not_shown"] else "")
+                + f", {_known(d['corrected'])} corrected"
+                + (f" ({d['gone']} gone from the second list, {d['unclear']} cannot be told)" if d["unclear"] else ""))
+    for r in p["runs"] or []:
+        body.append(f"check at {r['moment']}: {seconds(r['seconds']) if r['seconds'] is not None else 'time unknown'}, "
+                    f"{_tokens(r['tokens'])}; {_known(r['searches'])} searches, {_known(r['empty_searches'])} empty"
+                    + (f" ({r['unclear_searches']} cannot be told)" if r["unclear_searches"] else "")
+                    + f"; {_known(r['sessions_opened'])} sessions opened, {_known(r['whole_sessions_opened'])} whole"
+                    + (f"; `ctx show {r['session_id']} --subagent {r['agent_id']}`" if r["agent_id"] else ""))
+    if not p["runs"]:
+        body.append("time and tokens of the checks: unknown")
+    return Block("plan", p["plan"] or "unknown", p["title"] or "", (p["last_used"] or "")[:10] or None,
+                 [*body, *commands], [], p)
+
+
+def plans_blocks(report: dict) -> list[Block]:
+    s = report["summary"]
+    e, f, d, r = s["entries"], s["files"], s["documents"], s["runs"]
+    body = [f"repositories: {', '.join(report['repositories']) or 'none'}",
+            *(f"not read: {x['path']}: {x['reason']}" for x in report["skipped"]),
+            f"plans: {s['plans']}",
+            *(f"{m}: {counts(n)}" for m, n in s["moments"].items()),
+            f"entries: {_total(e)}" + (f"; {e['unreadable']} more cannot be read" if e["unreadable"] else ""),
+            *(f"  by {name}: {'unknown' if of is None else counts(of)}"
+              for name, of in (("kind", e["kinds"]), ("outcome", e["outcomes"]))),
+            f"suggested files: added {_total(f['added'])}; not affected {_total(f['not_affected'])}",
+            f"documents: listed {_total(d['listed'])}; corrected {_total(d['corrected'])}",
+            f"checks in an agent: {_known(r['agents'])}; searches {_total(r['searches'], 'check')}, "
+            f"empty {_total(r['empty_searches'], 'check')}; sessions opened "
+            f"{_total(r['sessions_opened'], 'check')}, whole {_total(r['whole_sessions_opened'], 'check')}",
+            f"  time {seconds(r['seconds']['total']) if r['seconds']['total'] is not None else 'unknown'}"
+            f"; {_tokens(r['tokens'])}"
+            + (f"; tokens unknown for {r['tokens_unknown']} checks" if r["tokens"] and r["tokens_unknown"] else "")]
+    summary = {k: v for k, v in report.items() if k != "plans"}
+    return [_block("plans", "build plans of claude-kit", body, summary), *map(_plan_block, report["plans"])]

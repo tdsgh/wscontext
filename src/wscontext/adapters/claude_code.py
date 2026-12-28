@@ -6,8 +6,8 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from wscontext.adapters.base import (Event, Item, ParsedTranscript, SubagentRef, ToolUse, Turn,
-                                     UserWords)
+from wscontext.adapters.base import (Event, Item, ParsedTranscript, SkillUse, SubagentRef, ToolUse,
+                                     Turn, UserWords)
 
 KNOWN_MAJOR_VERSIONS = frozenset({1, 2})
 PROMPT_PREVIEW = 200
@@ -87,6 +87,12 @@ _DROPPED_TAGS = re.compile(
     r"<(ide_opened_file|ide_selection|system-reminder|command-message|local-command-stdout)>"
     r".*?</\1>", re.DOTALL)
 _KEPT_TAGS = re.compile(r"</?(?:command-name|command-args)>")
+
+
+# A typed command, and how the text of a skill begins on the line after its start.
+_COMMAND_NAME = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
+_COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
+_SKILL_TEXT = "Base directory for this skill:"
 
 
 def prompt_without_wrappers(text: str) -> str:
@@ -564,6 +570,63 @@ class ClaudeCodeAdapter:
                         use.result = _result_text(block.get("content"))
                         use.failed = bool(block.get("is_error"))
                         use.timestamp = obj.get("timestamp") or use.timestamp
+                        told = obj.get("toolUseResult")
+                        if isinstance(told, dict) and isinstance(told.get("agentId"), str):
+                            use.agent_id = told["agentId"]
+        return uses
+
+    def skill_uses(self, path: Path) -> list[SkillUse]:
+        """Every start of a skill in the main session, in transcript order. The skill's text is on a
+        meta line of its own after the start: with the ID of the call when Claude used the skill,
+        else right after the typed command. A typed command without that line is not a skill, and
+        a call whose result is an error started none. An unsupported version gives []."""
+        uses: list[SkillUse] = []
+        called: dict[str, SkillUse] = {}  # Skill call ID -> its use
+        typed: SkillUse | None = None  # a typed command whose next user line is not seen yet
+        for obj in _objects(path):
+            message = obj.get("message")
+            if obj.get("isSidechain") or not isinstance(message, dict):
+                continue
+            content = message.get("content")
+            blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+            if obj.get("type") == "assistant":
+                typed = None
+                for block in blocks:
+                    given = block.get("input")
+                    if (block.get("type") == "tool_use" and block.get("name") == "Skill"
+                            and isinstance(given, dict) and isinstance(given.get("skill"), str)):
+                        args = given.get("args")
+                        use = SkillUse(given["skill"].removeprefix("/"),
+                                       args if isinstance(args, str) else "", "",
+                                       obj.get("timestamp"), False)
+                        uses.append(use)
+                        called[str(block.get("id"))] = use
+                continue
+            if obj.get("type") != "user":
+                continue
+            for block in blocks:
+                if block.get("type") == "tool_result" and block.get("is_error"):
+                    refused = called.pop(str(block.get("tool_use_id")), None)
+                    if refused is not None:
+                        uses = [u for u in uses if u is not refused]
+            text = _prompt_text(message)
+            if text is None:
+                continue
+            if not obj.get("isMeta"):
+                name = _COMMAND_NAME.search(text)
+                args = _COMMAND_ARGS.search(text)
+                typed = SkillUse(name.group(1), args.group(1).strip() if args else "", "",
+                                 obj.get("timestamp"), True) if name else None
+                continue
+            at = text.find(_SKILL_TEXT)
+            if at < 0:
+                continue
+            use = called.get(str(obj.get("sourceToolUseID")))
+            if use is None and typed is not None:
+                use, typed = typed, None
+                uses.append(use)
+            if use is not None and not use.text:
+                use.text = text[at:]
         return uses
 
     def user_words(self, path: Path) -> list[UserWords]:

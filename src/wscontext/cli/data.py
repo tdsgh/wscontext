@@ -2,6 +2,8 @@
 
 import re
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -102,30 +104,43 @@ def find_session(store: StorePaths, ref: str) -> SessionRecord | list[str] | Non
     return sorted(r.session_id for r in matches) or None
 
 
+@contextmanager
+def session_copy(store: StorePaths, sid: str, agent: str | None = None) -> Iterator[Path | None]:
+    """The stored transcript of a session, or of one of its agents, as a file to read: from `raw/`,
+    or when it was pruned there, from the history branch. None without a copy."""
+    data = None
+    if agent is not None:
+        rel = f"raw/subagents/{sid}/{agent}.jsonl"
+        found = [store.local / rel] if is_safe_name(agent) and (store.local / rel).is_file() else []
+        if not found and is_safe_name(agent):
+            data = read_blob(store, rel)
+    else:
+        found = sorted((store.raw / "sessions").glob(f"????-??-??-{sid}.jsonl"))
+        if not found:
+            tip = read_tip(store)
+            name = re.compile(rf"raw/sessions/\d{{4}}-\d\d-\d\d-{re.escape(sid)}\.jsonl")
+            try:
+                paths = sorted(p for p in (ls_blobs(store, tip) if tip else ()) if name.fullmatch(p))
+            except GitError:
+                paths = []
+            data = read_blob(store, paths[-1]) if paths else None
+    if data is None:
+        yield found[0] if found else None
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "t.jsonl"
+        copy.write_bytes(data)
+        yield copy
+
+
 def transcript_turns(store: StorePaths, record: SessionRecord, whole: bool = False) -> list[TurnView]:
     """The session's turns with prompts when the captured transcript is readable.
 
     Falls back to the record's own turns, without prompts, for a missing transcript or an
     unknown format. whole=True leaves tool inputs and results uncut.
     """
-    sid = record.session_id
-    raw = sorted((store.raw / "sessions").glob(f"????-??-??-{sid}.jsonl"))
-    parsed = None
-    if raw:
-        parsed = ClaudeCodeAdapter().parse(raw[0], whole=whole)
-    else:  # pruned from raw/: the history branch still holds the copy
-        tip = read_tip(store)
-        name = re.compile(rf"raw/sessions/\d{{4}}-\d\d-\d\d-{re.escape(sid)}\.jsonl")
-        try:
-            paths = sorted(p for p in (ls_blobs(store, tip) if tip else ()) if name.fullmatch(p))
-        except GitError:
-            paths = []
-        data = read_blob(store, paths[-1]) if paths else None
-        if data is not None:
-            with tempfile.TemporaryDirectory() as tmp:
-                copy = Path(tmp) / "t.jsonl"
-                copy.write_bytes(data)
-                parsed = ClaudeCodeAdapter().parse(copy, whole=whole)
+    with session_copy(store, record.session_id) as copy:
+        parsed = ClaudeCodeAdapter().parse(copy, whole=whole) if copy else None
     if parsed is not None and parsed.supported and parsed.turns:
         return [TurnView(t.index, t.started_at, t.prompt, t.tool_calls, t.tokens, t.items, t.automatic)
                 for t in parsed.turns]
