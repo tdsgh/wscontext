@@ -190,7 +190,7 @@ listed, searched or counted.
 - **Risk:** a suggestion can be wrong, and a new or renamed file has little
   history. On finished plans of this repository, about one suggestion in five of
   the map and one in three of the hint were right
-  ([roadmap.md](roadmap.md#stage-7--change-map)).
+  ([roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-7--change-map)).
 
 ### Speed
 
@@ -227,4 +227,4 @@ limit set before the runs. No harm was shown.
 Whether wscontext helps in a repository without such documents was not measured.
 The other limits of this result: one repository, one developer, 14 tasks, one run of
 each. No automatic hint appeared in these runs. Details:
-[roadmap.md](roadmap.md#stage-11--proof).
+[roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-11--proof).

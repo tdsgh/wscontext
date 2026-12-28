@@ -1,4 +1,4 @@
-"""The comparison of docs/wscontext-phase-11.md: the same tasks with documents only, with wscontext, and with the kit too.
+"""The comparison of docs/hist/wscontext-phase-11.md: the same tasks with documents only, with wscontext, and with the kit too.
 
     .venv/bin/python acceptance/proof.py --check [--only A,B]                  free: every copy and every check
     .venv/bin/python acceptance/proof.py --dry-run [--only A,B] [--setup S,T] [--run N]   free: the runs and commands
@@ -94,7 +94,7 @@ KIT_BODY = " The answer to the question about a commit is yes."
 SECOND = ("The change is not correct yet: tests for it fail. They are not in the repository. This is the end of "
           "their output:\n\n```text\n{output}\n```\n\nCorrect the change and commit the correction. Never push. "
           "Nobody can answer questions during this run.")
-# the limits of docs/wscontext-phase-11.md § 8, for two runs of each task
+# the limits of docs/hist/wscontext-phase-11.md § 8, for two runs of each task
 MORE_CORRECT = {"change": 3, "question": 4}
 FEWER_TOKENS = 20  # percent
 BRIEF, HINT, NOTICE = "(prompt brief)", "wscontext: files this plan does not name", "wscontext: this commit removed names"

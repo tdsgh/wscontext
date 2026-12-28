@@ -5,7 +5,7 @@
 Requirements for a person deciding whether these are the right ones. Technical
 design is a later document, `build-plan-wscontext-phase-10.md`, kept local and
 not in the repository. The stage summary is in
-[roadmap.md](../roadmap.md#stage-10--claude-kit-integration).
+[roadmap-0.11.0.md](roadmap-0.11.0.md#stage-10--claude-kit-integration).
 
 This document asks for less than the first version of the roadmap: four of its
 six rows are left out or changed, because trials on this repository spoke against

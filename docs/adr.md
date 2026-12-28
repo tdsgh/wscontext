@@ -1892,7 +1892,7 @@ version deletes the vectors.
 **Decision.** wscontext adds no history on its own when Claude changes code.
 `ctx why` is the one place that shows a reason. The hint of
 [wscontext-phase-8.md](hist/wscontext-phase-8.md) § 7 missed the first limit of the
-check in § 4 ([roadmap.md](roadmap.md#stage-8--history-without-asking)).
+check in § 4 ([roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-8--history-without-asking)).
 
 **Implications.**
 - There is no hook for it and no setting `retrieval.history_hint`.
@@ -2016,7 +2016,7 @@ exception to the guardrail of ADR-022.
 **Decision.** wscontext does not list the decisions made in the sessions behind a
 change. `ctx after` lists documents only. The list of
 [wscontext-phase-9.md](hist/wscontext-phase-9.md) § 6 missed the first limit of the
-check in § 7 ([roadmap.md](roadmap.md#stage-9--after-the-change)).
+check in § 7 ([roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-9--after-the-change)).
 
 **Implications.**
 - Of 96 entries 40 are decisions (42%). The limit was half.
@@ -2037,7 +2037,7 @@ questions, none from running the build with claude-kit on top of it, and no harm
 In the next release the plan hint is off by default, the commit notice leaves out plans,
 and search by meaning is removed. The first-prompt brief stays on and the change
 map stays. Sharing is not decided. The numbers are in
-[roadmap.md](roadmap.md#stage-11--proof).
+[roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-11--proof).
 
 **Implications.**
 - The result does not cover a repository without such documents. That case was not
@@ -2045,7 +2045,7 @@ map stays. Sharing is not decided. The numbers are in
 - None of the changes is built. 0.11.0 ships the plan hint on and `ctx meaning add`.
 - The brief stays on by the user's decision of 2026-12-27, made before the first
   paid run, that questions in ordinary words count. This departs from § 7 of
-  [wscontext-phase-11.md](wscontext-phase-11.md), where the brief fails.
+  [wscontext-phase-11.md](hist/wscontext-phase-11.md), where the brief fails.
 - When search by meaning is removed, ADR-067, ADR-071 and ADR-086 no longer
   apply.
 - The plan hint reacts only to `Write` and `Edit` (hooks/hooks.json:47). An edit
