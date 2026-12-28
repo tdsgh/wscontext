@@ -215,6 +215,8 @@ optional.
 
 Superseded in part by ADR-067: sqlite-vec is not used; vectors are BLOBs in `history.db`, ranked with numpy.
 
+Superseded in part by ADR-113: there are no vectors and no semantic search.
+
 ### ADR-014 — The code graph is tree-sitter based, name-matched, and incremental
 
 **Decision.** The graph stores files and symbols as nodes and `defines`,
@@ -364,9 +366,9 @@ and the Git-hook shims, which are `sh` on every platform.
 
 **Implications.**
 - The launcher is a short script, not a one-liner: it keeps the uv environment,
-  takes a `mkdir` build lock, and execs `ctx` (bin/ctx:5-19).
+  takes a `mkdir` build lock, and execs `ctx` (bin/ctx:5-30).
 - For `hook` and `git-hook` calls it never waits for a build and exits 0 when
-  `uv` or the environment is missing (bin/ctx:13-16).
+  `uv` or the environment is missing (bin/ctx:20-27).
 - Git-hook shims have no `.cmd` form: Git runs hook files through `sh`, Git for
   Windows included (src/wscontext/githooks/install.py:1-4).
 - `bin/ctx.cmd` is not exercised before Finalize (bin/ctx.cmd:2; → ADR-021).
@@ -389,7 +391,7 @@ rebuilds `<data>/venv` when the stamp in `<data>/venv/.lock-hash` (plugin root,
 - Git hooks survive plugin updates without re-running `ctx init`
   (src/wscontext/cli/init.py:1-6, 34-49).
 - The rebuild is `uv sync --frozen --no-dev --no-editable --reinstall-package wscontext`
-  (bin/ctx:7). The installed package is a copy of the plugin sources, refreshed
+  (bin/ctx:14). The installed package is a copy of the plugin sources, refreshed
   when `plugin.json` or the plugin root changes.
 - The data directory comes from `--plugin-data`. Without it (a Bash-tool call)
   the launcher uses `~/.claude/plugins/data/wscontext-wscontext`, which holds
@@ -401,6 +403,8 @@ rebuilds `<data>/venv` when the stamp in `<data>/venv/.lock-hash` (plugin root,
 **Guardrail.** A shim never points into the versioned plugin cache.
 
 Extended by ADR-077: the stamp also covers the `meaning` marker file.
+
+Changed by ADR-113: the stamp no longer covers a marker file.
 
 ### ADR-024 — wscontext never edits Claude Code settings; team rollout is manual
 
@@ -455,7 +459,7 @@ commands.
 
 **Implications.**
 - Shims and `hooks.json` call them. They are not part of the documented
-  surface (src/wscontext/cli/main.py:1-4, 27, 98-99; → ADR-011, ADR-016).
+  surface (src/wscontext/cli/main.py:1-4, 27, 96-97; → ADR-011, ADR-016).
 
 Changed by ADR-093: the hook path imports the graph modules that use the
 standard library.
@@ -463,7 +467,7 @@ standard library.
 ### ADR-028 — The test suite runs in parallel with pytest-xdist
 
 **Decision.** `pytest-xdist` is a dev dependency, and `addopts` is
-`-n auto --dist load` (pyproject.toml:14-16, 29).
+`-n auto --dist load` (pyproject.toml:17-21, 33).
 
 **Implications.**
 - The suite and the timing-sensitive repeat rule are in root `CLAUDE.md` § Test gates.
@@ -570,7 +574,7 @@ as of the last fetch or push. Objects on the ref are never pruned.
 **Implications.**
 - `state/pruned.json` lists the pruned paths. When a fetch copies shared
   history into `raw/` and `records/` (materialize), it never writes these
-  paths back (src/wscontext/capture/worker.py:228-274).
+  paths back (src/wscontext/capture/worker.py:225-271).
 - `ctx show`, `ctx why` and the index read a pruned copy from the ref. The
   index rows stay.
 - Session and commit records are kept. `ctx forget` works on a pruned
@@ -636,7 +640,7 @@ session-start brief. ADR-078 says what an old `enabled = false` still does.
 **Decision.** When a commit matches a search and a session it is linked to is
 among the results, the commit is listed directly after the best-ranked such
 session. `--kind session` turns this off
-(src/wscontext/index/search.py:64-80).
+(src/wscontext/index/search.py:62-102).
 
 **Implications.**
 - A session contains its own commit's message, because the session ran the
@@ -836,8 +840,8 @@ Claude Code's account file, `~/.claude.json`
   src/wscontext/redact/redactor.py:14-19).
 - No account ID is written in clear anywhere, including state and logs.
 - Only the capture worker reads the account file, at the start of each action
-  (src/wscontext/capture/worker.py:317). Hook handlers read the digest file
-  only (src/wscontext/capture/dispatch.py:73), so the hook path stays within
+  (src/wscontext/capture/worker.py:314). Hook handlers read the digest file
+  only (src/wscontext/capture/dispatch.py:72), so the hook path stays within
   ADR-016 and ADR-009.
 - A function that loads config adds the digests with `with_account_ids`. A test
   fails when one does not (tests/redact/test_account.py:110-127).
@@ -895,15 +899,15 @@ src/wscontext/capture/brief.py:18,90-114). This extends ADR-012.
   `brief = false` does not (src/wscontext/config.py:47-52).
 - The floor: one past exchange must share at least two distinctive words with
   the prompt, and that match must be unlikely by chance
-  (src/wscontext/index/search.py:186-287).
+  (src/wscontext/index/search.py:165-279).
 - The search reads the index read-only, never refreshes it, and does not wait
   on a writer. A missing or busy index gives no prompt brief
-  (src/wscontext/index/search.py:208-215).
+  (src/wscontext/index/search.py:182-192).
 - The prompt text is not stored. The session state and the session record keep
   the token count and the IDs of the sessions named
   (src/wscontext/store/records.py:55-57).
 - Hook output carries the name of the event that produced it
-  (src/wscontext/capture/dispatch.py:16,80).
+  (src/wscontext/capture/dispatch.py:16,79).
 - A session's title is its first prompt with Claude Code's wrapper blocks
   removed. The tag list lives in the transcript adapter (→ ADR-002)
   (src/wscontext/adapters/claude_code.py:74-85, src/wscontext/index/build.py:97-102).
@@ -1096,7 +1100,7 @@ capture never sets it. The session schema stays at 2
   `ctx find` and `ctx stats` show the mark.
 - The `turns` and `queries` stats views and everything built on them leave
   imported sessions out (src/wscontext/cli/stats.py:35-40). `ctx stats data`
-  counts them apart (src/wscontext/stats/data.py:390).
+  counts them apart (src/wscontext/stats/data.py:366).
 - A local record with `imported_at` that is not on the local history tip is the
   trace of an interrupted import. It is offered again, and importing it
   finishes the job (src/wscontext/capture/importer.py:327).
@@ -1157,7 +1161,7 @@ Superseded in part by ADR-079: documents are not offered.
 same FTS5 table as sessions and commits. Index schema 4 adds the rows and
 `sessions.imported` (src/wscontext/index/db.py:8, 16-28). The session brief
 reads the `sessions` table, and the prompt brief counts and matches only
-`kind='session'` rows (src/wscontext/index/search.py:241, 246, 280;
+`kind='session'` rows (src/wscontext/index/search.py:167, 172, 206;
 src/wscontext/capture/brief.py:98-100).
 
 **Implications.**
@@ -1206,7 +1210,7 @@ operator live in `state/notices.json`, keyed by kind. The `SessionStart` and
 `UserPromptSubmit` handlers take them and return them as `systemMessage`, and
 as one line each in `additionalContext` for the agent
 (src/wscontext/history/sync.py:48-70; src/wscontext/store/notices.py:19-53;
-src/wscontext/capture/dispatch.py:83-93).
+src/wscontext/capture/dispatch.py:82-92).
 
 **Implications.**
 - `ctx doctor`, `ctx sync --status` and the notice read one file, so they agree.
@@ -1382,6 +1386,8 @@ Superseded in part by ADR-077 (how search by meaning and its model are
 installed), ADR-078 (`[search]` values are fixed) and ADR-079 (no briefs but
 the prompt brief).
 
+Superseded by ADR-113: search by meaning is removed.
+
 ### ADR-068 — There is no Beta; stage 5 follows stage 4 and ends in the release
 
 **Decision.** wscontext has one developer. The Beta milestone, a trial with a
@@ -1405,7 +1411,7 @@ is set up. It is set up when the clone's Git config says
 **Implications.**
 - A repository that is not set up gets no file, no log line and no brief
   (src/wscontext/capture/state.py:20-33,
-  src/wscontext/capture/dispatch.py:83-92).
+  src/wscontext/capture/dispatch.py:82-91).
 - A checkout of an old branch with no config file keeps capturing. A clone whose
   committed config stays after an uninstall does not capture.
 - A store that already exists in such a repository is left alone. `ctx`
@@ -1447,6 +1453,8 @@ Intel Python under emulation is not supported.
 
 Superseded in part by ADR-077: without the runtime, `ctx find` answers by
 words with no flag.
+
+Superseded by ADR-113: search by meaning is removed.
 
 ### ADR-072 — Deleting captured data is a preview, then a token
 
@@ -1557,6 +1565,8 @@ src/wscontext/cli/meaning.py).
 Superseded by ADR-109 from the next release: search by meaning is removed.
 0.11.0 still ships it, as described here.
 
+Superseded by ADR-113: search by meaning is removed in 0.12.0.
+
 ### ADR-078 — Six settings are read; every other value is fixed
 
 **Decision.** A settings file can change `redaction.extra_patterns`,
@@ -1569,13 +1579,15 @@ Superseded by ADR-109 from the next release: search by meaning is removed.
   it is ignored without a log line.
 - `ctx doctor` names the ignored settings, the changed ones first.
 - A file with `[retrieval] enabled = false` keeps the prompt brief off
-  (src/wscontext/config.py:131-134). Search stays on.
+  (src/wscontext/config.py:124-128). Search stays on.
 - Tests pass other fixed values in through the dataclasses
   (tests/conftest.py, `fixed_values`).
 
 Changed by ADR-095: there is a seventh setting, `graph.plan_hint`.
 
 Changed by ADR-107: there is an eighth setting, `graph.commit_notice`.
+
+Changed by ADR-112: `graph.plan_hint` is not read any more.
 
 ### ADR-079 — The session-start brief, document search and decision records are removed
 
@@ -1584,7 +1596,7 @@ documents and no distiller. No part of it starts `claude`.
 
 **Implications.**
 - `ctx brief`, `ctx decisions` and `ctx distill` exit 2 and say "removed in
-  0.8.0" (src/wscontext/cli/main.py:40-45, 148-156).
+  0.8.0" (src/wscontext/cli/main.py:39-44, 146-154).
 - The prompt brief and the notices stay.
 - Stored decision records stay in the history and are not read. `ctx forget` and
   `ctx uninstall --data` delete them by path, and history exchange carries them
@@ -1600,13 +1612,13 @@ documents and no distiller. No part of it starts `claude`.
 ### ADR-080 — Developer views are under `ctx dev`
 
 **Decision.** `ctx dev eval` and `ctx dev stats <view>` are developer tools
-(src/wscontext/cli/main.py:38-39). `ctx --help` does not list them. `ctx stats`
+(src/wscontext/cli/main.py:37-38). `ctx --help` does not list them. `ctx stats`
 is one screen (src/wscontext/cli/stats.py).
 
 **Implications.**
 - `ctx eval` and `ctx stats <view>` exit 2 and name the new place.
 - `ctx --help` shows the everyday commands, then the special cases
-  (src/wscontext/cli/main.py:15-35).
+  (src/wscontext/cli/main.py:15-34).
 
 ### ADR-081 — One function decides whether a session had a prompt
 
@@ -1647,7 +1659,7 @@ sessions written in the past 14 days, subagents included
 - The declined list of `ctx import` is separate and unchanged.
 - `ctx init` asks only in a terminal. Elsewhere it prints a yes command and a
   `--not-now` command, and adds nothing
-  (src/wscontext/cli/init.py:179-202).
+  (src/wscontext/cli/init.py:177-200).
 - The end of input is not remembered.
 
 ### ADR-084 — The benchmark's off side runs without the plugin and without the store
@@ -1680,10 +1692,12 @@ No setting turns it on for one repository.
 - The command needs no repository and is not in the call log
   (src/wscontext/cli/main.py:53-54).
 
+Superseded by ADR-113: search by meaning is removed.
+
 ### ADR-087 — A `ctx` call from Claude's shell counts as Claude's
 
 **Decision.** A line of the call log carries the ID of the session whose shell
-ran the call (src/wscontext/cli/main.py:87-101). `ctx stats` counts a call with
+ran the call (src/wscontext/cli/main.py:85-99). `ctx stats` counts a call with
 a session as Claude's, and every other call as the user's
 (src/wscontext/stats/screen.py:52-53).
 
@@ -1739,6 +1753,8 @@ case (src/wscontext/capture/plan_hint.py:25-37).
 **Guardrail.** Do not add a hook on `ExitPlanMode`: a plugin hook on it stops
 `/plan` from opening the plan sidebar.
 
+Superseded by ADR-112: the plan hint is removed.
+
 ### ADR-091 — A second `PostToolUse` entry waits for its answer
 
 **Decision.** `hooks.json` has a second `PostToolUse` entry that Claude Code
@@ -1752,6 +1768,8 @@ does the capture.
 - The waiting entry counts no tool call.
 - The two handler commands end in `Write` and `Edit`, so that they differ. The
   word is not read.
+
+Superseded by ADR-112: the plan hint is removed.
 
 ### ADR-092 — Each call keeps what it goes through
 
@@ -1781,10 +1799,12 @@ imports use the standard library only.
 - The hook path imports only the graph modules that use the standard library.
   Tree-sitter and the language parts never load in a hook.
 - The values are fixed numbers in the code
-  (src/wscontext/graph/rank.py:16-31). `acceptance/map_replay.py` checks them
+  (src/wscontext/graph/rank.py:16-27). `acceptance/map_replay.py` checks them
   against finished plans.
 
 **Guardrail.** Change a ranking value only together with a replay run.
+
+Superseded in part by ADR-112: there is no hint. The ranking serves `ctx map` only.
 
 ### ADR-094 — The graph worker starts without being asked
 
@@ -1809,7 +1829,7 @@ another format. All starts share one claim file
 
 **Decision.** `[graph] plan_hint` is a setting. An old settings file with
 `[retrieval] enabled = false` keeps the hint off too
-(src/wscontext/config.py:134-138).
+(src/wscontext/config.py:122-126).
 
 **Implications.**
 - A user who had switched all of retrieval off gets no new text after an update.
@@ -1818,11 +1838,13 @@ another format. All starts share one claim file
 Superseded in part by ADR-109 from the next release: the hint is off by default.
 0.11.0 still ships it on.
 
+Superseded by ADR-112: the setting is removed.
+
 ### ADR-096 — `ctx map` replaces `ctx code` and `ctx impact`
 
 **Decision.** `ctx map <file>...` is the one command on the code graph beside
 `ctx why`. `ctx code` and `ctx impact` exit 2 and name 0.9.0 and `ctx map`
-(src/wscontext/cli/main.py:39-47).
+(src/wscontext/cli/main.py:38-46).
 
 **Implications.**
 - `ctx map` takes files, not folders or names.
@@ -1858,7 +1880,7 @@ reason (src/wscontext/index/reasons.py:158-181, 209-231). No model is called.
 - The words belong to a commit, not to a file or a line.
 - The words come from a time window that ends at the commit's author date and
   starts at the session's previous commit
-  (src/wscontext/index/build.py:401-408, 411-465). An amend or a rebase keeps
+  (src/wscontext/index/build.py:396-403, 406-460). An amend or a rebase keeps
   that date. An earlier version of the commit is no previous commit, else the
   window would be empty.
 - Commits of one session within 60 seconds of each other share the window.
@@ -1873,19 +1895,22 @@ reason (src/wscontext/index/reasons.py:158-181, 209-231). No model is called.
 ### ADR-099 — Reasons are kept in the search index, in tables of their own
 
 **Decision.** Reasons are in two tables of `index/history.db`
-(src/wscontext/index/db.py:41-50). Every writer connection creates them, and the
+(src/wscontext/index/db.py:36-45). Every writer connection creates them, and the
 index schema version stays 8.
 
 **Implications.**
 - An update keeps the vectors of search by meaning.
 - The tables are derived. Nothing is shared, and `ctx rebuild` makes them again.
 - `ctx forget` removes the quotes of its session
-  (src/wscontext/index/build.py:141).
+  (src/wscontext/index/build.py:139).
 - A read-only reader of an index without the tables gets no reason
   (src/wscontext/index/reasons.py:234-248).
 
 **Guardrail.** A change to these tables does not raise the schema version: a new
 version deletes the vectors.
+
+Changed by ADR-113: an index has no vectors. A new schema version still builds the
+whole index again.
 
 ### ADR-100 — The history hint is not built
 
@@ -1910,7 +1935,7 @@ check in § 4 ([roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-8--history-witho
 No added line and no code file has it. A Markdown document writes it as code. It
 must look like a name: it has an underscore, inner capitals or leading dashes, or
 the removed line defines it with a word such as `def`, `class` or `fn`. A deleted
-file counts by its full path (src/wscontext/graph/documents.py:81-141, 175-180).
+file counts by its full path (src/wscontext/graph/documents.py:84-144, 178-183).
 
 **Implications.**
 - It works for code in any language, with no parser.
@@ -1934,19 +1959,24 @@ standard library and Git only, and compares two states of the repository.
 - The module is on the hook path, so it imports no package from outside the
   standard library.
 - It also holds the search for file names in a text, which the plan hint uses
-  (src/wscontext/graph/documents.py:271-306).
+  (src/wscontext/graph/documents.py:274-306).
+
+Changed by ADR-112: the plan hint is removed. `ctx after` still uses the search for
+file names.
 
 ### ADR-103 — Documents that record the past are known by their path
 
 **Decision.** A document records the past when a folder name, or the file name
 without its suffix, is `changelog`, `history`, `hist`, `archive`, `adr`,
-`decisions`, `news` or `roadmap` (src/wscontext/graph/documents.py:19-20, 53-56).
+`decisions`, `news` or `roadmap` (src/wscontext/graph/documents.py:19-22, 55-59).
 
 **Implications.**
 - `ctx after` and the commit notice do not list such a document. `ctx after` says
   how many it left out.
 - There is no setting for more words. A project with other names can only switch
   the notice off.
+
+Extended by ADR-114: a plan is such a document too.
 
 ### ADR-104 — The commit notice is printed by `post-commit`, on its error output
 
@@ -2004,12 +2034,14 @@ exception to the guardrail of ADR-022.
 
 **Decision.** `[graph] commit_notice` is a setting. An old settings file with
 `[retrieval] enabled = false` keeps the notice off, as for the plan hint
-(src/wscontext/config.py:133-140).
+(src/wscontext/config.py:124-128).
 
 **Implications.**
 - A file can now change eight settings (src/wscontext/config.py:8-10).
 - `ctx init` writes the line into a new settings file. It keeps an existing file.
 - The setting does not change `ctx after`.
+
+Changed by ADR-112: there is no plan hint, and a file can change seven settings.
 
 ### ADR-108 — There is no list of decisions
 
@@ -2057,6 +2089,8 @@ map stays. Sharing is not decided. The numbers are in
 **Guardrail.** Do not read this as "wscontext does not help": all setups had the kit
 documents, and it was one run of each of 14 tasks in one repository.
 
+Superseded in part by ADR-112: the plan hint is removed, not off by default.
+
 ### ADR-110 — The proof is its own script with three setups; its data is local
 
 **Decision.** `acceptance/proof.py` compares documents only, wscontext, and
@@ -2091,3 +2125,70 @@ numbers are in [roadmap.md](roadmap.md#result-2026-12-28).
 
 **Guardrail.** Do not read this as "the documents alone would have missed these
 additions": no run without wscontext was made.
+
+### ADR-112 — The plan hint is removed
+
+**Decision.** wscontext has no plan hint. No hook makes Claude wait after it
+writes or edits a file, and `graph/rank.py` has no list of strong suggestions.
+This replaces ADR-090, ADR-091 and ADR-095, and the parts of ADR-093 and
+ADR-109 about the hint.
+
+**Implications.**
+- `ctx map <file>...` gives the files. Its files, tests and their order are as
+  before.
+- `graph.plan_hint` has no effect. `ctx init` does not write it, and
+  `ctx doctor` names it with 0.12.0 (src/wscontext/cli/doctor.py:263-280).
+- An old `[retrieval] enabled = false` still keeps the commit notice and the
+  prompt brief off (src/wscontext/config.py:124-128).
+- A `PlanHint` call from a session that was open during the update exits 0,
+  prints nothing and logs nothing.
+- `plan_hints` in a session record is only read and kept
+  (src/wscontext/store/records.py:64-65). Nothing counts or shows it, and
+  `ctx stats --json` has no `plan_hints`.
+
+**Reasoning.** [design-rationale.md § Why the plan hint was removed](design-rationale.md#why-the-plan-hint-was-removed)
+
+### ADR-113 — Search by meaning is removed
+
+**Decision.** `ctx find` searches by words only. wscontext has no embedding
+runtime, search model, `[search]` value or command for meaning. Opening the index
+for writing drops the `vectors` table and the `embedder` row of `meta`
+(src/wscontext/index/db.py:30-35, 101-102). The `meaning` marker file in the
+plugin data folder is ignored and stays. This replaces ADR-067, ADR-071, ADR-077
+and ADR-086, and the vector part of ADR-013.
+
+**Implications.**
+- `ctx meaning` exits 2 and names 0.12.0 (src/wscontext/cli/main.py:47).
+- The update itself removes the packages: the launcher's `uv sync` takes out what
+  `uv.lock` no longer asks for. No command is needed.
+- The index schema version stays 8, so the index is not built again and the
+  reasons stay.
+- The downloaded model is not deleted. The
+  [changelog](../CHANGELOG.md) says where it is.
+- A user who goes back to 0.11.0 gets search by meaning again, through the
+  marker.
+- `ctx find --json` has no `by_meaning`, and `ctx rebuild --json` has no
+  `meaning`.
+- The search check keeps its questions in other words, as a measure without a
+  limit (src/wscontext/cli/eval.py:1-10).
+
+**Guardrail.** Keep the drop of `vectors`: `ctx forget` does not clean a table that is left behind.
+
+**Reasoning.** [design-rationale.md § Why search by meaning was removed](design-rationale.md#why-search-by-meaning-was-removed)
+
+### ADR-114 — A plan counts as a document that records the past
+
+**Decision.** A document records the past also when a folder name, or the file
+name without its suffix, has the word `plan` or `plans`. A word ends at anything
+that is not a letter (src/wscontext/graph/documents.py:19-22, 55-59). This extends
+ADR-103.
+
+**Implications.**
+- The commit notice and `ctx after` do not list a plan. `ctx after` counts it
+  among the documents it left out.
+- `build-plan-api.md`, `plans/api.md`, `plan2.md` and `my_plan.md` are plans.
+  `explanation.md`, `planets.md` and `buildPlan.md` are not.
+- A plan that is not built yet and names something that is gone gets no warning.
+- There is no setting for it.
+
+**Reasoning.** [design-rationale.md § Why plans count as documents about the past](design-rationale.md#why-plans-count-as-documents-about-the-past)

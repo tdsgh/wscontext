@@ -141,4 +141,3 @@ def fixed_values(monkeypatch):
                                 lambda root: dataclasses.replace(real(root), **sections))
 
     return use
-

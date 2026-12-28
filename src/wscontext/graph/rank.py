@@ -1,7 +1,7 @@
 """The files likely to change with a list of files, from the graph as it is: those that changed in
 the same commits and those that import them. The change map uses this ranking.
 
-A hook runs this module: it and what it imports use the standard library only.
+This module and what it imports use the standard library only.
 """
 
 import json

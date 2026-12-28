@@ -107,8 +107,8 @@ second run without documents is needed.
 | # | Stage | Result for the user | Where | Status |
 |---|---|---|---|---|
 | 12 | Replay | An answer: would past context have made past plans better? | Local test only | Done: passed |
-| 13 | Clean-up | The parts that failed are off, fixed or removed | wscontext 0.12.0 | Next |
-| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 | Planned, after 13 |
+| 13 | Clean-up | The parts that failed are fixed or removed | wscontext 0.12.0 | Done |
+| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 | Next |
 | 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit | Only if 14 helps |
 
 ## The loop for every stage
@@ -220,7 +220,7 @@ plan. Repositories without documents were not tested.
 
 Release what stage 11 decided.
 
-**Requirements:** [wscontext-phase-13.md](wscontext-phase-13.md), reviewed 2026-12-28.
+**Requirements:** [wscontext-phase-13.md](hist/wscontext-phase-13.md), reviewed 2026-12-28.
 
 - The plan hint is removed.
 - The commit notice and `ctx after` leave out plans. The free check of the notice
@@ -232,6 +232,18 @@ Release what stage 11 decided.
   will show whether it is needed.
 
 **Gate:** the test gates of the repository. No paid comparison.
+
+### Result
+
+**Done.** The test gates passed on macOS and on Linux, with no paid run
+(→ ADR-112, ADR-113, ADR-114 in [adr.md](adr.md)).
+
+The free check of the commit notice. The limit was 90% in each repository.
+
+| Repository | 0.11.0 | 0.12.0 |
+|---|---|---|
+| wscontext | 29 of 29 names right | 29 of 29 |
+| The Python repository of stage 11 | 47 of 193 (24%) | 47 of 48 (98%) |
 
 ## Stage 14 — Planning with the past
 

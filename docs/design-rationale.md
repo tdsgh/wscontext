@@ -124,7 +124,7 @@ format stops exposing them.
 ## Why Python with a stdlib-only hook path
 
 The repository adopts the kit's Python pack, and stages 2 to 4 rely on Python
-packages (tree-sitter bindings, sqlite-vec, embedding runtimes). Hooks run on
+packages (tree-sitter bindings). Hooks run on
 every lifecycle event, so their cost is interpreter start-up plus imports.
 Keeping the hook path to the standard library keeps that within the hook
 budget; heavy imports are confined to commands the user or a background worker
@@ -139,3 +139,23 @@ shortcut. Development happens on macOS with no Windows runner, so
 a guard test and platform branches as pure functions catch most portability
 regressions on macOS. The first run on real Windows was in stage 5, on a
 Windows 11 PC.
+
+## Why the plan hint was removed
+
+Stage 11 measured it: 21 of 84 suggestions were right (25%), and the limit was
+30%. It also missed most plans, because Claude mostly edits them through the
+shell. A hint that is off by default helps only a user who knows about it and
+turns it on. `ctx map` gives the same files, and claude-kit already calls it.
+
+## Why search by meaning was removed
+
+For questions in other words than the session, it found 3 more of 20 than words
+alone, and the limit was 4 more. For questions in ordinary words it found 1
+more. The replay of stage 12 searched by words only, and none of its searches
+came back empty.
+
+## Why plans count as documents about the past
+
+A plan names things that a later step removes. That is correct in a plan, so it
+needs no change. In the Python repository of stage 11, 47 of 193 names in the
+commit notice were right. Without plans it was 47 of 48.

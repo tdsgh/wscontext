@@ -101,4 +101,3 @@ def connect(store: StorePaths, readonly: bool = False) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(_DROPPED + _REASONS)
     return conn
-

@@ -206,5 +206,5 @@ limit set before the runs. No harm was shown.
 
 Whether wscontext helps in a repository without such documents was not measured.
 The other limits of this result: one repository, one developer, 14 tasks, one run of
-each. Details:
+each. No automatic hint appeared in these runs. Details:
 [roadmap-0.11.0.md](hist/roadmap-0.11.0.md#stage-11--proof).

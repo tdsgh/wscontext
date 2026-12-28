@@ -3,8 +3,9 @@
 
 A local harness for Claude Code that captures agent sessions, links them to Git
 commits, indexes them alongside a code graph, and gives the agent one search
-tool (`ctx`) over both. Stages 1 to 11 and the import stage are built. The current
-release is 0.11.0 (stage 9); stage 10 changed claude-kit only, and stage 11 only measured.
+tool (`ctx`) over both. Stages 1 to 11, stage 13 and the import stage are built. The current
+release is 0.12.0 (stage 13); stage 10 changed claude-kit only, stage 11 only measured, and
+stage 12 was a test.
 The system itself is described in
 [docs/architecture.md](docs/architecture.md).
 
@@ -96,7 +97,7 @@ it instead of restating them — `→ ADR-0NN` refers to
 | Understand why a decision was taken | [docs/design-rationale.md](docs/design-rationale.md) |
 | See the next stages and how to run one | [docs/roadmap.md](docs/roadmap.md) (draft) |
 | See the finished stages | [docs/hist/roadmap-0.11.0.md](docs/hist/roadmap-0.11.0.md) (6 to 11), [docs/hist/roadmap-0.7.0.md](docs/hist/roadmap-0.7.0.md) (1 to 5) |
-| Read a stage's requirements | Finished stages, up to stage 11, are in [docs/hist/](docs/hist/) |
+| Read a stage's requirements | Finished stages, up to stage 13, are in [docs/hist/](docs/hist/) |
 | Build the current stage | `docs/build-plan-wscontext-phase-N.md` (local only) via `/kit:run-build-plan` |
 ## Execution guardrails
 
