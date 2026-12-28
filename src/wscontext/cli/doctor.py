@@ -263,16 +263,19 @@ def _block(store: StorePaths) -> dict:
 def _settings(store: StorePaths) -> list[dict]:
     """A note for each group of settings in the file that have no effect, those changed from their
     default first."""
-    found = ignored_settings(store.root)
-    notes = {"changed": "changed from the default, but without effect since 0.8.0",
+    found: dict[tuple[str, str], list[str]] = {}
+    for name, state in ignored_settings(store.root).items():
+        # the version that stopped reading it
+        since = "0.12.0" if name == "graph.plan_hint" else "0.8.0"
+        found.setdefault((state, "" if state == "unknown" else since), []).append(name)
+    notes = {"changed": "changed from the default, but without effect since {}",
              "unknown": "not a setting of wscontext, so without effect",
-             "default": "at the default, and without effect since 0.8.0"}
+             "default": "at the default, and without effect since {}"}
     items = []
     for state, meaning in notes.items():
-        names = [name for name, s in found.items() if s == state]
-        if names:
-            items.append(_item("settings", OK, f"{meaning}: {', '.join(names)}"
-                               + ("; `retrieval.enabled = false` now only keeps the plan hint and the first-prompt brief off: delete the line to get them"
+        for (_, since), names in sorted(item for item in found.items() if item[0][0] == state):
+            items.append(_item("settings", OK, f"{meaning.format(since)}: {', '.join(names)}"
+                               + ("; `retrieval.enabled = false` now only keeps the commit notice and the first-prompt brief off: delete the line to get them"
                                   if state == "changed" and "retrieval.enabled" in names else "")))
     return items
 

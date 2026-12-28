@@ -282,3 +282,20 @@ def test_the_module_loads_only_the_standard_library():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                           env=os.environ)
     assert done.stdout == "['wscontext']\n"
+
+
+@pytest.mark.parametrize("text", [
+    "b.py", "**src/b.py**, first", "[the code](../src/b.py#L3)", "at src/b.py:12.", "(./src/b.py)",
+    "src\\b.py", "{root}/src/b.py", "'b.py'", "| b.py | new |"])
+def test_the_ways_a_document_writes_a_path(store, text):
+    commit(store, {"src/b.py": "x\n", "a.md": text.replace("{root}", str(store.root))})
+    assert naming(store.root, ["src/b.py"], ["a.md"]) == {"a.md": ["src/b.py"]}
+
+
+@pytest.mark.parametrize("text", ["See src/b.pyx, my-src/b.py and xb.py.", "Change /elsewhere/src/b.py.",
+                                  "Run ctx map.", "Change init.py."])
+def test_what_names_no_file(store, text):
+    # `init.py` may mean either of two files, and `ctx` alone is a command
+    commit(store, {"src/b.py": "x\n", "bin/ctx": "x\n", "one/init.py": "x\n", "two/init.py": "x\n",
+                   "a.md": text})
+    assert naming(store.root, ["src/b.py", "bin/ctx", "one/init.py", "two/init.py"], ["a.md"]) == {}

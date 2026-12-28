@@ -14,9 +14,8 @@ changes nothing.
   session, and the size on disk of what wscontext holds for this repository.
 - `Used`: over the last 30 days, the `ctx` lookups by Claude and by the user
   (`why`, `find`, `show`, `sessions`, `map`, `after`), the sessions that got a
-  brief of related past work with their first prompt, the plan hints given
-  (files a plan did not name), and the commit notices printed (a commit removed
-  names that documents still use).
+  brief of related past work with their first prompt, and the commit notices
+  printed (a commit removed names that documents still use).
 - `Problem`: present only when something is wrong. It names the command to run.
   - Capture off or not set up: `ctx init`, which changes the repository, so run
     it only when the user asks for it.

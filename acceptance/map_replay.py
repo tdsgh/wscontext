@@ -11,15 +11,15 @@ files the step's plan named. A suggestion is right when the commit changed the f
 - A missed file: the commit changed it, it existed before, the plan did not name it, and it is no
   document.
 - A step counts at most as many missed files as the list can show: 10 files and 5 tests for the
-  map, 5 files for the hint.
+  map.
 
-It prints one line for each step, then the four results for all steps, the steps the ranking was
+It prints one line for each step, then the two results for all steps, the steps the ranking was
 chosen on, the older steps and the steps of stage 6. Only the results for all steps have limits; it
 exits 1 when one is not met. The clones stay under `--work` (default `~/.cache/wscontext-map-replay`)
 for the next run; each graph is built again.
 
 With `--repo` and `--steps` it replays the steps of another repository, cloned from `DIR`, and prints
-the four results for all of them without a limit. `FILE` is written like `eval/map/steps.toml`,
+the two results for all of them without a limit. `FILE` is written like `eval/map/steps.toml`,
 without `trial`.
 """
 
@@ -40,10 +40,9 @@ from wscontext.graph import build, db, rank  # noqa: E402
 from wscontext.store.paths import StorePaths  # noqa: E402
 
 STEPS = ROOT / "eval" / "map" / "steps.toml"
-MAP_FILES, MAP_TESTS, HINT_FILES = 10, 5, 5
+MAP_FILES, MAP_TESTS = 10, 5
 # in the order of `results`
-LIMITS = (("map: missed files it names", 0.40), ("map: suggestions that are right", 0.20),
-          ("hint: missed files it names", 0.20), ("hint: suggestions that are right", 0.30))
+LIMITS = (("map: missed files it names", 0.40), ("map: suggestions that are right", 0.20))
 
 
 @dataclass(frozen=True)
@@ -58,7 +57,6 @@ class Score:
 class Replayed:
     missed: int
     map: Score
-    hint: Score
 
 
 def prepare(step: dict, work: Path, repo: Path | None = None) -> StorePaths:
@@ -89,8 +87,7 @@ def measure(step: dict, store: StorePaths) -> Replayed:
         conn.close()
     shown = found.files[:MAP_FILES] + found.tests[:MAP_TESTS]
     room = min(len(missed - tests), MAP_FILES) + min(len(tests), MAP_TESTS)
-    return Replayed(len(missed), score((s.path for s in shown), missed, room),
-                    score((s.path for s in found.strong), missed, min(len(missed), HINT_FILES)))
+    return Replayed(len(missed), score((s.path for s in shown), missed, room))
 
 
 def replay(step: dict, work: Path, repo: Path | None = None) -> Replayed:
@@ -98,12 +95,9 @@ def replay(step: dict, work: Path, repo: Path | None = None) -> Replayed:
 
 
 def results(replayed: list[Replayed]) -> list[tuple[int, int]]:
-    """The four results in the order of `LIMITS`, as (right, of)."""
-    out = []
-    for scores in ([r.map for r in replayed], [r.hint for r in replayed]):
-        right = sum(s.right for s in scores)
-        out += [(right, sum(s.counted for s in scores)), (right, sum(s.shown for s in scores))]
-    return out
+    """The two results in the order of `LIMITS`, as (right, of)."""
+    right = sum(r.map.right for r in replayed)
+    return [(right, sum(r.map.counted for r in replayed)), (right, sum(r.map.shown for r in replayed))]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -123,8 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         replayed = list(pool.map(replay, steps, [work] * len(steps), [repo] * len(steps)))
     for step, r in zip(steps, replayed):
         print(f"{step['commit'][:8]}  {step['plan']} {step['step']}: named {len(step['named'])}, "
-              f"missed {r.missed}; map {r.map.right} right of {r.map.shown}, counts {r.map.counted}; "
-              f"hint {r.hint.right} right of {r.hint.shown}, counts {r.hint.counted}")
+              f"missed {r.missed}; map {r.map.right} right of {r.map.shown}, counts {r.map.counted}")
 
     groups = [("all", lambda s: True)]
     if repo is None:

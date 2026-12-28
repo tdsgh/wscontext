@@ -81,8 +81,6 @@ prompt_brief = true
 [graph]
 # glob patterns of the paths that the code graph leaves out, such as "vendor/**"
 exclude = []
-# tell Claude which files a plan it writes may have missed
-plan_hint = true
 # after a commit, name the documents that still use a name the commit removed
 commit_notice = true
 """

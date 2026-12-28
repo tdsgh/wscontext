@@ -13,7 +13,7 @@ VIEWS = ("data", "turns", "queries", "hooks", "session", "code")
 
 def add_arguments(parser) -> None:
     parser.add_argument("view", nargs="*", help="none: the views of 0.7.0 are under `ctx dev stats`")
-    parser.add_argument("--since", help="count lookups, briefs, hints and notices since a date or a "
+    parser.add_argument("--since", help="count lookups, briefs and notices since a date or a "
                                         f"duration like 7d (default: {screen.USE_DAYS}d)")
 
 

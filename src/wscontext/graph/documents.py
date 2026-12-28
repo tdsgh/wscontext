@@ -271,9 +271,9 @@ def mentions(text: str, names: set[str], paths: set[str]) -> dict[str, int]:
     return found
 
 
-def named(text: str, root: Path, known: set[str]) -> tuple[list[str], set[str]]:
+def named(text: str, root: Path, known: set[str]) -> list[str]:
     """The files of `known` that the text names, in its order: by the full path, or by an ending
-    that only one of them has. Then the files that an ending of more than one may mean."""
+    that only one of them has."""
     text = text.replace("\\", "/").replace(f"{root.as_posix()}/", "")
     text = _DOT_FOLDERS.sub("", text)
     written: list[tuple[int, str]] = []
@@ -295,7 +295,6 @@ def named(text: str, root: Path, known: set[str]) -> tuple[list[str], set[str]]:
         if (name := path.rpartition("/")[2]) in names:
             by_name.setdefault(name, []).append(path)
     found_files: dict[str, None] = {}
-    unclear: set[str] = set()
     for _, name in sorted(written):
         # the history also knows files that are gone
         fits = [p for p in by_name.get(name.rpartition("/")[2], [])
@@ -304,9 +303,7 @@ def named(text: str, root: Path, known: set[str]) -> tuple[list[str], set[str]]:
             fits = [name]
         if len(fits) == 1:
             found_files[fits[0]] = None
-        else:
-            unclear.update(fits)
-    return list(found_files), unclear
+    return list(found_files)
 
 
 def naming(root: Path, changed: Iterable[str], documents: Iterable[str]) -> dict[str, list[str]]:
@@ -323,7 +320,7 @@ def naming(root: Path, changed: Iterable[str], documents: Iterable[str]) -> dict
         file = root / document
         if document in changed or not wanted or not file.is_file() or file.is_symlink():
             continue
-        files, _ = named(file.read_text(encoding="utf-8", errors="replace"), root, known)
+        files = named(file.read_text(encoding="utf-8", errors="replace"), root, known)
         if hit := [p for p in files if p in wanted]:
             out[document] = hit
     return out

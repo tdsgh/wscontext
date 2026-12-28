@@ -30,7 +30,6 @@ def test_defaults_when_missing(tmp_path):
     ("capture", "tool_result_max_chars = 8000", 8000),
     ("retrieval", "prompt_brief = false", False),
     ("graph", 'exclude = ["vendor/**"]', ("vendor/**",)),
-    ("graph", "plan_hint = false", False),
     ("graph", "commit_notice = false", False),
 ])
 def test_each_setting_is_read_and_changes_only_itself(tmp_path, section, line, value, eol):
@@ -42,9 +41,9 @@ def test_each_setting_is_read_and_changes_only_itself(tmp_path, section, line, v
 
 
 def test_two_settings_of_one_section_are_both_read(tmp_path):
-    _cfg(tmp_path, '[graph]\nplan_hint = false\nexclude = ["vendor/**"]\n')
+    _cfg(tmp_path, '[graph]\ncommit_notice = false\nexclude = ["vendor/**"]\n')
     assert load_config(tmp_path) == replace(Config(), graph=replace(
-        Config().graph, plan_hint=False, exclude=("vendor/**",)))
+        Config().graph, commit_notice=False, exclude=("vendor/**",)))
 
 
 def test_committed_config_matches_defaults():
@@ -91,13 +90,21 @@ def test_a_changed_fixed_value_has_no_effect_and_is_reported_as_changed(tmp_path
     assert caplog.records == []
 
 
-def test_retrieval_switched_off_in_an_old_file_keeps_the_brief_the_plan_hint_and_the_notice_off(tmp_path):
+def test_retrieval_switched_off_in_an_old_file_keeps_the_brief_and_the_notice_off(tmp_path):
     _cfg(tmp_path, OLD_FILE.read_text().replace("[retrieval]\nenabled = true", "[retrieval]\nenabled = false"))
     cfg = load_config(tmp_path)
-    assert cfg.retrieval.prompt_brief is False and cfg.graph.plan_hint is False
+    assert cfg.retrieval.prompt_brief is False
     assert cfg.graph.commit_notice is False
     assert replace(cfg, retrieval=Config().retrieval, graph=Config().graph) == Config()
     assert ignored_settings(tmp_path)["retrieval.enabled"] == "changed"
+
+
+@pytest.mark.parametrize("value, state", [("false", "changed"), ("true", "default")])
+def test_the_plan_hint_line_of_0_11_0_is_ignored_with_no_output(tmp_path, caplog, capfd, value, state):
+    _cfg(tmp_path, f"[graph]\nplan_hint = {value}\n")
+    assert load_config(tmp_path) == Config()
+    assert ignored_settings(tmp_path) == {"graph.plan_hint": state}
+    assert caplog.records == [] and capfd.readouterr() == ("", "")
 
 
 def test_what_never_was_a_setting_is_ignored_and_reported_as_unknown(tmp_path, caplog):

@@ -12,6 +12,7 @@ from conftest import run_git
 from wscontext.capture import dispatch, handlers
 from wscontext.capture.kinds import ctx_call_key, ctx_invocations, tool_kind
 from wscontext.capture.worker import detach_kwargs
+from wscontext.cli.main import main as ctx_main
 from wscontext.config import HookConfig
 
 
@@ -155,3 +156,18 @@ def test_a_shell_left_inside_the_git_folder_loses_no_call(hook, linked, tmp_path
     assert entry["ok"], entry
     state = json.loads((hook.store.state / "turns" / "sess-cd.json").read_text())
     assert state["tool_calls"] == {"shell": 1}
+
+
+def test_a_plan_hint_call_of_an_old_session_does_nothing(git_repo, capture_on, monkeypatch, capsys):
+    """A session that was open during the update still runs the hook command of 0.11.0."""
+    plan = git_repo / "plan.md"
+    plan.write_text("Change `a.py`.\n")
+    payload = json.dumps({"session_id": "s1", "cwd": str(git_repo), "permission_mode": "plan",
+                          "tool_name": "Write", "tool_input": {"file_path": str(plan)}})
+    before = set((git_repo / ".git").rglob("*"))
+    for tool in ("Write", "Edit"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+        assert ctx_main(["hook", "PlanHint", tool]) == 0
+    assert capsys.readouterr() == ("", "")
+    # no log line and no state
+    assert set((git_repo / ".git").rglob("*")) == before

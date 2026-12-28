@@ -289,7 +289,7 @@ def test_what_hooks_add_while_a_final_step_runs_is_kept(hook, git_repo, transcri
     hook("UserPromptSubmit", "user_prompt_submit")
     tool("Read")
     tool("Edit", file_path=str(git_repo / "one.py"))
-    record_state(prompt_brief_tokens=100, prompt_brief_sessions=["s-a"], hinted_plans=["p1.md"])
+    record_state(prompt_brief_tokens=100, prompt_brief_sessions=["s-a"])
     commit = worker.commit_paths
 
     def resume_then_commit(*args) -> None:
@@ -298,7 +298,6 @@ def test_what_hooks_add_while_a_final_step_runs_is_kept(hook, git_repo, transcri
         tool("Read")
         tool("Bash", command="ctx find x")
         tool("Edit", file_path=str(git_repo / "two.py"))
-        record_state(hinted_plans=["p1.md", "p2.md"])
         commit(*args)
 
     monkeypatch.setattr(worker, "commit_paths", resume_then_commit)
@@ -312,7 +311,7 @@ def test_what_hooks_add_while_a_final_step_runs_is_kept(hook, git_repo, transcri
     state = read_json(turn_state_path(store, "sess-cap1"))
     assert len(state.pop("turns")) == 1
     assert state == {"transcript": str(transcript), "tool_calls": {"read": 1, "ctx": 1, "edit": 1},
-                     "ctx_calls": {"find": 1}, "files": ["two.py"], "hinted_plans": ["p2.md"]}
+                     "ctx_calls": {"find": 1}, "files": ["two.py"]}
     assert "sess-cap1" in read_json(active_path(store))[str(store.root)]
 
     assert hook("SessionEnd", "session_end")["ok"]
@@ -320,7 +319,24 @@ def test_what_hooks_add_while_a_final_step_runs_is_kept(hook, git_repo, transcri
     assert len(rec.turns) == rec.prompts == 2
     assert rec.tool_calls == {"read": 2, "edit": 2, "ctx": 1} and rec.ctx_calls == {"find": 1}
     assert rec.files_touched == ["one.py", "two.py"]
-    assert (rec.prompt_brief_tokens, rec.prompt_brief_sessions, rec.plan_hints) == (100, ["s-a"], 2)
+    assert (rec.prompt_brief_tokens, rec.prompt_brief_sessions) == (100, ["s-a"])
+    assert not turn_state_path(store, "sess-cap1").exists()
+
+
+def test_the_plan_hints_of_an_older_version_are_kept_and_its_turn_state_is_cleaned_up(hook):
+    store = hook.store
+    run_session(hook)
+    record = read_session(store, "sess-cap1")
+    record.plan_hints = 3
+    write_session(store, record, Config())
+    # a session that was open during the update: its turn state still names the hinted plans
+    run_session(hook, end=False)
+    update_json(turn_state_path(store, "sess-cap1"), lambda d: d.update(hinted_plans=["p1.md"]),
+                Config())
+
+    assert hook("SessionEnd", "session_end")["ok"]
+
+    assert read_session(store, "sess-cap1").plan_hints == 3
     assert not turn_state_path(store, "sess-cap1").exists()
 
 

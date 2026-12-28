@@ -38,8 +38,8 @@ def test_a_step_is_measured_at_the_parent_of_its_commit(git_repo, tmp_path, monk
     step = {"commit": sha, "named": ["a.py"]}
     done = mr.replay(step, work)
 
-    # missed: 12 + b.py and one test; a list shows 10 files and 5 tests, the hint 5 files
-    assert done == mr.Replayed(14, mr.Score(2, 3, 11), mr.Score(2, 3, 5))
+    # missed: 12 + b.py and one test; a list shows 10 files and 5 tests
+    assert done == mr.Replayed(14, mr.Score(2, 3, 11))
     # the clone is used again
     assert mr.replay(step, work) == done
 
@@ -66,8 +66,8 @@ def fake_run(monkeypatch, tmp_path, *replayed: mr.Replayed) -> int:
 
 
 def test_the_limits_apply_to_all_steps_together(monkeypatch, tmp_path, capsys):
-    good = mr.Replayed(10, mr.Score(8, 20, 10), mr.Score(4, 10, 10))
-    none = mr.Replayed(10, mr.Score(0, 20, 10), mr.Score(0, 0, 10))
+    good = mr.Replayed(10, mr.Score(8, 20, 10))
+    none = mr.Replayed(10, mr.Score(0, 20, 10))
     assert fake_run(monkeypatch, tmp_path, good, none) == 0
     out = capsys.readouterr().out
     assert [line for line in out.splitlines() if line.endswith("steps")] == [
@@ -75,14 +75,11 @@ def test_the_limits_apply_to_all_steps_together(monkeypatch, tmp_path, capsys):
     assert "40.0% (8 of 20), limit 40%" in out
 
 
-@pytest.mark.parametrize("map_score, hint_score, label", [
-    (mr.Score(39, 100, 100), mr.Score(30, 100, 100), "map: missed files it names"),
-    (mr.Score(40, 201, 100), mr.Score(30, 100, 100), "map: suggestions that are right"),
-    (mr.Score(40, 200, 100), mr.Score(19, 50, 100), "hint: missed files it names"),
-    (mr.Score(40, 200, 100), mr.Score(29, 100, 100), "hint: suggestions that are right")])
-def test_one_result_under_its_limit_fails(monkeypatch, tmp_path, capsys, map_score, hint_score,
-                                          label):
-    assert fake_run(monkeypatch, tmp_path, mr.Replayed(100, map_score, hint_score)) == 1
+@pytest.mark.parametrize("map_score, label", [
+    (mr.Score(39, 100, 100), "map: missed files it names"),
+    (mr.Score(40, 201, 100), "map: suggestions that are right")])
+def test_one_result_under_its_limit_fails(monkeypatch, tmp_path, capsys, map_score, label):
+    assert fake_run(monkeypatch, tmp_path, mr.Replayed(100, map_score)) == 1
     assert capsys.readouterr().err == f"\nFAIL: under the limit: {label}\n"
 
 

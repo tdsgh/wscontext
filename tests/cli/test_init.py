@@ -69,10 +69,10 @@ def test_default_config_template_is_the_defaults():
     parsed = tomllib.loads(text)
     assert parsed == {"redaction": {"extra_patterns": []}, "sync": {}, "retention": {"raw_days": 180},
                       "capture": {"tool_result_max_chars": 0}, "retrieval": {"prompt_brief": True},
-                      "graph": {"exclude": [], "plan_hint": True, "commit_notice": True}}
-    # each of the eight has its own comment line, `remote` too, which is unset
+                      "graph": {"exclude": [], "commit_notice": True}}
+    # each of the seven has its own comment line, `remote` too, which is unset
     lines = text.splitlines()
-    assert sum(x.startswith("# ") for x in lines) == 8
+    assert sum(x.startswith("# ") for x in lines) == 7
     assert "`remote`" in lines[lines.index("[sync]") + 1]
     # the committed file and the template agree with the dataclasses, and so with each other
     assert tomllib.loads((REPO_ROOT / ".wscontext" / "config.toml").read_text()) == parsed
@@ -981,3 +981,27 @@ def test_doctor_reads_a_launcher_path_with_a_quote(repo, tmp_path, capsys):
     ctx(capsys, "init", "--launcher", str(launcher))
     check = _checks(capsys)["git hook launcher"]
     assert check["status"] == "ok" and check["detail"] == launcher.as_posix()
+
+
+@pytest.mark.parametrize("value, meaning", [
+    ("false", "changed from the default, but without effect since 0.12.0"),
+    ("true", "at the default, and without effect since 0.12.0")])
+def test_doctor_names_the_version_of_each_setting_without_effect(repo, opts, capsys, value, meaning):
+    ctx(capsys, *opts, "init")
+    (repo / ".wscontext" / "config.toml").write_text(
+        f"[retrieval]\nprompt_brief = false\n[graph]\nplan_hint = {value}\ncommit_notice = false\n"
+        "[search]\nsemantic = false\n")
+
+    _, out, _ = ctx(capsys, *opts, "doctor")
+
+    assert f"{meaning}: graph.plan_hint" in out
+    assert "changed from the default, but without effect since 0.8.0: search.semantic" in out
+    loaded = load_config(repo)
+    assert not loaded.retrieval.prompt_brief and not loaded.graph.commit_notice
+
+
+def test_doctor_says_what_an_old_switch_still_keeps_off(repo, opts, capsys):
+    ctx(capsys, *opts, "init")
+    (repo / ".wscontext" / "config.toml").write_text("[retrieval]\nenabled = false\n")
+    _, out, _ = ctx(capsys, *opts, "doctor")
+    assert "now only keeps the commit notice and the first-prompt brief off" in out

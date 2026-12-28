@@ -145,8 +145,7 @@ def _drop_counted(store: StorePaths, config: Config, session_id: str, counted: d
     with FileLock(path.with_name(path.name + ".lock"), stale_after=10, timeout=15):
         state = read_json(path)
         left: dict = {}
-        for name in ("turns", "hinted_plans"):  # only ever appended to
-            left[name] = state.get(name, [])[len(counted.get(name, [])):]
+        left["turns"] = state.get("turns", [])[len(counted.get("turns", [])):]  # only appended to
         for name in ("files", "prompt_brief_sessions"):
             left[name] = [v for v in state.get(name, []) if v not in counted.get(name, [])]
         for name in ("tool_calls", "ctx_calls"):
@@ -213,8 +212,6 @@ def _final(store: StorePaths, config: Config, session_id: str, source: Path | No
         record.prompt_brief_tokens = (record.prompt_brief_tokens or 0) + state["prompt_brief_tokens"]
         record.prompt_brief_sessions = list(dict.fromkeys(
             [*(record.prompt_brief_sessions or []), *state.get("prompt_brief_sessions", [])]))
-    if "hinted_plans" in state:
-        record.plan_hints = (record.plan_hints or 0) + len(state["hinted_plans"])
     record.head_end = git_value(store, "rev-parse", "HEAD")
     if raw.is_file():
         record.transcript_bytes = stored_sizes(raw, store.raw / "subagents" / session_id)

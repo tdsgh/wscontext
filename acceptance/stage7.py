@@ -1,71 +1,40 @@
 """Stage-7 acceptance run: docs/hist/wscontext-phase-7.md §10, §12 and §13 against the code of this working tree.
 
     .venv/bin/python acceptance/stage7.py [--only NAME ...] [--no-claude] [--list] [--keep]
-                                          [--model NAME] [--max-budget-usd N] [--installed]
 
 Not part of the offline suite (pytest never collects `acceptance/`). Each scenario is isolated as in
 `stage5.py`: its own temporary folder, HOME, CLAUDE_CONFIG_DIR, Git config and plugin data folder,
 and its own copy of the working tree. `share_both_ways` has two of each, one for each clone. The
-scenarios run at the same time, except those of `ALONE`: they check what a hook printed within its
-time budget, so they run one after the other, after the rest.
+scenarios run at the same time.
 
-The 0.8.0 code is `git archive` of the tag `v0.8.0`.
-
-`plan_mode` is the only scenario that spends API usage. Its headless session runs in an empty config
-folder, so it sees no login: export CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) or
-ANTHROPIC_API_KEY for the run. It installs the plugin with the README's commands, as `first_answer`
-of `stage5.py` does. With `--installed` it uses the plugin and the login of this machine instead, as
-`stage1.py` does; Claude Code then keeps the plan file and the transcript in the real config folder.
-`--no-claude` skips it. Run it with `--keep`: a kept transcript can be read
-again without paying for another session.
+The 0.8.0 code is `git archive` of the tag `v0.8.0`. No scenario spends API usage; `--no-claude` is
+accepted as in the other scripts.
 """
 
 import argparse
 import json
 import os
-import shlex
 import shutil
 import sqlite3
 import sys
 import tempfile
-import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from pathlib import Path
 
-from stage1 import CLAUDE_TIMEOUT, Fail, check, init_repo, locate_plugin, wait_for
+from stage1 import Fail, check, init_repo, wait_for
 from stage2 import doctor_item, hook, push_session, shared_repo
 from stage3 import commit_all, write
 from stage4 import new_repo, run_session
 from stage4_sync import new_sid, wait_history, wait_remote
-from stage5 import (AUTH_VARS, INSTALL_HEADING, README, ROOT, Box, Plugin, Scenario, claude_plugin, copy_tree,
-                    export_commit, installed, local_marketplace, make_box, nothing_installed, own_processes,
-                    plugin_commands, plugin_version, real_config_dirs, real_home, run_one, select, session_cost, settle,
-                    uv_dirs)
+from stage5 import (INSTALL_HEADING, README, ROOT, Box, Scenario, claude_plugin, copy_tree, export_commit,
+                    installed, local_marketplace, make_box, nothing_installed, own_processes, plugin_commands,
+                    plugin_version, real_config_dirs, real_home, run_one, select, settle, uv_dirs)
 from stage6 import history_files, output, peer_of, quiet, session_of, shown, store_counts, use
 
 OLD_TAG = "v0.8.0"
 # the version the removed commands must name: what their message says, not what the manifest holds
 REMOVED_IN = "0.9.0"
-# these check a hook's output, which a loaded machine could lose to the hook's time budget
-ALONE = {"hint_once", "hint_no_graph", "plan_mode"}
-HINT_START = "files this plan does not name"
-PLAN_TEXT = "Change how invoice totals are rounded in billing/totals.py.\n"
-# the two steps the paid session takes: no file names in the first, so only the `Edit` can give the hint
-FIRST_LINE = "Change how invoice totals are rounded."
-SECOND_LINE = "Files that change: billing/totals.py"
-PROMPT = f"""This checks one tool, so follow these steps exactly and do nothing else.
-
-1. Use the Write tool to create the plan file that plan mode names, with exactly this one line as its content:
-{FIRST_LINE}
-2. Then use the Edit tool on the same plan file to add this second line below the first one:
-{SECOND_LINE}
-3. Then reply with the plan as text, in at most five lines.
-
-Do not read other files, do not start agents and do not call ExitPlanMode."""
-PAID_MODEL = "haiku"
-
-
 # --- helpers -----------------------------------------------------------------------------------
 
 def old_code(acc: Box) -> Path:
@@ -127,99 +96,6 @@ def set_up(acc: Box, name: str) -> Path:
     repo = new_repo(acc, name)
     commit_all(acc, repo, "wscontext setup")
     return repo
-
-
-def pair_repo(acc: Box, name: str) -> Path:
-    """`billing/totals.py` and `billing/report.py` changed in the same three commits, with the
-    README: a plan that names the first one gets a hint for the second."""
-    repo = set_up(acc, name)
-    for i in (1, 2, 3):
-        commit(acc, repo, f"round totals {i}", {
-            "billing/totals.py": f"def total(rows):\n    return round(sum(rows), {i})\n",
-            "billing/report.py": f"def report(rows):\n    return 'total {i}'\n",
-            "README.md": f"# billing {i}\n"})
-    settle(acc, repo)
-    wait_graph(acc, repo)
-    return repo
-
-
-def hint_command(acc: Box, tool: str) -> str:
-    """The command of the waiting `PostToolUse` entry for `tool`, as the plugin's `hooks.json` has it."""
-    hooks = json.loads((acc.plugin.root / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    handlers = hooks["PostToolUse"][1]["hooks"]
-    found = [h["command"] for h in handlers if h.get("if", "").startswith(f"{tool}(")]
-    check(len(found) == 1, f"hooks.json has no one waiting handler for {tool}: {handlers}")
-    return found[0]
-
-
-def plan_hook(acc: Box, repo: Path, sid: str, tool: str, path: Path, mode: str = "plan") -> str:
-    """Run the hint's hook command line as Claude Code does after `tool` wrote `path`; returns the
-    text for Claude, empty when there is none. A silent hook must have logged a run that worked."""
-    before = len(log_entries(acc, repo, "PlanHint"))
-    payload = {"session_id": sid, "cwd": str(repo), "transcript_path": "", "hook_event_name": "PostToolUse",
-               "permission_mode": mode, "tool_name": tool, "tool_input": {"file_path": str(path)},
-               "tool_response": {"success": True}}
-    done = acc.run(["sh", "-c", hint_command(acc, tool)], repo, stdin=json.dumps(payload),
-                   env={"CLAUDE_PLUGIN_ROOT": acc.plugin.root.as_posix(),
-                        "CLAUDE_PLUGIN_DATA": acc.plugin.data.as_posix()})
-    check(done.returncode == 0, f"the hint hook exited {done.returncode}: {output(done)[:400]}")
-    runs = log_entries(acc, repo, "PlanHint")[before:]
-    check(len(runs) == 1 and runs[0]["ok"] and runs[0]["ms"] < 2000,
-          f"the hint hook did not log one good run within its 2000 ms: {runs}")
-    if not done.stdout.strip():
-        return ""
-    said = json.loads(done.stdout)["hookSpecificOutput"]
-    check(said["hookEventName"] == "PostToolUse", f"the hint names the event {said['hookEventName']}")
-    return said["additionalContext"]
-
-
-def check_hint(text: str) -> None:
-    for part in (HINT_START, "A suggestion, not a rule.",
-                 "- billing/report.py: changed together with billing/totals.py in 3 of its 3 commits",
-                 "Full map: ctx map billing/totals.py"):
-        check(part in text, f"the hint lacks {part!r}: {text!r}")
-
-
-def plan_run(entries: list[dict]) -> str:
-    """What the transcript of the paid session must show: one hint, given for the `Edit` of the plan
-    after a `Write` that named no file, and in Claude's context before its final answer."""
-    uses: dict[str, tuple[int, str, dict]] = {}
-    hints, answers, kinds = [], [], set()
-    for at, entry in enumerate(entries):
-        if entry.get("isSidechain"):
-            continue
-        attached = entry.get("attachment") or {}
-        if entry.get("type") == "attachment":
-            kinds.add(f"{attached.get('type')}:{attached.get('hookName')}")
-            if attached.get("type") == "hook_additional_context":
-                content = attached.get("content")
-                text = "\n".join(content) if isinstance(content, list) else str(content)
-                if HINT_START in text:
-                    hints.append((at, attached.get("toolUseID"), text))
-        if entry.get("type") == "assistant":
-            content = entry.get("message", {}).get("content")
-            for block in content if isinstance(content, list) else []:
-                if block.get("type") == "tool_use":
-                    uses[block["id"]] = (at, block.get("name", "?"), block.get("input") or {})
-                elif block.get("type") == "text" and block.get("text", "").strip():
-                    answers.append(at)
-    called = [f"{name} {given.get('file_path', '')}".strip() for _, name, given in uses.values()]
-    check(len(hints) == 1, f"{len(hints)} hints reached Claude, wanted one; it called {called}; the transcript "
-          f"has these attachments: {sorted(kinds)}")
-    at, use_id, text = hints[0]
-    before = [u for u in uses.values() if u[0] < at]
-    check(use_id in uses or before, "the hint follows no tool call")
-    _, tool, given = uses[use_id] if use_id in uses else before[-1]
-    plan = given.get("file_path", "")
-    check(tool == "Edit" and plan.endswith(".md"), f"the hint answers {tool} {plan}, not the Edit of the plan: {called}")
-    written = [i.get("content", "") for _, name, i in uses.values()
-               if name == "Write" and i.get("file_path") == plan]
-    check(written and "totals.py" not in written[0],
-          f"the plan was not first written without file names, so the Edit handler was not shown: {written[:1]}")
-    for part in ("- billing/report.py:", "ctx map billing/totals.py"):
-        check(part in text, f"the hint lacks {part!r}: {text!r}")
-    check(answers and answers[-1] > at, "the hint did not reach Claude before its final answer")
-    return f"one hint after the Edit of {Path(plan).name}, before the final answer"
 
 
 # --- scenarios ---------------------------------------------------------------------------------
@@ -357,49 +233,6 @@ def commit_keeps_current(acc: Box) -> str:
     return "a commit left the graph current without a graph command"
 
 
-def hint_once(acc: Box) -> str:
-    acc.build_env()
-    repo = pair_repo(acc, "once")
-    sid = new_sid("ho")
-    plan = acc.config / "plans" / "quiet-river.md"  # a plan by its mode and folder, not by its name
-    plan.parent.mkdir(parents=True, exist_ok=True)
-    plan.write_text(PLAN_TEXT)
-    check_hint(plan_hook(acc, repo, sid, "Write", plan))
-    plan.write_text(PLAN_TEXT + "Also update the callers of billing/totals.py.\n")
-    again = [plan_hook(acc, repo, sid, "Edit", plan), plan_hook(acc, repo, sid, "Write", plan)]
-    check(again == ["", ""], f"a second hint for the same plan: {again}")
-    for rel in ("README.md", "docs/architecture.md"):
-        write(repo, rel, PLAN_TEXT)
-        said = plan_hook(acc, repo, sid, "Write", repo / rel, mode="default")
-        check(not said, f"a hint for {rel}: {said}")
-    write(repo, "my-Plan.md", PLAN_TEXT)  # the same text and session, so only the plan rule kept the others silent
-    check_hint(plan_hook(acc, repo, sid, "Write", repo / "my-Plan.md", mode="default"))
-    listed = acc.ctx_json(repo, "map", "billing/totals.py")["results"]
-    check(any(r["id"] == "billing/report.py" for r in listed), f"the command of the hint: {listed}")
-    settle(acc, repo)
-    return "one hint for a plan, none for its second edit, a README or an architecture document"
-
-
-def hint_no_graph(acc: Box) -> str:
-    acc.build_env()
-    repo = pair_repo(acc, "nograph")
-    path = graph_path(acc, repo)
-    for suffix in ("", "-wal", "-shm"):
-        Path(f"{path}{suffix}").unlink(missing_ok=True)
-    runs = len(log_entries(acc, repo, "worker:graph"))
-    sid = new_sid("hn")
-    plan = repo / "plan.md"
-    plan.write_text(PLAN_TEXT)
-    said = plan_hook(acc, repo, sid, "Write", plan)
-    check(not said, f"a hint without a graph: {said}")
-    wait_graph(acc, repo)
-    built = wait_for(lambda: log_entries(acc, repo, "worker:graph")[runs:], "the log of the graph worker")
-    check(built[-1]["ok"], f"the graph worker: {built}")
-    check_hint(plan_hook(acc, repo, sid, "Edit", plan))  # the silent run left no mark
-    settle(acc, repo)
-    return "without a graph no hint; the hook started the build, and the next edit of the plan got the hint"
-
-
 def removed_commands(acc: Box) -> str:
     acc.build_env()
     repo = set_up(acc, "removed")
@@ -524,8 +357,8 @@ def share_both_ways(acc: Box) -> str:
 
 
 class ThisMachine(Box):
-    """The installed plugin and the login of this machine, for `plan_mode --installed`; only the
-    repository is a throwaway one."""
+    """The installed plugin and the login of this machine, for a paid scenario run with
+    `--installed`; only the repository is a throwaway one."""
 
     def run(self, *args, **kwargs):
         return super(Box, self).run(*args, **kwargs)
@@ -552,84 +385,35 @@ def install_plugin(acc: Box) -> None:
     acc.build_env()
 
 
-def plan_mode(acc: Box) -> str:
-    check(acc.claude_bin, "claude is not on PATH")
-    if isinstance(acc, ThisMachine):
-        check(acc.plugin.version == plugin_version(ROOT),
-              f"the installed plugin is {acc.plugin.version}, this tree is {plugin_version(ROOT)}; nothing was spent")
-    else:
-        install_plugin(acc)
-    repo = pair_repo(acc, "plan")
-    # before anything is paid: the installed hook gives this repository's hint, in another session
-    probe = repo / "plan-probe.md"
-    probe.write_text(PLAN_TEXT)
-    check_hint(plan_hook(acc, repo, new_sid("probe"), "Write", probe))
-    probe.unlink()
-    settle(acc, repo)
-
-    sid = str(uuid.uuid4())
-    cmd = acc.claude_cmd(sid, False, "Read Write Edit")
-    cmd[cmd.index("dontAsk")] = "plan"
-    cmd += ["--disallowedTools", "Agent,Task,Bash,Skill,AskUserQuestion,WebSearch,WebFetch,ToolSearch"]
-    print(f"plan_mode: {shlex.join(cmd)}", flush=True)
-    done = acc.run(cmd, repo, stdin=PROMPT, timeout=CLAUDE_TIMEOUT)
-    (acc.tmp / "claude.out").write_text(done.stdout)
-    (acc.tmp / "claude.err").write_text(done.stderr)
-    cost = session_cost(done.stdout)
-    print(f"plan_mode: the session cost ${cost:.4f}", flush=True)
-    result = next((e for line in done.stdout.splitlines() if line.startswith("{")
-                   and (e := json.loads(line)).get("type") == "result"), None)
-    check(result and not result.get("is_error"),
-          f"claude -p failed (exit {done.returncode}): {(result or {}).get('result') or done.stderr[-400:]}")
-    found = list((acc.config / "projects").glob(f"*/{sid}.jsonl"))
-    check(len(found) == 1, f"no transcript of the session under {acc.config / 'projects'}: {found}")
-    seen = plan_run([json.loads(line) for line in found[0].read_text(encoding="utf-8").splitlines() if line])
-    runs = [e for e in log_entries(acc, repo, "PlanHint") if e.get("session_id") == sid]
-    check(len(runs) >= 2 and all(e["ok"] for e in runs), f"the hint hook for the Write and the Edit: {runs}")
-    settle(acc, repo)
-    return f"{seen}; cost ${cost:.4f}"
-
-
 SCENARIOS = [
     Scenario("outside_calls", outside_calls, False, "re.search() next to an own search(): no link in the map or ctx why (§12)"),
     Scenario("map_sections", map_sections, False, "order, reasons, limits, --full, --json (§4)"),
     Scenario("init_builds_graph", init_builds_graph, False, "after ctx init the graph appears without a graph command (§7)"),
     Scenario("commit_keeps_current", commit_keeps_current, False, "the graph is current after a commit (§7)"),
-    Scenario("hint_once", hint_once, False, "one hint through the real hook command line, then none (§6, §12)"),
-    Scenario("hint_no_graph", hint_no_graph, False, "no hint without a graph, and the graph is built (§12)"),
     Scenario("removed_commands", removed_commands, False, f"ctx code and ctx impact name {REMOVED_IN} and ctx map (§8)"),
     Scenario("update_keeps_data", update_keeps_data, False, f"a store made by {OLD_TAG} code keeps its sessions and links (§10)"),
     Scenario("share_both_ways", share_both_ways, False, f"one clone on {OLD_TAG}, one updated: records arrive in both directions (§10)"),
-    Scenario("plan_mode", plan_mode, True, "PAID: a real session writes a plan in plan mode and gets the hint (§12)"),
 ]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--only", action="append", metavar="NAME", help="run only this scenario (repeatable; a comma-separated list works too)")
-    parser.add_argument("--no-claude", action="store_true", help="skip the scenario that spends API usage")
+    parser.add_argument("--no-claude", action="store_true", help="accepted like in the other scripts: no scenario spends API usage")
     parser.add_argument("--list", action="store_true", help="list scenarios and exit")
     parser.add_argument("--keep", action="store_true", help="keep the temporary directory")
-    parser.add_argument("--model", default=PAID_MODEL, help="model of the paid session (default: %(default)s)")
-    parser.add_argument("--max-budget-usd", type=float, default=0.5, help="API spend cap of the paid session")
-    parser.add_argument("--installed", action="store_true",
-                        help="run plan_mode with the plugin and the login of this machine")
     args = parser.parse_args(argv)
     only = [n for item in args.only or [] for n in item.split(",") if n]
     unknown = set(only) - {s.name for s in SCENARIOS}
     if unknown:
         parser.error(f"unknown scenario(s): {', '.join(sorted(unknown))}; --list shows them")
-    if args.installed and only != ["plan_mode"]:
-        parser.error("--installed is for `--only plan_mode`")
-    cap = f"at most ${args.max_budget_usd:.2f} (one claude -p call)"
     if args.list:
         for s in SCENARIOS:
-            print(f"{s.name:22} {'claude -p' if s.claude else 'offline  '}  {s.what}")
-        print(f"\nplan_mode spends {cap}")
+            print(f"{s.name:22} {s.what}")
         return 0
 
     chosen, skipped = select(SCENARIOS, only, args.no_claude, {})
-    for tool in ("git", "uv", "sh") + (("claude",) if any(s.claude for s in chosen) else ()):
+    for tool in ("git", "uv", "sh"):
         if shutil.which(tool) is None:
             sys.exit(f"{tool} is not on PATH")
     shared = uv_dirs()
@@ -638,21 +422,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(f"isolation: the temporary folder {base} is inside the real config folder")
     tmp = Path(tempfile.mkdtemp(prefix="wscontext-acceptance7-")).resolve()
     print(f"plugin code: the working tree of {ROOT}, version {plugin_version(ROOT)}\nworking directory: {tmp}")
-    if any(s.claude for s in chosen):
-        print(f"plan_mode spends {cap}")
     print()
 
     def make(name: str) -> Box:
-        if args.installed:
-            (tmp / name).mkdir()
-            # not the session that runs this script
-            env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID")} | {
-                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-            return ThisMachine(tmp / name, locate_plugin(None, None), args.model, args.max_budget_usd, env,
-                               claude_bin=shutil.which("claude"))
-        box = make_box(tmp, name, dict(os.environ), shared, args.max_budget_usd, args.model)
-        if name == "plan_mode":
-            box.env |= {k: os.environ[k] for k in AUTH_VARS if os.environ.get(k)}
+        box = make_box(tmp, name, dict(os.environ), shared, 0.0, None)
         copy_tree(box.plugin.root)
         return box
 
@@ -671,15 +444,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for name, reason in skipped.items():
             print(f"{'SKIP':6} {name}  {reason}  (0s)")
-        together = [s for s in chosen if s.name not in ALONE]
-        with ThreadPoolExecutor(max_workers=max(1, len(together))) as pool:
-            futures = {pool.submit(run_one, s, make): s.name for s in together}
+        with ThreadPoolExecutor(max_workers=max(1, len(chosen))) as pool:
+            futures = {pool.submit(run_one, s, make): s.name for s in chosen}
             for future in as_completed(futures):
                 report(futures[future], *future.result())
-        for s in chosen:
-            if s.name in ALONE:
-                workers_ended()
-                report(s.name, *run_one(s, make))
     finally:
         workers_ended()
         if args.keep:

@@ -61,7 +61,7 @@ class SessionRecord:
     imported_at: str | None = None
     # prompts of a finished session, `/clear` not counted; None before 0.8.0. No schema bump either
     prompts: int | None = None
-    # plan hints given; None when there was none. No schema bump either
+    # plan hints that a version before 0.12.0 gave: only read, and kept when the record is written
     plan_hints: int | None = None
     schema_version: int = CURRENT_SCHEMA
 

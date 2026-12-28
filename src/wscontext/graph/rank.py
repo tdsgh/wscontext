@@ -1,5 +1,5 @@
 """The files likely to change with a list of files, from the graph as it is: those that changed in
-the same commits and those that import them. The change map and the plan hint use this one ranking.
+the same commits and those that import them. The change map uses this ranking.
 
 A hook runs this module: it and what it imports use the standard library only.
 """
@@ -19,10 +19,6 @@ from wscontext.graph import query
 SMOOTHING = 2
 # enters the map with this share, or with an import of a listed file
 MAP_SHARE = 0.35
-# a strong suggestion: this share, and at least this many common commits with one listed file
-STRONG_SHARE = 0.4
-STRONG_COUNT = 2
-STRONG_LIMIT = 5
 # added to the best share: for the part of the listed files it changed with, for each listed file
 # it imports, and for a test named after a listed file
 COVERAGE_WEIGHT = 0.3
@@ -58,8 +54,6 @@ class Suggestions:
     # each in order, best first
     files: list[Suggestion]
     tests: list[Suggestion]
-    # the first `STRONG_LIMIT` of both lists together that pass the higher bar
-    strong: list[Suggestion]
 
 
 def is_document(path: str) -> bool:
@@ -105,6 +99,4 @@ def suggest(conn: sqlite3.Connection, root: Path, paths: Iterable[str]) -> Sugge
     order = [s for _, s in sorted(ranked, key=lambda r: (not r[1].together, -r[0], r[1].path))]
     return Suggestions(
         files=[s for s in order if s.path not in tests],
-        tests=[s for s in order if s.path in tests],
-        strong=[s for s in order if any(_share(t) >= STRONG_SHARE and t.count >= STRONG_COUNT
-                                        for t in s.together)][:STRONG_LIMIT])
+        tests=[s for s in order if s.path in tests])

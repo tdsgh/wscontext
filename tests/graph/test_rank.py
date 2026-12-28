@@ -46,7 +46,6 @@ def test_a_file_with_both_signals_is_listed_once_with_both_reasons(store):
         "use.py", [rank.Together("load.py", 3, 4)],
         [query.Dependent("use.py", "load.py", [query.Use("load", 3)])])]
     assert found.tests == []
-    assert found.strong == found.files
 
 
 def test_the_reasons_name_every_listed_file_best_share_first(store):
@@ -78,23 +77,20 @@ def test_files_that_changed_together_come_before_files_that_only_import(store):
     assert found[1].together == []
 
 
-def test_one_common_commit_is_no_suggestion_and_two_are_a_strong_one(store):
+def test_one_common_commit_is_no_suggestion_and_two_are_one(store):
     commit(store, "a.py", "b.py")
-    assert suggest(store, "a.py") == rank.Suggestions([], [], [])
+    assert suggest(store, "a.py") == rank.Suggestions([], [])
     commit(store, "a.py", "b.py")
-    found = suggest(store, "a.py")
-    assert names(found.files) == names(found.strong) == ["b.py"]
+    assert names(suggest(store, "a.py").files) == ["b.py"]
 
 
-def test_an_import_alone_is_never_strong(store):
+def test_an_import_alone_is_enough(store):
     write(store, "a.py", "def f():\n    pass\n")
     write(store, "user.py", "import a\n\na.f()\n")
     commit(store, "a.py")
     commit(store, "user.py")
 
-    found = suggest(store, "a.py")
-
-    assert names(found.files) == ["user.py"] and found.strong == []
+    assert names(suggest(store, "a.py").files) == ["user.py"]
 
 
 def test_tests_are_apart_and_a_test_named_after_a_listed_file_comes_first(store):
@@ -105,19 +101,6 @@ def test_tests_are_apart_and_a_test_named_after_a_listed_file_comes_first(store)
 
     assert names(found.files) == ["src.py"]
     assert names(found.tests) == ["tests/test_load.py", "tests/test_all.py"]
-    # the strong ones are the top of one order over both lists
-    assert names(found.strong) == ["tests/test_load.py", "src.py", "tests/test_all.py"]
-
-
-def test_at_most_five_are_strong(store):
-    others = [f"f{n}.py" for n in range(7)]
-    for _ in range(3):
-        commit(store, "a.py", *others)
-
-    found = suggest(store, "a.py")
-
-    assert names(found.files) == others
-    assert names(found.strong) == others[:5]
 
 
 def test_listed_files_documents_and_removed_files_are_left_out(store):
@@ -134,8 +117,8 @@ def test_a_document_and_a_new_file_can_be_listed(store):
         commit(store, "guide.md", "a.py")
 
     assert names(suggest(store, "guide.md", "new.py").files) == ["a.py"]
-    assert suggest(store, "new.py") == rank.Suggestions([], [], [])
-    assert suggest(store) == rank.Suggestions([], [], [])
+    assert suggest(store, "new.py") == rank.Suggestions([], [])
+    assert suggest(store) == rank.Suggestions([], [])
 
 
 def test_the_module_imports_only_the_standard_library():

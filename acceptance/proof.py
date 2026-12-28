@@ -858,15 +858,15 @@ def named_files(plan: str) -> list[str]:
 
 
 def rehearse(acc: Acc, task: Task, repo: Path) -> list[str]:
-    """In a second copy: ctx is content, answers for the plan, and its hooks take an edit of the plan and a commit."""
+    """In a second copy: ctx is content, answers for the plan, and its hooks take a session start and a commit."""
     copy = repo.parent / "second"
     copy_tree(repo, copy)
     found, sid = [], str(uuid.uuid4())
     log = acc.store(copy) / "logs" / "hooks.jsonl"
 
-    def hook(event: str, *args: str, **given) -> None:
+    def hook(event: str, **given) -> None:
         payload = {"session_id": sid, "cwd": str(copy), "transcript_path": "", "hook_event_name": event, **given}
-        done = acc.run([*acc.plugin.ctx, "hook", event, *args], copy, stdin=json.dumps(payload))
+        done = acc.run([*acc.plugin.ctx, "hook", event], copy, stdin=json.dumps(payload))
         if done.returncode or done.stderr.strip():
             found.append(f"the hook {event} failed: {done.stderr.strip()[:300]}")
 
@@ -888,14 +888,13 @@ def rehearse(acc: Acc, task: Task, repo: Path) -> list[str]:
     note.parent.mkdir(exist_ok=True)
     with note.open("a", encoding="utf-8") as f:
         f.write("\nA line for the check.\n")
-    hook("PlanHint", "Edit", tool_name="Edit", tool_input={"file_path": str(note)}, permission_mode="dontAsk")
     acc.git(copy, "add", "-A")
     done = acc.run(["git", "commit", "-q", "-m", "Check the hooks"], copy)
     if done.returncode or re.search(r"(?i)error|traceback|not found", done.stderr):
         found.append(f"the commit failed: {done.stderr.strip()[:300]}")
     logged = runs()[before:]
     events = {str(r.get("event")).lower() for r in logged}
-    found += [f"no run of {e} is logged" for e in ("sessionstart", "planhint", "git:post-commit") if e not in events]
+    found += [f"no run of {e} is logged" for e in ("sessionstart", "git:post-commit") if e not in events]
     found += [f"{r.get('event')} failed: {r.get('error')}" for r in logged if r.get("ok") is False]
     return found
 

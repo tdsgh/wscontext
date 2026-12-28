@@ -77,7 +77,7 @@ def test_an_empty_repository(git_repo, monkeypatch, capsys, spawned):
         "Working   capture is on; no failures in the last 7 days",
         "          no session captured yet",
         "Captured  0 sessions, 1 commit, 0 with a link (0%), 0 B",
-        "Used      last 30 days: 0 lookups by Claude, 0 by you; 0 first-prompt briefs, 0 plan hints, 0 commit notices"]
+        "Used      last 30 days: 0 lookups by Claude, 0 by you; 0 first-prompt briefs, 0 commit notices"]
     assert not (git_repo / ".git" / "wscontext").exists() and spawned == []
 
 
@@ -121,7 +121,7 @@ def test_a_healthy_repository(world, capsys, spawned):
         f"          last session captured {local(ended)}",
         f"Captured  3 sessions, {data['captured']['commits']} commits, 1 with a link (33%), "
         f"{disk / 1024:.1f} KB",
-        "Used      last 30 days: 2 lookups by Claude, 1 by you; 1 first-prompt brief, 0 plan hints, 0 commit notices"]
+        "Used      last 30 days: 2 lookups by Claude, 1 by you; 1 first-prompt brief, 0 commit notices"]
     assert data["working"] == {"capture": "on", "failures": 0, "failure_days": 7, "last_captured": ended}
     assert (data["captured"]["sessions"], data["captured"]["commits"], data["captured"]["linked"]) == (3, 3, 1)
     assert data["used"]["days"] == 30 and data["problems"] == []
@@ -270,21 +270,14 @@ def test_a_line_from_before_the_session_was_logged_counts_as_before(world, capsy
     assert used(capsys) == (2, 2)
 
 
-def test_plan_hints_of_finished_and_open_sessions_are_counted_in_the_window(world, capsys):
+def test_plan_hints_of_older_versions_are_not_shown(world, capsys):
     set_up(world.repo)
-    session(world.store, "s-done", now(minutes_ago=5), plan_hints=2)
-    session(world.store, "s-old", now(days_ago=60), plan_hints=5)
-    # open: an earlier run is in the record, the current one in the turn state
-    write_session(world.store, SessionRecord(
-        session_id="s-run", author="t@example.com", started_at=now(minutes_ago=30), plan_hints=1,
-        prompt_brief_tokens=3), Config())
+    session(world.store, "s-done", now(minutes_ago=5), plan_hints=3)
     turns = world.store.state / "turns"
     turns.mkdir(parents=True, exist_ok=True)
-    (turns / "s-run.json").write_text(json.dumps(
-        {"turns": [{"started_at": now(minutes_ago=1), "ended_at": None}], "hinted_plans": ["a-plan.md", "b-plan.md"]}))
-    assert screen_of(capsys)[-1].endswith("1 first-prompt brief, 5 plan hints, 0 commit notices")
-    assert values(capsys)["used"]["plan_hints"] == 5
-    assert values(capsys, "--since", "90d")["used"]["plan_hints"] == 10
+    (turns / "s-done.json").write_text(json.dumps({"hinted_plans": ["a-plan.md"]}))
+    assert "plan hint" not in "\n".join(screen_of(capsys))
+    assert "plan_hints" not in values(capsys)["used"]
 
 
 def test_map_is_a_lookup_and_old_code_and_impact_calls_still_count(world, capsys):
@@ -301,10 +294,10 @@ def test_commit_notices_in_the_window_are_counted(world, capsys):
     commit_notices_path(world.store).write_text(json.dumps({"notices": [
         {"at": now(days_ago=ago), "commit": "a" * 40, "names": [["a.md", "x_y"], ["b.md", "x_y"]]}
         for ago in (60, 3, 0)]}))
-    assert screen_of(capsys)[-1].endswith("0 plan hints, 2 commit notices")  # one per notice, not per name
+    assert screen_of(capsys)[-1].endswith("2 commit notices")  # one per notice, not per name
     assert values(capsys)["used"]["commit_notices"] == 2
     assert values(capsys, "--since", "90d")["used"]["commit_notices"] == 3
-    assert screen_of(capsys, "--since", "1d")[-1].endswith("0 plan hints, 1 commit notice")
+    assert screen_of(capsys, "--since", "1d")[-1].endswith("1 commit notice")
 
 
 def test_after_is_a_lookup(world, capsys):
