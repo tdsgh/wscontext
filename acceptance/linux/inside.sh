@@ -27,7 +27,7 @@ echo "plugin environment built in $(($(date +%s) - began))s"
 
 # the scripts are independent, each in its own temporary folder, and mostly wait: run them side by side
 logs=$(mktemp -d)
-all="stage1 stage2 stage3 stage4_sync stage5 stage6 stage7 stage8 graph_rust import_past"
+all="stage1 stage2 stage3 stage4_sync stage5 stage6 stage7 stage8 stage14 graph_rust import_past"
 run_script() {
   began=$(date +%s); rc=0
   name=$1

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from record_corpus import isolation
 from stage1 import COMMIT_SCRIPT, PLUGIN_ID, Acc, Fail, check, init_repo, locate_plugin, wait_for
-from stage2 import HISTORY_REF, doctor_item, hook, shared_repo
+from stage2 import HISTORY_REF, doctor_item, history_blob, hook, shared_repo, wait_history
 from stage3 import commit_all, session_commit, write
 
 REFUSE = """#!/bin/sh
@@ -104,24 +104,6 @@ def finish(acc: Acc, repo: Path, sid: str, **extra) -> None:
     hook(acc, repo, "Stop", sid, **extra)
     hook(acc, repo, "SessionEnd", sid, **extra)
     acc.wait_ended(repo, sid)
-
-
-def history_blob(acc: Acc, where: Path, path: str) -> dict | None:
-    """A JSON file on the history ref of a repository or a bare remote, or None."""
-    text = acc.git(where, "show", f"{HISTORY_REF}:{path}", ok=False)
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def wait_history(acc: Acc, repo: Path, sid: str, sha: str) -> None:
-    """Wait until the local history ref holds the finished session record and the commit's link."""
-    wait_for(lambda: (history_blob(acc, repo, f"records/sessions/{sid}.json") or {}).get("ended_at"),
-             f"the finished record of {sid} on the local history ref")
-    wait_for(lambda: history_blob(acc, repo, f"records/checkpoints/{sha}.json"),
-             f"the link for {sha[:12]} on the local history ref")
 
 
 def wait_remote(acc: Acc, bare: Path, sid: str, finished: bool) -> dict:
