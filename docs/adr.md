@@ -2070,3 +2070,24 @@ reports live in `eval/proof/`, which Git ignores.
   "a Python repository" and "a Rust and TypeScript repository".
 - The paths of the private repository are in `eval/proof/project.toml`.
 - Without `eval/proof/` the comparison cannot be run again.
+
+### ADR-111 — The replay passed, so planning with the past is built in claude-kit
+
+**Decision.** The replay of stage 12 passed its limits: a check of a finished plan
+against the past gave useful additions for all 3 features. claude-kit gets a
+planning step that uses wscontext (stage 14), after the clean-up of stage 13. The
+numbers are in [roadmap.md](roadmap.md#result-2026-12-28).
+
+**Implications.**
+- Stage 15, related decisions before a description is written, is built only if
+  stage 14 helps.
+- wscontext is also for repositories with kit documents: the documents held the
+  facts, but not what they mean for the plan. Repositories without documents were
+  not tested.
+- The result depends on two readings of the limits that were chosen after the
+  runs. With either stricter reading it does not pass.
+- The result does not show how much the step helps.
+- The replay searched by words only, so it does not depend on search by meaning.
+
+**Guardrail.** Do not read this as "the documents alone would have missed these
+additions": no run without wscontext was made.

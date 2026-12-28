@@ -106,9 +106,9 @@ second run without documents is needed.
 
 | # | Stage | Result for the user | Where | Status |
 |---|---|---|---|---|
-| 12 | Replay | An answer: would past context have made past plans better? | Local test only | Next |
-| 13 | Clean-up | The parts that failed are off, fixed or removed; search has what the replay needed | wscontext 0.12.0 | Planned |
-| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 | Only if 12 passes |
+| 12 | Replay | An answer: would past context have made past plans better? | Local test only | Done: passed |
+| 13 | Clean-up | The parts that failed are off, fixed or removed | wscontext 0.12.0 | Next |
+| 14 | Planning with the past | A plan that knows earlier decisions, and asks about conflicts | claude-kit 0.5.0 | Planned, after 13 |
 | 15 | Starting with the past | Related decisions listed before a feature is described | claude-kit | Only if 14 helps |
 
 ## The loop for every stage
@@ -134,10 +134,11 @@ Stage 12 is a test, so it needs no separate description: its build plan is enoug
 ## Stage 12 — Replay
 
 Find out, before building anything, whether past context would have improved past
-plans.
+plans. **Done, 2026-12-28: passed** ([Result](#result-2026-12-28), ADR-111 in
+[adr.md](adr.md)).
 
-**What is tried:** the instructions for the new planning step, as plain text given
-to Claude. If they work, they become the kit's step in stage 14.
+**What was tried:** the instructions for the new planning step, as plain text given
+to Claude. They become the kit's step in stage 14.
 
 - Search the past for each capability of the description, with `ctx find`,
   `ctx show` and `ctx why`.
@@ -172,9 +173,51 @@ documents, and the user decides whether to go on in that direction.
   usual. The result is shown for each feature.
 - With 3 features only a clear result counts.
 
+### Result, 2026-12-28
+
+One session for each feature, none repeated. Each added item was checked against
+its source by a reviewer agent and then judged by the user.
+
+| Feature | Additions | Useful | Not sure | Useful, and shown by the later work | Wrong or out of date | Price of the run |
+|---|---|---|---|---|---|---|
+| Data, in a Python repository | 5 | 4 | 1 | 2 | 0 | $2.33 |
+| UI and engine, in a Rust and TypeScript repository | 5 | 5 | 0 | 3 | 0 | $2.00 |
+| Change map and plan hint, in wscontext | 4 | 3 | 1 | 1 | 0 | $2.72 |
+| **Together** | **14** | **12** | **2** | **6** | **0** | **$7.05** |
+
+**By the limits: passed.** 3 of 3 plans have a useful addition that no document
+had. 0 of 14 additions are wrong or out of date; at most 3 were allowed.
+
+**What must be said with the result:**
+
+- Two readings of the limits were not settled before the runs. They were chosen
+  after the runs, but before the user read what happened later:
+  - An addition is wrong only when its main point is wrong.
+  - A document "had" an addition only when it also said what the addition means
+    for the plan.
+- With the stricter reading of "wrong", 6 of 14 additions have an error in a
+  detail, and stages 14 and 15 are dropped.
+- With the stricter reading of "a document had it", only one addition counts. That
+  is 1 of 3 plans, and the user decides.
+- For 13 of 14 additions a document had the background fact.
+- No run without wscontext was made. So it is not shown that the documents alone
+  would have missed these additions.
+- The later work showed 8 of the 14 additions. These include both "not sure" ones.
+- The result shows that the idea is worth building. It does not show how much the
+  step helps.
+
+**What follows:**
+
+- Stage 14 goes ahead, after stage 13.
+- Stage 15 keeps its own condition: only if stage 14 helps.
+
+**Who wscontext is for:** also repositories with kit documents. It found useful
+additions there, where the documents held the facts but not what they mean for the
+plan. Repositories without documents were not tested.
+
 ## Stage 13 — Clean-up
 
-Release what stage 11 decided. It is needed whatever stage 12 shows.
+Release what stage 11 decided.
 
 - The plan hint is off by default.
 - The commit notice leaves out plans. Its free check is repeated.
@@ -182,8 +225,10 @@ Release what stage 11 decided. It is needed whatever stage 12 shows.
 - The plan hint also sees an edit made through the shell, or the hint is removed.
   To decide in the requirements: a hint that is off by default may not be worth
   the repair.
-- Changes to `ctx find` or `ctx show` that the replay showed to be needed. None is
-  planned before that.
+- No change to `ctx find` or `ctx show` is needed for stage 14: no search of the
+  replay came back empty. In one run Claude often opened a whole session and
+  filtered it by words itself. A search inside one session is a possible addition,
+  to decide in the requirements.
 
 **Gate:** the test gates of the repository. No paid comparison.
 
@@ -225,8 +270,6 @@ assigned yet.
 
 | Question | Needed by |
 |---|---|
-| Are the limits of stage 12 right? | Before its first run |
-| Who is wscontext for: repositories with kit documents, or without them? | Answered by stage 12 |
 | Is the plan hint repaired or removed? | Stage 13 |
 
 ## Not planned
